@@ -417,7 +417,7 @@ export class TaskHubForm implements HubForm {
     // ==================== コミット ====================
 
     /** Hand `updates` on to the host from the field `at`: a refusal said meanwhile is of that field (`sayPut`). */
-    private handOn(updates: Partial<Task> | null, at: HubField | 'form'): Promise<Written> {
+    private handOn(updates: Partial<Task> | null, at: HubField | 'form'): Written | Promise<Written> {
         const outer = this.handing;
         this.handing = at;
         try {

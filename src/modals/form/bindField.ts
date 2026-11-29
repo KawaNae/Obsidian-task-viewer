@@ -11,6 +11,16 @@ import { ownCommit } from '../../views/sharedUI/PressCommit';
  */
 export type Written = boolean | 'dropped';
 
+/**
+ * Run `then` with what `answer` came to: at once when it is decided already
+ * (a host that takes a value as it is handed on, a move's draft), once the
+ * write answers when it is a promise.
+ */
+export function onWritten(answer: Written | Promise<Written>, then: (written: Written) => void): void {
+    if (answer instanceof Promise) void answer.then(then);
+    else then(answer);
+}
+
 /** A text field bound to a value (`bindField`). */
 export interface BoundField<T> {
     /**
@@ -23,8 +33,8 @@ export interface BoundField<T> {
     /**
      * Put a value from outside in the field (the index's echo of a write, an
      * edit made elsewhere), with no event. Text typed and not yet committed
-     * is kept, and so is text committed while its write is under way, the
-     * value shown once the write is taken; nothing is put while the IME is
+     * is kept, and so is text committed while the write it waits for is
+     * under way (its echo comes after it); nothing is put while the IME is
      * composing: the value reaches the field once its text is the value's
      * again.
      */
@@ -50,15 +60,18 @@ export interface BindFieldOptions<T> {
     current(): T;
     /**
      * Called once a commit reads a value that is not the current one, with
-     * that value. False when the form does not take it (a rule across its
-     * fields refuses it, said by the form): the text stays as typed, as one
-     * not yet committed. A promise when a write decides it ({@link Written}):
-     * answered false, the text stays as typed, as one not yet committed, and
-     * a value from outside does not take its place; answered true or
-     * `'dropped'`, the field shows its value as it is then, a value put from
-     * outside meanwhile too, unless something was typed or committed since.
+     * that value: what it came to ({@link Written}), decided at once, or a
+     * promise of the write that decides it, which the field waits for. False
+     * at once when the form does not take it (a rule across its fields
+     * refuses it, said by the form): the text stays as typed, as one not yet
+     * committed. Answered false by the write, the text stays as typed, as one
+     * not yet committed, and a value from outside does not take its place
+     * while it is waited for; answered `'dropped'`, the field shows its
+     * value, unless something was typed or came in meanwhile. Taken (true or
+     * none), the field keeps the text committed: a value from outside comes
+     * in by `set` once nothing is waited for.
      */
-    commit(value: T): boolean | void | Promise<Written>;
+    commit(value: T): Written | void | Promise<Written>;
     /** What the field's text reads as wrong now, or null when nothing is. */
     issues(issue: Issue | null): void;
     /** Whether a list open on the field takes an Enter (`onFormEnter`). */
@@ -100,7 +113,7 @@ export function bindField<T>(input: HTMLInputElement, opts: BindFieldOptions<T>)
     const put = (text: string) => (opts.put ? opts.put(text) : (input.value = text));
     /** The text the field was last given (from outside, or by a commit): what it holds when nothing is typed over it. */
     let given = input.value;
-    /** The write a commit is waiting for: what it decides, the field holds as typed till then. */
+    /** The write a commit is waiting for: what it decides, the field holds as typed till then. None for an answer decided at once. */
     let writing: Promise<Written> | null = null;
     // The field's composition is followed from now on.
     composingIn(input);
@@ -136,24 +149,23 @@ export function bindField<T>(input: HTMLInputElement, opts: BindFieldOptions<T>)
         if (taken === false) return false;
         const before = given;
         given = text;
-        if (taken instanceof Promise) {
-            writing = taken;
-            void taken.then((written) => {
-                if (writing !== taken) return;
-                writing = null;
-                if (given !== text) return;
-                // Refused: the text is typed again, unless something came in meanwhile.
-                if (written === false) given = before;
-                // Taken, or refused for what the value holds: the field shows the value, unless typed over since. A
-                // value put from outside meanwhile waited for the write (`set`), and is shown now: a write taken at
-                // once (a move's draft) may be drawn over before it answers.
-                else if (input.value === text) {
-                    const shown = shownValue();
-                    if (shown !== text) put(shown);
-                    given = shown;
-                }
-            });
-        }
+        const answer = taken ?? true;
+        // Waited for only while a write is under way; an answer decided at once is taken as it comes.
+        const waited = answer instanceof Promise ? answer : null;
+        writing = waited;
+        onWritten(answer, (written) => {
+            if (writing !== waited) return;
+            writing = null;
+            if (given !== text) return;
+            // Refused: the text is typed again, unless something came in meanwhile.
+            if (written === false) given = before;
+            // Refused for what the value holds: the field shows the value, unless typed over since.
+            else if (written === 'dropped' && input.value === text) {
+                const shown = shownValue();
+                if (shown !== text) put(shown);
+                given = shown;
+            }
+        });
         return true;
     };
 

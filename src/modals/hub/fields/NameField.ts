@@ -43,7 +43,7 @@ export class NameField implements ClosingPart {
         });
     }
 
-    private commit(content: string): Promise<Written> | void {
+    private commit(content: string): Written | Promise<Written> | void {
         if (this.ctx.isShut()) return;
         return this.ctx.put(TaskUpdateBuilder.content(this.ctx.task(), content), 'name');
     }

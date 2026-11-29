@@ -271,7 +271,7 @@ export class DateFieldGroup {
     }
 
     /** Commit `group` as its fields read, unless a field does not read or a rule is broken. */
-    private commitGroup(group: DateGroupKey): boolean | Promise<Written> {
+    private commitGroup(group: DateGroupKey): Written | Promise<Written> {
         const fields = this.readAll();
         this.tell();
         if (!fields || this.ruleIssues(fields).length > 0) return false;

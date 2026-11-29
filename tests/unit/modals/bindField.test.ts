@@ -218,7 +218,7 @@ describe('bindField', () => {
         expect(field.pending()).toEqual({ ok: true, value: '2026-09-01' });
     });
 
-    it('shows a value put from outside while its write is under way once the write is taken: a draft that takes it at once, and is set otherwise before it answers', async () => {
+    it('takes a value put from outside right after a commit taken at once: a draft that takes it as it is handed on, and is set otherwise as a button is pressed after the commit', () => {
         const input = new FakeEl();
         input.value = '2026-10-01';
         let value: string | undefined = '2026-10-01';
@@ -227,19 +227,64 @@ describe('bindField', () => {
             current: () => value,
             commit: (v) => {
                 value = v;
-                return Promise.resolve(true);
+                return true;
             },
             issues: () => { },
         });
         input.type('2026-09-01');
         input.enter();
-        // Set otherwise before the write answers (a choice made as a button is pressed right after the commit).
+        expect(input.value).toBe('2026-09-01');
         value = undefined;
         field.set(undefined);
-        expect(input.value).toBe('2026-09-01');
-        await Promise.resolve();
         expect(input.value).toBe('');
         expect(field.pending()).toBeNull();
+    });
+
+    it('keeps the text committed once its write is taken, a value put from outside while it was under way left out: the echo of the write brings the value', async () => {
+        const input = new FakeEl();
+        input.value = '2026-10-01';
+        let value: string | undefined = '2026-10-01';
+        let answer!: (written: boolean) => void;
+        const field = bindField(asEl(input), {
+            codec: optional(DateInput),
+            current: () => value,
+            commit: (v) => {
+                value = v;
+                return new Promise<boolean>(resolve => { answer = resolve; });
+            },
+            issues: () => { },
+        });
+        input.type('2026-09-01');
+        input.enter();
+        // The index's copy as it was before the write, told before the write answers.
+        value = '2026-10-01';
+        field.set('2026-10-01');
+        expect(input.value).toBe('2026-09-01');
+        answer(true);
+        await Promise.resolve();
+        expect(input.value).toBe('2026-09-01');
+        value = '2026-09-01';
+        field.set('2026-09-01');
+        expect(input.value).toBe('2026-09-01');
+        expect(field.pending()).toBeNull();
+    });
+
+    it('shows the value at once for a commit refused at once for what the value holds (dropped), and takes a value put from outside after it', () => {
+        const input = new FakeEl();
+        input.value = '2026-10-01';
+        let value: string | undefined = '2026-10-01';
+        const field = bindField(asEl(input), {
+            codec: optional(DateInput),
+            current: () => value,
+            commit: () => 'dropped',
+            issues: () => { },
+        });
+        input.type('2026-09-01');
+        expect(field.commit()).toBe(true);
+        expect(input.value).toBe('2026-10-01');
+        value = undefined;
+        field.set(undefined);
+        expect(input.value).toBe('');
     });
 
     it('leaves a text typed over the field while its write is under way as typed, once the write is taken', async () => {

@@ -154,7 +154,7 @@ export class StyleFieldGroup implements ClosingPart {
         this.restyle(field);
     }
 
-    private commit(field: StyleField, value: string | undefined): Promise<Written> | void {
+    private commit(field: StyleField, value: string | undefined): Written | Promise<Written> | void {
         if (this.ctx.isShut() || this.ctx.locked(field)) return;
         return this.ctx.put(TaskUpdateBuilder.styleField(this.ctx.task(), field, value ?? ''), field);
     }

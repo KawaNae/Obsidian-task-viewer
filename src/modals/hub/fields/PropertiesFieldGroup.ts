@@ -13,7 +13,7 @@ import { TaskUpdateBuilder } from '../../form/TaskUpdateBuilder';
 import { FieldMenuButton, type FieldMenu, type FieldMenuHead, type FieldMenuItem } from '../../form/FieldMenuButton';
 import { createFormRow } from '../../form/formRow';
 import { onFormEnter } from '../../form/formEnter';
-import { bindField, type BoundField, type Written } from '../../form/bindField';
+import { bindField, onWritten, type BoundField, type Written } from '../../form/bindField';
 import { ownCommit } from '../../../views/sharedUI/PressCommit';
 import { readIssue, type IssueSlot } from '../../form/FormIssue';
 import { ValueSuggest, type ValueSuggestOptions } from '../../../suggest/ValueSuggest';
@@ -231,7 +231,7 @@ export class PropertiesFieldGroup implements ClosingPart {
             this.draft = { key: '', value: '' };
             this.render(true);
             if (inRow) this.addRow?.keyInput.focus();
-            void write?.then((written) => {
+            if (write !== undefined) onWritten(write, (written) => {
                 // Refused where it may be taken once added again: what was
                 // typed is the add row's again, unless something was typed
                 // since. A change the draft of a move refuses is refused for
@@ -590,7 +590,7 @@ export class PropertiesFieldGroup implements ClosingPart {
      * put back what the write from outside changed. The rows are built anew,
      * as they are, once the focus leaves them.
      */
-    private writeField(folded: string, value: PropertyValue): Promise<Written> | undefined | false {
+    private writeField(folded: string, value: PropertyValue): Written | Promise<Written> | undefined {
         const now = this.rowNow(folded);
         if (!now || this.drawn.get(folded)?.shape !== this.shapeOf(now)) return false;
         // A no value typed (`null`, `~`) is written as typed.
@@ -614,21 +614,21 @@ export class PropertiesFieldGroup implements ClosingPart {
      * aside: a line the task has keeps its key as written, and a new line
      * takes `key`.
      */
-    private setValue(key: string, value: PropertyValue, at: HubField = propField(key)): Promise<Written> | undefined {
+    private setValue(key: string, value: PropertyValue, at: HubField = propField(key)): Written | Promise<Written> | undefined {
         const own = this.ctx.task().properties ?? {};
         const written = PropertyKey.get(own, key)?.key ?? key;
         return this.commit({ ...own, [PropertyKey.fold(key)]: { key: written, value } }, at);
     }
 
     /** Take the task's own line of the property `key` out, its case aside: the value above comes through. */
-    private remove(key: string): Promise<Written> | undefined {
+    private remove(key: string): Written | Promise<Written> | undefined {
         const next = { ...(this.ctx.task().properties ?? {}) };
         delete next[PropertyKey.fold(key)];
         return this.commit(next, propField(key));
     }
 
     /** Hand the task's own properties on as `props`, from the field `at`: a property's row, or the add row's key. */
-    private commit(props: Properties, at: HubField): Promise<Written> | undefined {
+    private commit(props: Properties, at: HubField): Written | Promise<Written> | undefined {
         if (this.ctx.isShut()) return undefined;
         return this.ctx.put(TaskUpdateBuilder.customProperties(this.ctx.task(), props), at);
     }

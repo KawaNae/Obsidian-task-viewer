@@ -166,15 +166,15 @@ export class DraftHost implements PanelHost {
     /**
      * Put `updates` over the draft, and draw it in the card and the fields
      * once the field handing them on is done, as a row's echo comes after its
-     * write, or when asked before that ({@link drawNow}). Taken at once;
-     * nothing is taken while a create is under way.
+     * write, or when asked before that ({@link drawNow}). Taken at once, and
+     * answered so (`HubHost.put`); nothing is taken while a create is under way.
      */
-    put(updates: Partial<Task> | null): Promise<boolean> {
-        if (this.making) return Promise.resolve(false);
-        if (!updates) return Promise.resolve(true);
+    put(updates: Partial<Task> | null): boolean {
+        if (this.making) return false;
+        if (!updates) return true;
         this.value = applyToDraft(this.value, updates, this.at);
         this.drawSoon();
-        return Promise.resolve(true);
+        return true;
     }
 
     private drawSoon(): void {
