@@ -60,11 +60,6 @@ function daily({ path = '2031-01-15.md', spot = SECTION, note = 'existing', seed
         : { kind: 'existing', lines: [], ...read };
 }
 
-/** What a place in a note says, as `placeIssues` and `placeText` take it. */
-function noteFacts(over: Partial<Extract<PlaceFacts, { kind: 'note' }>> = {}): PlaceFacts {
-    return { kind: 'note', path: '2031-01-15.md', spot: SECTION, note: 'existing', seed: 'daily', heading: { kind: 'none' }, ignored: false, inherits: {}, ...over };
-}
-
 const REFUSED: IndexRefusal = { file: '2031-01-15.md', reason: { kind: 'changed' }, subject: '2031-01-15.md' };
 
 /** A few microtasks: an answer handed in is taken, and what it starts has run. */
@@ -995,7 +990,7 @@ describe('noPlaceIssues', () => {
 
 describe('placeIssues', () => {
     it('says where the line goes, and warns of a note the views do not read', () => {
-        expect(placeIssues(noteFacts({ ignored: true }))).toEqual([
+        expect(placeIssues(daily({ ignored: true }))).toEqual([
             { at: 'form', tone: 'info', text: t('modal.newTask.toMade', { note: '2031-01-15.md', heading: 'Tasks' }) },
             { at: 'form', tone: 'warning', text: t('modal.newTask.ignored', { note: '2031-01-15.md' }) },
         ]);
@@ -1005,18 +1000,18 @@ describe('placeIssues', () => {
 describe('placeText', () => {
     it('says each place by where the line goes', () => {
         const vars = { note: '2031-01-15.md', heading: 'Tasks' };
-        expect(placeText(noteFacts({ note: 'new', heading: { kind: 'one', heading: {} as never } }))).toEqual({ text: t('modal.newTask.toNew', vars), tone: 'info' });
-        expect(placeText(noteFacts({ heading: { kind: 'one', heading: {} as never } }))).toEqual({ text: t('modal.newTask.toHead', vars), tone: 'info' });
-        expect(placeText(noteFacts({ heading: { kind: 'one', heading: {} as never }, spot: { ...SECTION, side: 'end' } }))).toEqual({ text: t('modal.newTask.toEnd', vars), tone: 'info' });
-        expect(placeText(noteFacts())).toEqual({ text: t('modal.newTask.toMade', vars), tone: 'info' });
-        expect(placeText(noteFacts({ heading: { kind: 'many', count: 2 } }))).toEqual({ text: t('modal.newTask.headings', { ...vars, count: '2' }), tone: 'error' });
+        expect(placeText(daily({ note: 'new', heading: { kind: 'one', heading: {} as never } }))).toEqual({ text: t('modal.newTask.toNew', vars), tone: 'info' });
+        expect(placeText(daily({ heading: { kind: 'one', heading: {} as never } }))).toEqual({ text: t('modal.newTask.toHead', vars), tone: 'info' });
+        expect(placeText(daily({ heading: { kind: 'one', heading: {} as never }, spot: { ...SECTION, side: 'end' } }))).toEqual({ text: t('modal.newTask.toEnd', vars), tone: 'info' });
+        expect(placeText(daily())).toEqual({ text: t('modal.newTask.toMade', vars), tone: 'info' });
+        expect(placeText(daily({ heading: { kind: 'many', count: 2 } }))).toEqual({ text: t('modal.newTask.headings', { ...vars, count: '2' }), tone: 'error' });
         expect(placeText({ kind: 'childOf', parent: '親', path: 'n.md', under: null, inherits: {} })).toEqual({ text: t('modal.newTask.toChild', { parent: '親' }), tone: 'info' });
         expect(placeText({ kind: 'gone', inherits: {} })).toEqual({ text: t('modal.newTask.gone'), tone: 'error' });
     });
 
     it('says the end of a note, and a note made for the line: empty as a warning, as the day\'s daily note as any place', () => {
         const note = { note: 'n.md' };
-        const at = (over: Partial<Extract<PlaceFacts, { kind: 'note' }>>) => placeText(noteFacts({ path: 'n.md', seed: 'empty', ...over }));
+        const at = (over: Found) => placeText(daily({ path: 'n.md', seed: 'empty', ...over }));
         expect(at({ spot: 'end', heading: null })).toEqual({ text: t('modal.newTask.toNoteEnd', note), tone: 'info' });
         expect(at({ spot: 'end', heading: null, note: 'new' })).toEqual({ text: t('modal.newTask.toNewNoteEnd', note), tone: 'warning' });
         expect(at({ spot: 'end', heading: null, note: 'new', seed: 'daily' })).toEqual({ text: t('modal.newTask.toNewEnd', note), tone: 'info' });
