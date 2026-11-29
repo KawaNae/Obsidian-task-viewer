@@ -287,6 +287,18 @@ describe('the place a note and a spot chosen name', () => {
     });
 });
 
+describe('what a note the place fields name is made of when it is not there', () => {
+    it('the day\'s template in the note of the daily note the hub opened on; nothing in another note, nor opened on another place or none', async () => {
+        const { places: p } = await places({}, 'Templates/Daily');
+        const daily = p.dailyNote(DAY);
+        expect(p.seedAt(NOTE, daily)).toEqual({ kind: 'daily', date: DAY });
+        expect(p.seedAt('other.md', daily)).toEqual({ kind: 'empty' });
+        expect(p.seedAt(NOTE, { kind: 'note', note: { kind: 'path', path: NOTE }, spot: 'end' })).toEqual({ kind: 'empty' });
+        expect(p.seedAt(NOTE, { kind: 'childOf', taskId: 'x' })).toEqual({ kind: 'empty' });
+        expect(p.seedAt(NOTE)).toEqual({ kind: 'empty' });
+    });
+});
+
 describe('the place dialog\'s fields as they name a place', () => {
     const TASKS = { heading: 'Tasks', level: 2, side: 'head' } as const;
 

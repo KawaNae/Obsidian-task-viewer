@@ -249,7 +249,9 @@ export class TaskHubPanel {
      * (`PlacePane`), which move the draft as they are typed in: opened on
      * the note and its heading, the focus is on the name; on none, the note
      * field empty and the heading the settings' task heading, it is on the
-     * note. A new note's folder is reckoned from no note. Under a row, where
+     * note. A new note's folder is reckoned from no note, and a note not
+     * there is read as the lines it is made of: the day's template in the
+     * note of a daily note it opened on, none elsewhere. Under a row, where
      * the place cannot be changed, the basic tab shows the parent's note, the
      * heading it stands under and the parent, with no field (`PlaceShown`),
      * as the place is read; the focus is on the name.
@@ -258,7 +260,7 @@ export class TaskHubPanel {
         app: App,
         place: CreatePlace | null,
         seed: DraftSeed,
-        deps: TaskHubDeps & { places: CreatePlaces; notePlaces: Pick<NotePlaces, 'readFields'> },
+        deps: TaskHubDeps & { places: CreatePlaces; notePlaces: Pick<NotePlaces, 'readPlace'> },
     ): Promise<void> {
         const host = new DraftHost(place, seed, {
             places: deps.places,
@@ -271,7 +273,7 @@ export class TaskHubPanel {
             ? (parent) => new PlacePane(app, parent, {
                 initial,
                 host: {
-                    read: (ask) => deps.notePlaces.readFields(ask, NoteName.defaultFolder(app, '')),
+                    read: (ask) => deps.notePlaces.readPlace(ask, NoteName.defaultFolder(app, ''), path => deps.places.seedAt(path, place ?? undefined)),
                     reading: () => host.reading(),
                     answered: (answer) => host.answered(answer),
                 },

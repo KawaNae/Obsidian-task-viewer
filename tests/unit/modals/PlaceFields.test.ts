@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { TFile } from 'obsidian';
 import { t } from '../../../src/i18n';
 import { PlaceFields, type PlaceFieldsHost, type PlaceViewState } from '../../../src/modals/place/PlaceFields';
-import type { DestinationAsk, NoteDestination, NotePlace, NoteRead } from '../../../src/services/data/NotePlaces';
+import type { DestinationAsk, NoteDestination, PlaceFound, PlaceRead } from '../../../src/services/data/NotePlaces';
 
 /**
  * The place fields as logic (`PlaceFields`), apart from the DOM: the host
@@ -12,8 +12,8 @@ import type { DestinationAsk, NoteDestination, NotePlace, NoteRead } from '../..
 
 const SECTION = { heading: 'Tasks', level: 2, side: 'head' as const };
 
-/** A note the fields name: one there is, `Plan.md` with its section's heading found once, unless `overrides` say otherwise. */
-function place(overrides: Partial<Extract<NotePlace, { kind: 'existing' }>> | ({ kind: 'new' } & Partial<Extract<NotePlace, { kind: 'new' }>>) = {}): NotePlace {
+/** A note the fields name: one there is, `Plan.md` with its section's heading found once, unless `overrides` say otherwise; a new one made empty. */
+function place(overrides: Partial<Extract<PlaceFound, { kind: 'existing' }>> | ({ kind: 'new' } & Partial<Extract<PlaceFound, { kind: 'new' }>>) = {}): PlaceFound {
     if (overrides.kind === 'new') {
         const path = overrides.path ?? 'Inbox/A.md';
         const spot = overrides.to?.spot ?? SECTION;
@@ -26,6 +26,8 @@ function place(overrides: Partial<Extract<NotePlace, { kind: 'existing' }>> | ({
             heading: spot === 'end' ? null : { kind: 'none' },
             headings: [],
             ignored: false,
+            seed: 'empty',
+            inherits: {},
             ...overrides,
         };
     }
@@ -38,18 +40,19 @@ function place(overrides: Partial<Extract<NotePlace, { kind: 'existing' }>> | ({
         heading: { kind: 'one', heading: { level: 2, text: 'Tasks', line: 0 } as never },
         headings: ['Tasks', 'Done'],
         ignored: false,
+        inherits: {},
         ...overrides,
     };
 }
 
 /** The existing `Plan.md` with the lines going to `spot`, the heading as looked up there. */
-function at(spot: NoteDestination['spot'], heading: NotePlace['heading']): NotePlace {
+function at(spot: NoteDestination['spot'], heading: PlaceFound['heading']): PlaceFound {
     return place({ to: { note: { kind: 'existing', path: 'Plan.md' }, spot }, heading });
 }
 
 const typed = (text: string) => ({ text, picked: null });
-const EMPTY: NoteRead = { kind: 'unnamed', why: { ok: false, why: 'empty', at: 'name' } };
-const CHARS: NoteRead = { kind: 'unnamed', why: { ok: false, why: 'chars', chars: '|', at: 'name' } };
+const EMPTY: PlaceRead = { kind: 'unnamed', why: { ok: false, why: 'empty', at: 'name' } };
+const CHARS: PlaceRead = { kind: 'unnamed', why: { ok: false, why: 'chars', chars: '|', at: 'name' } };
 
 /**
  * Fields on `initial`, the host's readings left to the test to answer, and
@@ -58,10 +61,10 @@ const CHARS: NoteRead = { kind: 'unnamed', why: { ok: false, why: 'chars', chars
  */
 function setUp(initial: DestinationAsk = { note: typed(''), heading: 'Tasks' }) {
     const states: PlaceViewState[] = [];
-    const asks: { ask: DestinationAsk; answer(read: NoteRead): Promise<void>; fail(e: Error): Promise<void> }[] = [];
+    const asks: { ask: DestinationAsk; answer(read: PlaceRead): Promise<void>; fail(e: Error): Promise<void> }[] = [];
     const told: unknown[] = [];
     const host: PlaceFieldsHost = {
-        read: (ask) => new Promise<NoteRead>((resolve, reject) => {
+        read: (ask) => new Promise<PlaceRead>((resolve, reject) => {
             const settle = async () => { await Promise.resolve(); await Promise.resolve(); };
             asks.push({
                 ask,
@@ -77,12 +80,12 @@ function setUp(initial: DestinationAsk = { note: typed(''), heading: 'Tasks' }) 
         fields, asks, host, told,
         state: () => states[states.length - 1],
         /** Answer the last asking of the destination. */
-        answer: (read: NoteRead) => asks[asks.length - 1].answer(read),
+        answer: (read: PlaceRead) => asks[asks.length - 1].answer(read),
     };
 }
 
 /** Fields whose destination is answered `read`. */
-async function answered(read: NoteRead, initial?: DestinationAsk) {
+async function answered(read: PlaceRead, initial?: DestinationAsk) {
     const h = setUp(initial);
     await h.answer(read);
     return h;
@@ -102,7 +105,7 @@ describe('opening', () => {
         expect(h.fields.state()).toEqual({ headings: [], issues: [] });
 
         await h.answer(place());
-        expect(h.told).toEqual(['reading', { kind: 'to', to: { note: { kind: 'existing', path: 'Plan.md' }, spot: SECTION } }]);
+        expect(h.told).toEqual(['reading', { kind: 'to', place: expect.objectContaining({ to: { note: { kind: 'existing', path: 'Plan.md' }, spot: SECTION } }) }]);
         expect(h.state().headings).toEqual(['Tasks', 'Done']);
     });
 
@@ -121,21 +124,23 @@ describe('answering', () => {
 
         expect(h.told).toEqual(['reading', EMPTY, 'reading']);
         await h.answer(at('end', null));
-        expect(h.told.at(-1)).toEqual({ kind: 'to', to: { note: { kind: 'existing', path: 'Plan.md' }, spot: 'end' } });
+        expect(h.told.at(-1)).toEqual({ kind: 'to', place: expect.objectContaining({ to: { note: { kind: 'existing', path: 'Plan.md' }, spot: 'end' } }) });
     });
 
-    it('answers a note and where in it, a section or the end, a note not made yet too', async () => {
-        const section = await answered(place());
-        expect(section.host.answered).toHaveBeenLastCalledWith({ kind: 'to', to: { note: { kind: 'existing', path: 'Plan.md' }, spot: SECTION } });
+    it('answers a note, where in it and what a line there inherits, as it was read, a note not made yet too', async () => {
+        const there = place({ inherits: { color: 'red' } });
+        const section = await answered(there);
+        expect(section.host.answered).toHaveBeenLastCalledWith({ kind: 'to', place: there });
 
-        const end = await answered(place({ kind: 'new', to: { note: { kind: 'new', path: 'Inbox/A.md' }, spot: 'end' } }));
-        expect(end.host.answered).toHaveBeenLastCalledWith({ kind: 'to', to: { note: { kind: 'new', path: 'Inbox/A.md' }, spot: 'end' } });
+        const made = place({ kind: 'new', to: { note: { kind: 'new', path: 'Inbox/A.md' }, spot: 'end' }, seed: 'daily', inherits: { startTime: '09:00' } });
+        const end = await answered(made);
+        expect(end.host.answered).toHaveBeenLastCalledWith({ kind: 'to', place: made });
     });
 
     it('answers a note with more than one heading by the name as the note and its spot: the host finds no one place there', async () => {
         const h = await answered(at({ ...SECTION, heading: 'Done' }, { kind: 'many', count: 2 }));
 
-        expect(h.host.answered).toHaveBeenLastCalledWith({ kind: 'to', to: { note: { kind: 'existing', path: 'Plan.md' }, spot: { ...SECTION, heading: 'Done' } } });
+        expect(h.host.answered).toHaveBeenLastCalledWith({ kind: 'to', place: expect.objectContaining({ to: { note: { kind: 'existing', path: 'Plan.md' }, spot: { ...SECTION, heading: 'Done' } } }) });
     });
 
     it('answers a name no note can have, and more than one note by the name, as they were read', async () => {
@@ -143,7 +148,7 @@ describe('answering', () => {
         expect(chars.host.answered).toHaveBeenLastCalledWith(CHARS);
 
         const files = [Object.assign(new TFile(), { path: 'a/本.md' }), Object.assign(new TFile(), { path: 'b/本.md' })];
-        const ambiguous: NoteRead = { kind: 'ambiguous', name: '本', files };
+        const ambiguous: PlaceRead = { kind: 'ambiguous', name: '本', files };
         const many = await answered(ambiguous);
         expect(many.host.answered).toHaveBeenLastCalledWith(ambiguous);
     });
@@ -156,7 +161,7 @@ describe('answering', () => {
         await h.asks[1].answer(at('end', null));
         await h.asks[0].answer(place({ kind: 'new' }));
 
-        expect(h.told).toEqual(['reading', 'reading', { kind: 'to', to: { note: { kind: 'existing', path: 'Plan.md' }, spot: 'end' } }]);
+        expect(h.told).toEqual(['reading', 'reading', { kind: 'to', place: expect.objectContaining({ to: { note: { kind: 'existing', path: 'Plan.md' }, spot: 'end' } }) }]);
     });
 
     it('answers that the fields could not be read when the destination\'s read fails, taking back what was said under them', async () => {
@@ -190,7 +195,7 @@ describe('answering', () => {
         expect(h.told).toEqual(['reading', 'reading']);
 
         await h.asks[1].answer(at('end', null));
-        expect(h.told.at(-1)).toEqual({ kind: 'to', to: { note: { kind: 'existing', path: 'Plan.md' }, spot: 'end' } });
+        expect(h.told.at(-1)).toEqual({ kind: 'to', place: expect.objectContaining({ to: { note: { kind: 'existing', path: 'Plan.md' }, spot: 'end' } }) });
     });
 
     it('follows each reading it tells with one answer to what the fields hold then, however their reads end', async () => {
@@ -271,13 +276,20 @@ describe('which note, said under the note field: warnings and errors alone', () 
 });
 
 describe('where in the note, said under the heading field: errors alone', () => {
-    const heading = async (read: NoteRead) => says((await answered(read)).state(), 'heading');
+    const heading = async (read: PlaceRead) => says((await answered(read)).state(), 'heading');
 
     it('a section there is, a heading made, the note\'s end, a new note: nothing', async () => {
         expect(await heading(place())).toEqual([]);
         expect(await heading(at({ ...SECTION, heading: 'Later' }, { kind: 'none' }))).toEqual([]);
         expect(await heading(at('end', null))).toEqual([]);
         expect(await heading(place({ kind: 'new' }))).toEqual([]);
+    });
+
+    it('a note not there, made of lines with headings: none offered, nor anything said of them or of whether the views read it', async () => {
+        const made = place({ kind: 'new', seed: 'daily', headings: ['Tasks', 'Tasks'], heading: { kind: 'many', count: 2 }, ignored: true });
+        const h = await answered(made);
+
+        expect(h.state()).toEqual({ headings: [], issues: [{ at: 'note', tone: 'warning', text: t('modal.newTask.noteNew') }] });
     });
 
     it('more than one heading by the name: why there is no one place, as the line above the create says it', async () => {

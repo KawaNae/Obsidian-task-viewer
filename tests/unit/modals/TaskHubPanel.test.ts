@@ -2,8 +2,9 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { TaskHubPanel, type TaskHubDeps } from '../../../src/modals/hub/TaskHubPanel';
 import type { PanelHost } from '../../../src/modals/hub/HubHost';
 import type { PlaceFieldsHost } from '../../../src/modals/place/PlaceFields';
-import type { DestinationAsk, NoteRead } from '../../../src/services/data/NotePlaces';
+import type { DestinationAsk, PlaceFound, PlaceRead } from '../../../src/services/data/NotePlaces';
 import type { CreatePlace, CreatePlaces, PlaceFacts } from '../../../src/services/data/CreatePlaces';
+import type { NoteSeed } from '../../../src/services/persistence/Notes';
 import type { SourceHost } from '../../../src/modals/hub/TaskHubSource';
 import type { SourceApply } from '../../../src/modals/hub/SourceApply';
 import { SubtreeFrame } from '../../../src/services/persistence/utils/SubtreeFrame';
@@ -181,7 +182,7 @@ function rig(updateTask: () => Promise<WriteAnswer> = async () => ({ written: tr
 }
 
 /** The vault as the place fields name it: no note while they name none. */
-const notePlaces = { readFields: async (): Promise<NoteRead> => ({ kind: 'unnamed', why: { ok: false, why: 'empty', at: 'name' } }) };
+const notePlaces = { readPlace: async (_ask: DestinationAsk, _folder: string, _seedFor: (path: string) => NoteSeed): Promise<PlaceRead> => ({ kind: 'unnamed', why: { ok: false, why: 'empty', at: 'name' } }) };
 
 /** The places a draft is put in: a daily note, answered at once. */
 const places = {
@@ -192,10 +193,17 @@ const places = {
     }),
     create: async (): Promise<WriteAnswer> => ({ written: true }),
     fromDestination: () => PLACE,
+    seedAt: (path: string, openedOn?: CreatePlace) => (openedOn === PLACE && path === '2031-01-15.md' ? { kind: 'daily', date: '2031-01-15' } : { kind: 'empty' }),
     askOf: (): DestinationAsk => ({ note: { text: '2031-01-15', picked: '2031-01-15.md' }, heading: 'Tasks' }),
 } as unknown as CreatePlaces;
 const PLACE: CreatePlace = { kind: 'note', note: { kind: 'daily', date: '2031-01-15' }, spot: { heading: 'Tasks', level: 2, side: 'head' } };
 const CHILD: CreatePlace = { kind: 'childOf', taskId: 'task-1' };
+/** The daily note there, as the place's fields read it under its heading. */
+const FOUND: PlaceFound = {
+    kind: 'existing', lines: ['## Tasks'], path: '2031-01-15.md',
+    to: { note: { kind: 'existing', path: '2031-01-15.md' }, spot: { heading: 'Tasks', level: 2, side: 'head' } },
+    heading: { kind: 'none' }, headings: [], ignored: false, inherits: {},
+};
 
 /** What the panel handed form `n` to build the place with, and to open on. */
 const handedOf = (n: number) => {
@@ -419,12 +427,23 @@ describe('the hub on a task not written yet, its place', () => {
 
     it('reads the place\'s fields with a new note\'s folder reckoned from no note', async () => {
         const r = rig();
-        const readFields = vi.fn(notePlaces.readFields);
-        await TaskHubPanel.openDraftHub(r.app, null, {}, { ...r.deps, places, notePlaces: { readFields } });
+        const readPlace = vi.fn(notePlaces.readPlace);
+        await TaskHubPanel.openDraftHub(r.app, null, {}, { ...r.deps, places, notePlaces: { readPlace } });
         const ask: DestinationAsk = { note: { text: 'Plan', picked: null }, heading: '' };
         await (panes[0].opts.host as PlaceFieldsHost).read(ask);
 
-        expect(readFields).toHaveBeenCalledWith(ask, 'Inbox');
+        expect(readPlace).toHaveBeenCalledWith(ask, 'Inbox', expect.any(Function));
+    });
+
+    it('reads a note not there as the place the hub opened on makes it: the day\'s template in the daily note it opened on, nothing elsewhere', async () => {
+        const r = rig();
+        const readPlace = vi.fn(notePlaces.readPlace);
+        await TaskHubPanel.openDraftHub(r.app, PLACE, {}, { ...r.deps, places, notePlaces: { readPlace } });
+        await (panes[0].opts.host as PlaceFieldsHost).read({ note: { text: 'Plan', picked: null }, heading: '' });
+        const seedFor = readPlace.mock.calls[0][2];
+
+        expect(seedFor('2031-01-15.md')).toEqual({ kind: 'daily', date: '2031-01-15' });
+        expect(seedFor('Plan.md')).toEqual({ kind: 'empty' });
     });
 
     it('moves the draft by the place\'s fields: what they answer is read as the place it is put in', async () => {
@@ -437,7 +456,7 @@ describe('the hub on a task not written yet, its place', () => {
         expect(draft.canWrite()).toBe(false);
 
         host.reading();
-        host.answered({ kind: 'to', to: { note: { kind: 'existing', path: '2031-01-15.md' }, spot: { heading: 'Tasks', level: 2, side: 'head' } } });
+        host.answered({ kind: 'to', place: FOUND });
         await Promise.resolve();
         await Promise.resolve();
 

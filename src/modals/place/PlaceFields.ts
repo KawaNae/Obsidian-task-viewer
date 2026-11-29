@@ -1,6 +1,6 @@
 import { t } from '../../i18n';
 import { logWarn } from '../../log/log';
-import type { DestinationAsk, NotePlace, NoteRead, PlaceAnswer } from '../../services/data/NotePlaces';
+import type { DestinationAsk, PlaceAnswer, PlaceFound, PlaceRead } from '../../services/data/NotePlaces';
 import type { FormIssue } from '../form/FormIssue';
 import { LastAnswer } from '../form/LastAnswer';
 import { DestinationText } from '../noteops/DestinationText';
@@ -13,13 +13,13 @@ import { DestinationText } from '../noteops/DestinationText';
  * of the form's basic tab (`PlacePane`).
  *
  * - What the destination is, is asked of the vault whenever a field
- *   changes, and as they open (`PlaceFieldsHost.read`, the fields read as
- *   the send dialog's are: `NotePlaces.readFields`), and at no other time.
- *   The host is told the fields are being read at once, before the answer
- *   (`reading`), so a create asked meanwhile waits for it; and then the
- *   answer to what they hold now (`answered`): the note and where in it,
- *   why they name no note, or that it could not be read (a read that
- *   fails or throws). Each `reading` is followed by one answer to what the
+ *   changes, and as they open (`PlaceFieldsHost.read`, the fields read once
+ *   with what a line put there inherits: `NotePlaces.readPlace`), and at no
+ *   other time. The host is told the fields are being read at once, before
+ *   the answer (`reading`), so a create asked meanwhile waits for it; and
+ *   then the answer to what they hold now (`answered`): the note, where in
+ *   it and what a line there inherits, why they name no note, or that it
+ *   could not be read (a read that fails or throws). Each `reading` is followed by one answer to what the
  *   fields hold then, unless a later `reading` came first: an asking a
  *   later one came after hands on nothing, its read answered or failed,
  *   and the later one answers. The host waits on this.
@@ -32,6 +32,10 @@ import { DestinationText } from '../noteops/DestinationText';
  *   other folders, a note the views do not show. Which note and where in it
  *   the task goes is said by the line above the create, which is in sight
  *   from either tab; the empty note field is asked for there too.
+ * - A note not there yet has no headings to choose from, and nothing is said
+ *   under the fields of its headings or of whether the views read it,
+ *   whatever lines it is to be made of (a daily note's template): what those
+ *   lines say of where the task goes is said by the line above the create.
  * - An Enter in a field does nothing: what the fields name is told as it is
  *   typed.
  */
@@ -51,8 +55,8 @@ export interface PlaceSurface {
 }
 
 export interface PlaceFieldsHost {
-    /** What the destination the fields name is (`NotePlaces.readFields`). */
-    read(ask: DestinationAsk): Promise<NoteRead>;
+    /** What the destination the fields name is, and what a line put there inherits (`NotePlaces.readPlace`). */
+    read(ask: DestinationAsk): Promise<PlaceRead>;
     /** The fields changed, or opened: their answer is to come, without fail. */
     reading(): void;
     /** The answer to what the fields hold now, `unread` where it could not be read; only the answer to the last asking. */
@@ -62,7 +66,7 @@ export interface PlaceFieldsHost {
 export class PlaceFields {
     private ask: DestinationAsk;
     /** What the destination is, as last answered, null where it could not be read: an answer is taken only to the last asking. */
-    private readonly answer = new LastAnswer<NoteRead | null>();
+    private readonly answer = new LastAnswer<PlaceRead | null>();
     private disposed = false;
 
     constructor(
@@ -89,6 +93,7 @@ export class PlaceFields {
         if (read.kind === 'ambiguous') {
             return { headings: [], issues: [{ at: 'note', tone: 'error', text: DestinationText.ambiguous(read) }] };
         }
+        if (read.kind === 'new') return { headings: [], issues: noteIssues(read) };
         return { headings: read.headings, issues: [...noteIssues(read), ...headingIssues(read)] };
     }
 
@@ -111,7 +116,7 @@ export class PlaceFields {
     }
 
     /** What the destination `ask` names is; null where the read fails or throws. */
-    private async read(ask: DestinationAsk): Promise<NoteRead | null> {
+    private async read(ask: DestinationAsk): Promise<PlaceRead | null> {
         try {
             return await this.host.read(ask);
         } catch (e) {
@@ -121,19 +126,19 @@ export class PlaceFields {
     }
 }
 
-/** What the host is told of `read`: the note and where in it, why the fields name no note, or that it could not be read. */
-function answerOf(read: NoteRead | null): PlaceAnswer {
+/** What the host is told of `read`: the note, where in it and what a line there inherits, why the fields name no note, or that it could not be read. */
+function answerOf(read: PlaceRead | null): PlaceAnswer {
     if (read === null) return { kind: 'unread' };
-    return read.kind === 'unnamed' || read.kind === 'ambiguous' ? read : { kind: 'to', to: read.to };
+    return read.kind === 'unnamed' || read.kind === 'ambiguous' ? read : { kind: 'to', place: read };
 }
 
 /**
  * What is said under the note field of the note `place` names: a note made
  * (by its name or at a path typed, the path left to the line above the
- * create), the folder made with it and its namesakes, and a note the views
- * do not show, all warnings; nothing of a note there is.
+ * create), the folder made with it and its namesakes, and a note there the
+ * views do not show, all warnings; nothing else of a note there is.
  */
-function noteIssues(place: NotePlace): FormIssue<PlaceField>[] {
+function noteIssues(place: PlaceFound): FormIssue<PlaceField>[] {
     const warn = (text: string): FormIssue<PlaceField> => ({ at: 'note', tone: 'warning', text });
     const out: FormIssue<PlaceField>[] = [];
     if (place.kind === 'new') {
@@ -141,13 +146,12 @@ function noteIssues(place: NotePlace): FormIssue<PlaceField>[] {
         if (place.folderMade !== null) out.push(warn(t('modal.destination.noteFolderMade', { folder: place.folderMade })));
         const namesakes = DestinationText.namesakes(place);
         if (namesakes !== null) out.push(warn(namesakes));
-    }
-    if (place.ignored) out.push(warn(t('modal.newTask.ignored', { note: place.path })));
+    } else if (place.ignored) out.push(warn(t('modal.newTask.ignored', { note: place.path })));
     return out;
 }
 
 /** What is said under the heading field: why there is no one place, of more than one heading by the name; nothing otherwise. */
-function headingIssues(place: NotePlace): FormIssue<PlaceField>[] {
+function headingIssues(place: PlaceFound): FormIssue<PlaceField>[] {
     const spot = place.to.spot;
     if (spot === 'end' || place.heading?.kind !== 'many') return [];
     const text = t('modal.newTask.headings', { note: place.path, heading: spot.heading, count: String(place.heading.count) });

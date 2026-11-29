@@ -107,7 +107,10 @@ function makeHost(seed: ConstructorParameters<typeof DraftHost>[1], places: Cons
 }
 
 /** The place fields' answers: a note by its path and the spot, or why they name none. */
-const to = (path: string, spot: NoteDestination['spot'] = SECTION): PlaceAnswer => ({ kind: 'to', to: { note: { kind: 'existing', path }, spot } });
+const to = (path: string, spot: NoteDestination['spot'] = SECTION): PlaceAnswer => ({
+    kind: 'to',
+    place: { kind: 'existing', lines: [], path, to: { note: { kind: 'existing', path }, spot }, heading: { kind: 'none' }, headings: [], ignored: false, inherits: {} },
+});
 const EMPTY: PlaceAnswer = { kind: 'unnamed', why: { ok: false, why: 'empty', at: 'name' } };
 const CHARS: Extract<NoteRead, { kind: 'unnamed' }> = { kind: 'unnamed', why: { ok: false, why: 'chars', chars: '?', at: 'name' } };
 const AMBIGUOUS: Extract<NoteRead, { kind: 'ambiguous' }> = { kind: 'ambiguous', name: 'n', files: [{ path: 'a/n.md' }, { path: 'b/n.md' }] as never };
