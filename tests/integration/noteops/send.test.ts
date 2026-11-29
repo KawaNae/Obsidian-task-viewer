@@ -104,7 +104,7 @@ describe('sending a row', () => {
         expect(readTestFile(SRC)).toBe([`1. [[${DST.replace(/\.md$/, '')}]]`, '2. [ ] 次', ''].join('\n'));
     });
 
-    it('with the values it inherits: a built-in in the frontmatter, a custom value above the first heading as spelt, no value as none, the frontmatter\'s custom keys none', async () => {
+    it('with the values it inherits: each in its layer, a heading\'s under the heading the row goes to as spelt, no value as none, what they hide and the frontmatter\'s custom keys none', async () => {
         deleteTestFile(`${NEW}.md`);
         await writeIndexedTestFile(SRC, ['---', 'tv-color: red', 'note-only: x', '---', '- area:: lab', '## S', '- area::', "- sq:: 'abc'", '- id:: "123"', '- tv-color:: null', '- [ ] 値', ''].join('\n'));
 
@@ -117,7 +117,7 @@ describe('sending a row', () => {
         const sent = send('値', { note: { kind: 'new', path: `${NEW}.md` }, spot: SECTION }, candidates);
 
         expect(sent.result).toEqual({ kind: 'done', note: `${NEW}.md` });
-        expect(readTestFile(`${NEW}.md`)).toBe(['---', 'tv-color:', '---', '- area::', "- sq:: 'abc'", '- id:: "123"', '', '## Tasks', '- [ ] 値', ''].join('\n'));
+        expect(readTestFile(`${NEW}.md`)).toBe(['## Tasks', '- tv-color:: null', '- area::', "- sq:: 'abc'", '- id:: "123"', '- [ ] 値', ''].join('\n'));
         deleteTestFile(`${NEW}.md`);
     });
 
@@ -361,7 +361,7 @@ describe('a row moved from the hub the card\'s menu opens', () => {
         });
     });
 
-    it('to a new note: offers no box to check, and writes every value the row inherits where it is written, the frontmatter\'s before those above the first heading', async () => {
+    it('to a new note: offers no box to check, and writes every value the row inherits in the layer it came from: the frontmatter\'s, those above the first heading, and those under a heading under the heading the row goes to', async () => {
         deleteTestFile(`${NEW}.md`);
         await writeIndexedTestFile(SRC, ['---', 'tv-color: red', '体重[kg]: 60', '---', 'Inherit properties:', '- 時給:: 1450', '', '## 勤務', '- who::', '    - a', '- [ ] 働く', ''].join('\n'));
         expect(openDialog('働く').open).toBe(true);
@@ -388,7 +388,7 @@ describe('a row moved from the hub the card\'s menu opens', () => {
             return JSON.stringify(state());
         `);
         expect(sent.open).toBe(false);
-        expect(readTestFile(`${NEW}.md`)).toBe(['---', 'tv-color: red', '---', '- 時給:: 1450', '- who::', '    - a', '', '## Tasks', '- [ ] 働く', ''].join('\n'));
+        expect(readTestFile(`${NEW}.md`)).toBe(['---', 'tv-color: red', '---', '- 時給:: 1450', '', '## Tasks', '- who::', '    - a', '- [ ] 働く', ''].join('\n'));
         const read = onDialog<{ color: unknown; props: string[] } | null>(`
             const task = () => plugin.getIndex().getTasks().find(t => t.file === ${JSON.stringify(`${NEW}.md`)} && t.content === '働く');
             await until(() => task());

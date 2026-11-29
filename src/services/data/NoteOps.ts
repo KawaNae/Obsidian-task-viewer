@@ -31,9 +31,10 @@ export interface SendRequest {
     to: NoteDestination;
     /**
      * The values to write into the note, of those the rows inherit
-     * (`InheritedValues`), each where it says: a key of the frontmatter, or
-     * a property line above the first heading; one whose key the note says
-     * already is not written (`saidIn`). The send dialog asks every one of
+     * (`InheritedValues`), each where it says: a key of the frontmatter, a
+     * property line above the first heading, or one under the heading the
+     * rows go to; one whose key the note says already there is not written
+     * (`saidIn`). A key is given at most once in each of them. The send dialog asks every one of
      * them of a note the send makes, and none of a note there is.
      */
     values: readonly InheritedValue[];
@@ -60,8 +61,8 @@ export interface SendPreview {
     defaults: { note: NoteAsk; section: Section };
     /**
      * The values the rows inherit, each said as a note says it to its rows
-     * (`inheritedAt`): a built-in as a frontmatter key, a custom property as
-     * a property line above the first heading. In the order the first row's
+     * (`inheritedAt`): each in the layer it came from, the frontmatter, the
+     * lines above the first heading, or those under a heading. In the order the first row's
      * are: what the dialog writes into a note the send makes. Of more than one
      * row, only the values every row inherits alike, line for line.
      */
@@ -346,10 +347,10 @@ export class NoteOps {
         } else {
             path = note.path;
         }
-        const keys = req.values.map(one => one.key);
-        // `Area` and `area` are one key (`PropertyKey`).
-        if (new Set(keys.map(PropertyKey.fold)).size !== keys.length) {
-            logWarn(`[NoteOps] send: a key is given twice: ${keys.join(', ')}`);
+        // A key goes to each layer once; `Area` and `area` are one key (`PropertyKey`).
+        const keys = req.values.map(one => `${one.to}:${PropertyKey.fold(one.key)}`);
+        if (new Set(keys).size !== keys.length) {
+            logWarn(`[NoteOps] send: a key is given twice: ${req.values.map(one => `${one.to}:${one.key}`).join(', ')}`);
             return wrongly;
         }
         const sending = await this.sendingTo(req.rows, path, create);

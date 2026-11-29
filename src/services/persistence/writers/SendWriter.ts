@@ -6,7 +6,7 @@ import { PropertyKey } from '../../parsing/utils/PropertyKey';
 import { TaskLineClassifier } from '../../parsing/utils/TaskLineClassifier';
 import { carryTo, putNumbered, subtreeBlock } from '../Carry';
 import {
-    editLines, fileGone, readInLine, splitLines, takeBack, withRefused,
+    editLines, fileGone, readInLine, splitLines, takeBack, UnfollowableDraft, withRefused,
     type LineDraft, type MarkedLine, type Refusal, type RowRef, type RowTarget, type TakeBack, type WriteChannel, type WriteChannels, type WriteSession,
 } from '../FileLines';
 import { createNote, noteSpot, type NoteSpot } from '../Notes';
@@ -30,14 +30,17 @@ export interface SentRow {
 }
 
 /**
- * A value a send writes into its note, said as the note says a value to
- * every row it holds: a key of its frontmatter (`frontmatter`; `lines` the
- * key's line and what continues it), or a property line of its root, above
- * its first heading (`root`; `lines` the line and the items of its list).
+ * A value a send writes into its note, said in a layer of the note: a key
+ * of its frontmatter (`frontmatter`; `lines` the key's line and what
+ * continues it), a property line of its root, above its first heading
+ * (`root`), or a property line of the section the rows go to, under its
+ * heading (`section`; to the note's end, under no heading, it is the
+ * root's). A property line's `lines` are the line and the items of its
+ * list.
  */
 export interface NoteValue {
     key: string;
-    to: 'frontmatter' | 'root';
+    to: 'frontmatter' | 'root' | 'section';
     lines: readonly string[];
 }
 
@@ -56,12 +59,15 @@ export interface SendTo {
  * would add nothing a row of it reads: a root's value where a property line
  * of its root has the key, and a frontmatter's where its frontmatter or a
  * property line of its root has it, since the root's value wins over the
- * frontmatter's. Keys are matched their case aside (`PropertyKey`).
+ * frontmatter's. A section's value wins over both, and is said only by
+ * the section's own property lines, which the lines alone do not name:
+ * `SendWriter.placeInNote` asks them once the rows are under the heading.
+ * Keys are matched their case aside (`PropertyKey`).
  */
 export function saidIn(lines: readonly string[]): (value: NoteValue) => boolean {
     const root = NoteSections.read(Outline.read(lines)).properties.lines;
-    return (value) => root.some(line => PropertyKey.same(line.key, value.key))
-        || (value.to === 'frontmatter' && FrontmatterLineEditor.hasKey(lines, value.key));
+    return (value) => value.to !== 'section' && (root.some(line => PropertyKey.same(line.key, value.key))
+        || (value.to === 'frontmatter' && FrontmatterLineEditor.hasKey(lines, value.key)));
 }
 
 /** Whether a line rewritten completes its row, and the fire of a completed row of the note at `path` (the flow layer's). */
@@ -357,14 +363,18 @@ export class SendWriter {
      * Inside the note's write: add the values it does not say
      * ({@link saidIn}), the frontmatter's keys and then the root's lines
      * at the root's head (`Placement.rootHead`: past the property lines
-     * there, or below a label above them), and put the rows `items` makes
-     * where `to.spot` says, in their order (see {@link send}). Answers what the
-     * write leaves, or null when it is refused, the reason said through
-     * the session.
+     * there, or below a label above them), put the rows `items` makes
+     * where `to.spot` says, in their order (see {@link send}), and then the
+     * section's lines at the head of the section the rows went to, past
+     * its own property lines (`Placement.into`), those of keys it says
+     * already left out. To the note's end, the section's lines are the
+     * root's. Answers what the write leaves, or null when it is refused,
+     * the reason said through the session.
      */
     private placeInNote(draft: LineDraft, session: WriteSession, items: readonly Item[], to: SendTo): Placed | null {
         const said = saidIn(draft.lines);
-        const missing = to.values.filter(one => !said(one));
+        const values = to.spot === 'end' ? to.values.map(one => one.to === 'section' ? { ...one, to: 'root' as const } : one) : to.values;
+        const missing = values.filter(one => !said(one));
         const keys = missing.filter(one => one.to === 'frontmatter');
         if (keys.length > 0) {
             const fmEnd = FrontmatterLineEditor.ensureBlock(draft);
@@ -410,6 +420,20 @@ export class SendWriter {
                 const mark = session.mark(spot.at);
                 heads.push(mark);
                 puts.push({ from: item.from, mark, length: item.block.length });
+            }
+        }
+        const section = missing.filter(one => one.to === 'section');
+        if (section.length > 0 && to.spot !== 'end') {
+            const reading = draft.reading();
+            // The rows went under the heading, so the note has it, and one.
+            const found = Placement.heading(reading, to.spot.heading);
+            if (found.kind !== 'one') throw new UnfollowableDraft(`the heading '${to.spot.heading}' the rows went under is not one`);
+            const own = NoteSections.all(NoteSections.read(reading)).find(one => one.heading?.line === found.heading.line)?.properties.lines ?? [];
+            const lines = section.filter(one => !own.some(line => PropertyKey.same(line.key, one.key))).flatMap(one => one.lines);
+            if (lines.length > 0) {
+                const at = Placement.into(reading, { heading: to.spot.heading, side: 'head' }, lines[0]);
+                if (at.kind !== 'spot') throw new UnfollowableDraft(`the heading '${to.spot.heading}' the rows went under is not one`);
+                draft.put(at.spot, Block.read(lines));
             }
         }
         const blocks: { from: string; range: readonly [number, number] }[] = [];

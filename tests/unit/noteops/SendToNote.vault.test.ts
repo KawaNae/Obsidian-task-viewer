@@ -93,6 +93,28 @@ describe('to a new note', () => {
         expect(note.session.index.getTaskByAnchor('src.md', 'a')).toBeUndefined();
     });
 
+    it('writes each value in its layer: the frontmatter\'s, the root\'s above the heading, the section\'s just under it, a key in more than one', async () => {
+        const note = await open({ 'src.md': ['- [ ] A', '    - [ ] a1', ''] });
+
+        await note.send([note.row('A')], {
+            path: 'A.md', create: true,
+            values: [
+                { key: 'tv-start', to: 'frontmatter', lines: ['tv-start: "2026-09-28"'] },
+                { key: 'tv-start', to: 'section', lines: ['- tv-start:: 11:00'] },
+                { key: 'tags', to: 'root', lines: ['- tags:: #a'] },
+                { key: 'tags', to: 'section', lines: ['- tags:: #b'] },
+                { key: 'who', to: 'section', lines: ['- who::', '    - x'] },
+            ],
+        });
+
+        expect(note.lines('A.md')).toEqual([
+            '---', 'tv-start: "2026-09-28"', '---', '- tags:: #a', '', '## Tasks', '- tv-start:: 11:00', '- tags:: #b', '- who::', '    - x', '- [ ] A', '    - [ ] a1', '',
+        ]);
+        const cc = note.task('A').cascadeContext;
+        expect(cc).toMatchObject({ startDate: '2026-09-28', startTime: '11:00', tags: ['a', 'b'] });
+        expect(cc?.properties?.who?.value).toMatchObject({ type: 'list' });
+    });
+
     it('with no keys, makes it of the heading and the row alone', async () => {
         const note = await open({ 'src.md': ['- [ ] A', ''] });
 
@@ -165,6 +187,18 @@ describe('to the end of a note', () => {
 
         expect(note.lines('A.md')).toEqual(['---', 'tags:', '  - work', '---', '- [ ] A', '    - [ ] a1', '']);
         expect(note.text('src.md')).toBe('- [[A]]\n');
+    });
+
+    it('new: a value of the section is written above the first heading, as there is none', async () => {
+        const note = await open({ 'src.md': ['- [ ] A', ''] });
+
+        await note.send([note.row('A')], {
+            path: 'A.md', create: true, end: true,
+            values: [{ key: 'owner', to: 'root', lines: ['- owner:: me'] }, { key: 'tv-color', to: 'section', lines: ['- tv-color:: red'] }],
+        });
+
+        expect(note.lines('A.md')).toEqual(['- owner:: me', '- tv-color:: red', '- [ ] A', '']);
+        expect(note.task('A').cascadeContext?.color).toBe('red');
     });
 });
 
@@ -336,6 +370,29 @@ describe('to a note there is', () => {
             '- 時給:: 1000', '- TV-COLOR:: blue', '- area:: lab', '',
             '## Tasks', '- tv-linestyle:: dotted', '- [ ] A', '',
         ]);
+    });
+
+    it('writes a value of the section under the heading the rows go to, past its property lines and above the rows, and none its section says already', async () => {
+        const note = await open({
+            'src.md': ['- [ ] A', ''],
+            'dst.md': ['- who:: root', '## Tasks', '- tv-linestyle:: dotted', '- [ ] x', ''],
+        });
+
+        await note.send([note.row('A')], {
+            path: 'dst.md',
+            values: [
+                { key: 'who', to: 'section', lines: ['- who::', '    - a'] },
+                { key: 'tv-color', to: 'section', lines: ['- tv-color:: red'] },
+                { key: 'TV-LINESTYLE', to: 'section', lines: ['- TV-LINESTYLE:: dashed'] },
+            ],
+        });
+
+        // The root's `who` does not say the section's: the section's wins there.
+        expect(note.lines('dst.md')).toEqual([
+            '- who:: root', '## Tasks', '- tv-linestyle:: dotted', '- who::', '    - a', '- tv-color:: red', '- [ ] A', '- [ ] x', '',
+        ]);
+        expect(note.task('A').cascadeContext).toMatchObject({ color: 'red', linestyle: 'dotted' });
+        expect(note.task('A').cascadeContext?.properties?.who?.value).toMatchObject({ type: 'list' });
     });
 
     it('with two headings of the name: refused before anything is written, told once', async () => {

@@ -30,8 +30,10 @@ import { DestinationText } from './DestinationText';
  *   meanwhile. A note that could not be read says so of the form, what the
  *   last answer said kept, and no send is offered until an answer comes.
  * - A note the send makes is written the values the rows inherit, all of
- *   them (`SendPreview.candidates`), each where it says: a built-in into
- *   the frontmatter, a custom property on a line above the first heading.
+ *   them (`SendPreview.candidates`), each in the layer it came from: the
+ *   frontmatter's into the frontmatter, a line above the first heading's
+ *   above it, and a line under a heading's under the heading the rows go
+ *   to.
  *   A note there is, the rows' own among them, is written none: what the
  *   rows inherit and the note does not give is written to the rows
  *   themselves (the host's drafts).
