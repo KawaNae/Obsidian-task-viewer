@@ -1,6 +1,6 @@
 import { parseYaml } from 'obsidian';
 import { t } from '../../i18n';
-import { logError } from '../../log/log';
+import { logError, logWarn } from '../../log/log';
 import type { InheritedValue } from '../../services/data/InheritedValues';
 import type {
     DestinationFacts, NoteFacts, SendingLines, SendPreview, SendRequest, SendResult, SendRow,
@@ -195,11 +195,28 @@ export class SendDialog {
 
     /** The answer to what the fields hold now: a note, why they name none, or that it could not be read. */
     answered(answer: PlaceAnswer): void {
-        this.unread = answer.kind === 'unread';
+        const facts = this.factsOf(answer);
+        this.unread = facts === null;
         this.caughtUp = !this.unread;
-        if (answer.kind === 'to') this.facts = this.host.facts(answer.place);
-        else if (answer.kind !== 'unread') this.facts = answer;
+        if (facts !== null) this.facts = facts;
         this.render();
+    }
+
+    /**
+     * What `answer` says the destination is; null where it could not be
+     * read, or what the rows meet in the note it found could not be worked
+     * out (written to the log): the last answer stays as said, and no send
+     * is offered to it.
+     */
+    private factsOf(answer: PlaceAnswer): DestinationFacts | null {
+        if (answer.kind === 'unread') return null;
+        if (answer.kind !== 'to') return answer;
+        try {
+            return this.host.facts(answer.place);
+        } catch (e) {
+            logWarn(`[SendDialog] what the rows meet in the note could not be worked out: ${e instanceof Error ? e.message : String(e)}`);
+            return null;
+        }
     }
 
     /** A row's draft changed: what the dialog says, and whether a send may be asked, is drawn again. */

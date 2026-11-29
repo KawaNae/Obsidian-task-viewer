@@ -8,6 +8,7 @@ import type {
     DestinationFacts, NoteFacts, SendingLines, SendPreview, SendRequest, SendResult,
 } from '../../../src/services/data/NoteOps';
 import type { PlaceFound } from '../../../src/services/data/NotePlaces';
+import { clearLog, getLogEntries } from '../../../src/log/log';
 import { makeTask } from '../helpers/makeTask';
 
 /**
@@ -77,8 +78,8 @@ const FOUND = { kind: 'existing', path: 'X.md' } as unknown as PlaceFound;
 function setUp(opts: { preview?: SendPreview; results?: SendResult[]; timers?: (sending: SendingLines) => string | null; options?: SendOptions } = {}) {
     const preview = opts.preview ?? previewOf();
     const states: SendViewState[] = [];
-    /** What the rows meet in the note the next answer names. */
-    let met: NoteFacts | null = null;
+    /** What the rows meet in the note the next answer names; an error to throw where working it out fails. */
+    let met: NoteFacts | Error | null = null;
     const readAgain = vi.fn();
     const results = [...(opts.results ?? [])];
     const send = vi.fn(async (_req: SendRequest): Promise<SendResult> => results.shift() ?? { kind: 'done', note: new TFile() });
@@ -88,6 +89,7 @@ function setUp(opts: { preview?: SendPreview; results?: SendResult[]; timers?: (
     const host: SendHost = {
         facts: (found) => {
             expect(found).toBe(FOUND);
+            if (met instanceof Error) throw met;
             return met!;
         },
         readAgain,
@@ -122,6 +124,11 @@ function setUp(opts: { preview?: SendPreview; results?: SendResult[]; timers?: (
         },
         /** What the fields hold now could not be read. */
         fail: () => dialog.answered({ kind: 'unread' }),
+        /** Answer a note whose facts throw as they are worked out. */
+        answerThrowing: (e: Error) => {
+            met = e;
+            dialog.answered({ kind: 'to', place: FOUND });
+        },
     };
 }
 
@@ -492,6 +499,26 @@ describe('a destination that could not be read', () => {
         expect(h.state().headings).toEqual(before.headings);
         expect(h.state().canSend).toBe(false);
         expect(h.dialog.notePath()).toBeNull();
+        await h.sendNow();
+        expect(h.send).not.toHaveBeenCalled();
+
+        h.answer(facts({ kind: 'existing', path: 'Plan.md' }));
+        expect(h.state().issues).toEqual(before.issues);
+        expect(h.state().canSend).toBe(true);
+    });
+
+    it('what the note answered meets failing to be worked out: as one not read, written to the log, and no send to the note answered before', async () => {
+        const h = await answered(facts({ kind: 'existing', path: 'Plan.md' }));
+        const before = h.state();
+        clearLog();
+        h.reading();
+        expect(() => h.answerThrowing(new Error('broken'))).not.toThrow();
+        h.dialog.draftsChanged();
+
+        expect(h.state().issues).toEqual([{ at: 'form', tone: 'error', text: t('modal.newTask.unread') }, ...before.issues]);
+        expect(h.state().canSend).toBe(false);
+        expect(h.dialog.notePath()).toBeNull();
+        expect(getLogEntries().some(one => one.level === 'warn' && one.message.includes('broken'))).toBe(true);
         await h.sendNow();
         expect(h.send).not.toHaveBeenCalled();
 
