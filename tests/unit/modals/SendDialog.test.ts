@@ -77,17 +77,19 @@ function typed(text: string) {
 function setUp(opts: { preview?: SendPreview; results?: SendResult[]; timers?: (sending: SendingLines) => string | null; options?: SendOptions } = {}) {
     const preview = opts.preview ?? previewOf();
     const states: SendViewState[] = [];
-    const asks: { ask: DestinationAsk; answer(f: DestinationFacts): Promise<void> }[] = [];
+    const asks: { ask: DestinationAsk; answer(f: DestinationFacts): Promise<void>; fail(e: Error): Promise<void> }[] = [];
     const results = [...(opts.results ?? [])];
     const send = vi.fn(async (_req: SendRequest): Promise<SendResult> => results.shift() ?? { kind: 'done', note: new TFile() });
     const close = vi.fn();
     /** Each row's draft as the host holds it: none for any at first. */
     let drafts: (SubtreeReplacement | null)[] | null = preview.rows.map(() => null);
     const host: SendHost = {
-        facts: (ask) => new Promise<DestinationFacts>((resolve) => {
+        facts: (ask) => new Promise<DestinationFacts>((resolve, reject) => {
+            const settle = async () => { await Promise.resolve(); await Promise.resolve(); };
             asks.push({
                 ask,
-                answer: async (f) => { resolve(f); await Promise.resolve(); await Promise.resolve(); },
+                answer: async (f) => { resolve(f); await settle(); },
+                fail: async (e) => { reject(e); await settle(); },
             });
         }),
         timers: opts.timers ?? (() => null),
@@ -380,6 +382,14 @@ describe('what keeps a send from being asked', () => {
         expect(h.dialog.request()).toBeNull();
     });
 
+    it('the note field empty: said, the note field wrong', async () => {
+        const h = await answered({ kind: 'unnamed', why: { ok: false, why: 'empty', at: 'name' } });
+
+        expect(h.state().canSend).toBe(false);
+        expect(h.state().issues).toEqual([{ at: 'note', tone: 'error', text: t('modal.destination.nameEmpty') }]);
+        expect(h.dialog.request()).toBeNull();
+    });
+
     it('a folder no folder can be: said as the folder\'s', async () => {
         const chars = await answered({ kind: 'unnamed', why: { ok: false, why: 'chars', chars: ':', at: 'folder' } });
         expect(errors(chars.state())).toEqual([t('modal.destination.folderChars', { chars: ':' })]);
@@ -467,6 +477,21 @@ describe('what keeps a send from being asked', () => {
 
         expect(h.state().canSend).toBe(false);
         expect(said(h.state(), { at: 'note', tone: 'error' })).toEqual([t('modal.destination.nameChars', { chars: '|' })]);
+        await h.sendNow();
+        expect(h.send).not.toHaveBeenCalled();
+    });
+});
+
+describe('a destination that could not be read', () => {
+    it('says nothing of it: what the last answer said stays, and no send is asked until an answer comes', async () => {
+        const h = await answered(facts({ kind: 'existing', path: 'Plan.md' }));
+        const before = h.state().issues;
+        h.dialog.fieldsChanged({ note: typed('Other'), heading: 'Tasks' });
+        await h.asks[1].fail(new Error('read'));
+
+        expect(h.state().issues).toEqual(before);
+        expect(h.state().canSend).toBe(false);
+        expect(h.dialog.notePath()).toBeNull();
         await h.sendNow();
         expect(h.send).not.toHaveBeenCalled();
     });

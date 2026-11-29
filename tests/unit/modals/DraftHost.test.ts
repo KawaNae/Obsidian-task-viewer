@@ -428,6 +428,20 @@ describe('DraftHost moved by the place fields', () => {
         }
     });
 
+    it('inherits nothing once an answer names no note or the fields could not be read, its own values kept', async () => {
+        for (const answer of [EMPTY, CHARS, AMBIGUOUS, UNREAD]) {
+            const r = rig({ startTime: '10:00' });
+            r.open();
+            await r.answer(daily({ inherits: { color: 'red' }, inheritedFrom: { color: 'file' } as never }));
+            expect(r.host.task().cascadeContext).toEqual({ color: 'red' });
+            r.host.answered(answer);
+
+            expect(r.host.task()).toMatchObject({ file: '', startTime: '10:00' });
+            expect(r.host.task().cascadeContext).toBeUndefined();
+            expect(r.host.task().inheritedFrom).toBeUndefined();
+        }
+    });
+
     it('takes no answer to an asking made before it moved to no place', async () => {
         const r = rig();
         r.open();
