@@ -337,6 +337,20 @@ describe('send', () => {
         expect(Notice.messages).toEqual([t('notice.sent', { subject: 'A', note: 'Projects/設計.md' })]);
     });
 
+    it('to a note there is: none of the values given written, its own rows\' note too', async () => {
+        const note = await open(['- [ ] A', '- [ ] B', ''], { 'Plan.md': ['## Tasks', ''] });
+        const values = [
+            { key: 'tv-color', to: 'frontmatter' as const, lines: ['tv-color: red'] },
+            { key: '時給', to: 'root' as const, lines: ['- 時給:: 1450'] },
+            { key: 'area', to: 'section' as const, lines: ['- area:: lab'] },
+        ];
+
+        expect((await note.ops.send({ rows: [note.row('A')], to: { note: { kind: 'existing', path: 'Plan.md' }, spot: SECTION }, values })).kind).toBe('done');
+        expect(note.contents.get('Plan.md')).toBe('## Tasks\n- [ ] A\n');
+        expect((await note.ops.send({ rows: [note.row('B')], to: { note: { kind: 'existing', path: FILE }, spot: SECTION }, values })).kind).toBe('done');
+        expect(note.lines()).toEqual(['- [[Plan]]', '', '## Tasks', '- [ ] B', '']);
+    });
+
     it('to a new note by the path a note has by then, in any case: not made, nothing written, and told once as a note changed since it was read', async () => {
         const note = await open(['- [ ] A', ''], { 'Projects/Plan.md': ['# p', ''] });
 
@@ -404,13 +418,14 @@ describe('send', () => {
         ].join(' ')]);
     });
 
-    it('asked wrongly — a path no note can be made at, a key given twice, a section\'s value to the note\'s end — is not made', async () => {
+    it('asked wrongly — a path no note can be made at, a key given twice in a layer (in any case), a section\'s value to the note\'s end — is not made', async () => {
         const note = await open(['- [ ] A', '']);
         const key = { key: 'k', to: 'root' as const, lines: ['- k:: 1'] };
 
         const wrongly = { kind: 'not-done', why: t('notice.notSent') };
         expect(await note.ops.send({ rows: [note.row('A')], to: NEW('a|b.md'), values: [] })).toEqual(wrongly);
         expect(await note.ops.send({ rows: [note.row('A')], to: NEW('X.md'), values: [key, key] })).toEqual(wrongly);
+        expect(await note.ops.send({ rows: [note.row('A')], to: NEW('X.md'), values: [{ ...key, key: 'Area' }, { ...key, key: 'area' }] })).toEqual(wrongly);
         expect(await note.ops.send({ rows: [note.row('A')], to: { ...NEW('X.md'), spot: 'end' }, values: [{ ...key, to: 'section' }] })).toEqual(wrongly);
         expect([...note.contents.keys()]).toEqual([FILE]);
         expect(Notice.messages).toEqual([]);

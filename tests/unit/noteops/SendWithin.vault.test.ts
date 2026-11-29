@@ -42,7 +42,7 @@ async function open(lines: string[]) {
             };
         },
         send: async (rows: SendRow[], heading = 'Tasks', side: 'head' | 'end' = 'head') => {
-            const answer = await session.ops.send(rows, { path: FILE, create: false, spot: { heading, level: 2, side }, values: [] });
+            const answer = await session.ops.send(rows, { path: FILE, create: false, spot: { heading, level: 2, side } });
             await session.flowSettled(FILE);
             return answer;
         },
@@ -111,7 +111,7 @@ describe('the rows sent', () => {
         const note = await open(['# note', '- [ ] A ^a', '    - [ ] a1', '- [ ] B', '## Tasks', '- [ ] other', '## Last', 'text', '']);
         const a = note.task('A').id;
 
-        const sent = await note.session.ops.send([note.row('B'), note.row('A')], { path: FILE, create: false, spot: 'end', values: [] });
+        const sent = await note.session.ops.send([note.row('B'), note.row('A')], { path: FILE, create: false, spot: 'end' });
         await note.session.flowSettled(FILE);
 
         expect(sent).toMatchObject({ kind: 'done', landed: [FILE], refused: [] });
