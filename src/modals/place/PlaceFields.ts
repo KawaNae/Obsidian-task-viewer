@@ -13,9 +13,9 @@ import { DestinationText } from '../noteops/DestinationText';
  * of the form's basic tab (`PlacePane`).
  *
  * - What the destination is, is asked of the vault whenever a field
- *   changes, and as they open (`PlaceFieldsHost.read`, the fields read once
- *   with what a line put there inherits: `NotePlaces.readPlace`), and at no
- *   other time. The host is told the fields are being read at once, before
+ *   changes, as they open, and when the host asks it again
+ *   (`PlaceFieldsHost.read`, the fields read once with what a line put
+ *   there inherits: `NotePlaces.readPlace`), and at no other time. The host is told the fields are being read at once, before
  *   the answer (`reading`), so a create asked meanwhile waits for it; and
  *   then the answer to what they hold now (`answered`): the note, where in
  *   it and what a line there inherits, why they name no note, or that it
@@ -26,7 +26,8 @@ import { DestinationText } from '../noteops/DestinationText';
  * - The note and the heading go as they are named, a heading by the name
  *   more than once too: whether the task has one place there is the host's
  *   to find, as it reads the place.
- * - Under the fields, only what is wrong or to be warned of is said: a name
+ * - Under the fields, unless the host says what is said there of the
+ *   answers it is told, only what is wrong or to be warned of is said: a name
  *   no note can have, more than one note by the name, more than one heading
  *   by the name; a note made, the folder made with it, notes by its name in
  *   other folders, a note the views do not show. Which note and where in it
@@ -69,10 +70,11 @@ export class PlaceFields {
     private readonly answer = new LastAnswer<PlaceRead | null>();
     private disposed = false;
 
+    /** @param surface what draws what is said under the fields; null where the host says it, of the answers it is told */
     constructor(
         initial: DestinationAsk,
         private readonly host: PlaceFieldsHost,
-        private readonly surface: PlaceSurface,
+        private readonly surface: PlaceSurface | null,
     ) {
         this.ask = { ...initial };
         this.lookUp();
@@ -81,6 +83,11 @@ export class PlaceFields {
     /** The fields changed: the host is told so, and the destination is asked again. */
     fieldsChanged(ask: DestinationAsk): void {
         this.ask = { ...ask };
+        this.lookUp();
+    }
+
+    /** The host asks what the fields hold to be read again, the note having changed under it: told as a change is. */
+    readAgain(): void {
         this.lookUp();
     }
 
@@ -111,7 +118,7 @@ export class PlaceFields {
     private async take(ask: DestinationAsk): Promise<void> {
         if (!(await this.answer.ask(() => this.read(ask)))) return;
         if (this.disposed) return;
-        this.surface.render(this.state());
+        this.surface?.render(this.state());
         this.host.answered(answerOf(this.answer.value));
     }
 

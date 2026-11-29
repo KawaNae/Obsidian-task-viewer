@@ -127,6 +127,34 @@ describe('answering', () => {
         expect(h.told.at(-1)).toEqual({ kind: 'to', place: expect.objectContaining({ to: { note: { kind: 'existing', path: 'Plan.md' }, spot: 'end' } }) });
     });
 
+    it('read again as the host asks, what the fields hold as they hold it: told as a change is', async () => {
+        const h = await answered(place());
+        h.fields.fieldsChanged({ note: typed('Plan'), heading: 'Done' });
+        await h.answer(place());
+        h.fields.readAgain();
+
+        expect(h.asks.map(one => one.ask)).toEqual([
+            { note: typed(''), heading: 'Tasks' },
+            { note: typed('Plan'), heading: 'Done' },
+            { note: typed('Plan'), heading: 'Done' },
+        ]);
+        expect(h.told.at(-1)).toBe('reading');
+        await h.answer(place({ headings: ['Done'] }));
+        expect(h.state().headings).toEqual(['Done']);
+    });
+
+    it('with no surface, draws nothing and tells the host each answer all the same', async () => {
+        const answered = vi.fn();
+        let answer: (read: PlaceRead) => void = () => { };
+        new PlaceFields({ note: typed('Plan'), heading: '' }, {
+            read: () => new Promise<PlaceRead>((resolve) => { answer = resolve; }),
+            reading: () => { },
+            answered,
+        }, null);
+        answer(CHARS);
+        await vi.waitFor(() => expect(answered).toHaveBeenCalledWith(CHARS));
+    });
+
     it('answers a note, where in it and what a line there inherits, as it was read, a note not made yet too', async () => {
         const there = place({ inherits: { color: 'red' } });
         const section = await answered(there);

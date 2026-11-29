@@ -6,7 +6,7 @@ import { NoteOps } from '../../../src/services/data/NoteOps';
 import { DEFAULT_SETTINGS } from '../../../src/types';
 import { t } from '../../../src/i18n';
 import { refusalClause, refusalNotice } from '../../../src/services/core/RefusalClause';
-import type { DestinationFacts } from '../../../src/services/data/NoteOps';
+import type { DestinationFacts, SendPreview } from '../../../src/services/data/NoteOps';
 import { NotePlaces, type DestinationAsk, type NoteDestination } from '../../../src/services/data/NotePlaces';
 
 /**
@@ -64,7 +64,7 @@ describe('previewSend: the note field by default', () => {
         const note = await open([row, ''], others);
         newNotesIn(note, 'Inbox');
         const preview = (await note.ops.previewSend([note.session.index.getTasks()[0].id]))!;
-        const facts = await note.ops.destinationFacts(preview, { note: preview.defaults.note, heading: preview.defaults.section.heading });
+        const facts = await factsOf(note.ops, preview, { note: preview.defaults.note, heading: preview.defaults.section.heading });
         return { ask: preview.defaults.note, points: facts.kind === 'unnamed' ? 'unnamed' : facts.kind === 'ambiguous' ? facts.files.map(f => f.path) : facts.path };
     };
 
@@ -137,7 +137,7 @@ describe('destinationFacts', () => {
     const facts = async (lines: string[], ask: Partial<DestinationAsk>, others: Record<string, string[]> = {}, sent = ['A']) => {
         const note = await open(lines, others);
         const preview = (await note.ops.previewSend(sent.map(note.idOf)))!;
-        return note.ops.destinationFacts(preview, { note: { text: 'X', picked: null }, heading: 'Tasks', ...ask });
+        return factsOf(note.ops, preview, { note: { text: 'X', picked: null }, heading: 'Tasks', ...ask });
     };
 
     it('a name or a path no note can be made at: why', async () => {
@@ -174,7 +174,7 @@ describe('destinationFacts', () => {
         newNotesIn(note, 'Inbox');
         const preview = (await note.ops.previewSend([note.idOf('A')]))!;
 
-        expect(await note.ops.destinationFacts(preview, { note: typed('設計'), heading: '' }))
+        expect(await factsOf(note.ops, preview, { note: typed('設計'), heading: '' }))
             .toMatchObject({ kind: 'new', by: 'name', folderMade: null, path: 'Inbox/設計.md' });
     });
 
@@ -271,11 +271,11 @@ describe('destinationFacts', () => {
         });
         const preview = (await ops.previewSend([note.idOf('A')]))!;
 
-        const blank = await ops.destinationFacts(preview, { note: typed('Plan'), heading: '  ' });
+        const blank = await factsOf(ops, preview, { note: typed('Plan'), heading: '  ' });
         expect(blank).toMatchObject({ kind: 'existing', to: { note: { kind: 'existing', path: 'Plan.md' }, spot: 'end' }, heading: null });
-        const opened = await ops.destinationFacts(preview, { note: typed('Plan'), heading: preview.defaults.section.heading });
+        const opened = await factsOf(ops, preview, { note: typed('Plan'), heading: preview.defaults.section.heading });
         expect(opened).toMatchObject({ to: { spot: { heading: 'Log', level: 3, side: 'end' } }, heading: { kind: 'one' } });
-        const named = await ops.destinationFacts(preview, { note: typed('Plan'), heading: 'Done' });
+        const named = await factsOf(ops, preview, { note: typed('Plan'), heading: 'Done' });
         expect(named).toMatchObject({ to: { spot: { heading: 'Done', level: 3, side: 'end' } }, heading: { kind: 'none' } });
     });
 });
@@ -284,7 +284,7 @@ describe('send', () => {
     it('sends to a section of the rows\' own note', async () => {
         const note = await open(['- [ ] A', '    - [ ] a', '## Tasks', '']);
         const preview = (await note.ops.previewSend([note.idOf('A')]))!;
-        const facts = await note.ops.destinationFacts(preview, { note: typed('note'), heading: 'Tasks' });
+        const facts = await factsOf(note.ops, preview, { note: typed('note'), heading: 'Tasks' });
         if (facts.kind === 'unnamed' || facts.kind === 'ambiguous') throw new Error('one note');
 
         const sent = await note.ops.send({
@@ -300,7 +300,7 @@ describe('send', () => {
     /** Send the row `content` with the heading field emptied, to the note `text` names. */
     const toEnd = async (note: Awaited<ReturnType<typeof open>>, content: string, text: string) => {
         const preview = (await note.ops.previewSend([note.idOf(content)]))!;
-        const facts = await note.ops.destinationFacts(preview, { note: typed(text), heading: '' });
+        const facts = await factsOf(note.ops, preview, { note: typed(text), heading: '' });
         if (facts.kind === 'unnamed' || facts.kind === 'ambiguous') throw new Error('one note');
         return note.ops.send({ rows: [note.row(content)], to: facts.to, values: [] });
     };
@@ -489,6 +489,12 @@ function NEW(path: string): NoteDestination {
 }
 
 /** A note field holding `text`, nothing picked. */
+/** What a send of `preview` to where `ask` names meets there, read as its fields read it (`readDestination`), then worked out of the note read. */
+async function factsOf(ops: NoteOps, preview: SendPreview, ask: DestinationAsk): Promise<DestinationFacts> {
+    const read = await ops.readDestination(preview, ask);
+    return read.kind === 'unnamed' || read.kind === 'ambiguous' ? read : ops.destinationFacts(preview, read);
+}
+
 function typed(text: string) {
     return { text, picked: null };
 }

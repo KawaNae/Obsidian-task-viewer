@@ -7,13 +7,15 @@ import type { InheritedValue } from '../../../src/services/data/InheritedValues'
 import type {
     DestinationFacts, NoteFacts, SendingLines, SendPreview, SendRequest, SendResult,
 } from '../../../src/services/data/NoteOps';
-import type { DestinationAsk } from '../../../src/services/data/NotePlaces';
+import type { PlaceFound } from '../../../src/services/data/NotePlaces';
 import { makeTask } from '../helpers/makeTask';
 
 /**
- * The send dialog as logic (`SendDialog`), apart from the DOM: the host holds
- * the rows' drafts as the test says, answers the destination and the send as
- * told, and the surface records what it was told to show.
+ * The send dialog as logic (`SendDialog`), apart from the DOM: the test tells
+ * it the fields are read and answers them, the host holds the rows' drafts
+ * as the test says, works out what a note answered meets as told and
+ * answers the send as told, and the surface records what it was told to
+ * show.
  */
 
 const SUBTREE = ['- [ ] A', '    - [ ] a'];
@@ -69,29 +71,26 @@ function facts(overrides: Partial<CommonFacts> & (
     return { ...common, ...overrides, kind: overrides.kind };
 }
 
-/** A note field holding `text`, nothing picked. */
-function typed(text: string) {
-    return { text, picked: null };
-}
+/** A note the fields' answer names: what the rows meet there is the host's to say (`SendHost.facts`). */
+const FOUND = { kind: 'existing', path: 'X.md' } as unknown as PlaceFound;
 
 function setUp(opts: { preview?: SendPreview; results?: SendResult[]; timers?: (sending: SendingLines) => string | null; options?: SendOptions } = {}) {
     const preview = opts.preview ?? previewOf();
     const states: SendViewState[] = [];
-    const asks: { ask: DestinationAsk; answer(f: DestinationFacts): Promise<void>; fail(e: Error): Promise<void> }[] = [];
+    /** What the rows meet in the note the next answer names. */
+    let met: NoteFacts | null = null;
+    const readAgain = vi.fn();
     const results = [...(opts.results ?? [])];
     const send = vi.fn(async (_req: SendRequest): Promise<SendResult> => results.shift() ?? { kind: 'done', note: new TFile() });
     const close = vi.fn();
     /** Each row's draft as the host holds it: none for any at first. */
     let drafts: (SubtreeReplacement | null)[] | null = preview.rows.map(() => null);
     const host: SendHost = {
-        facts: (ask) => new Promise<DestinationFacts>((resolve, reject) => {
-            const settle = async () => { await Promise.resolve(); await Promise.resolve(); };
-            asks.push({
-                ask,
-                answer: async (f) => { resolve(f); await settle(); },
-                fail: async (e) => { reject(e); await settle(); },
-            });
-        }),
+        facts: (found) => {
+            expect(found).toBe(FOUND);
+            return met!;
+        },
+        readAgain,
         timers: opts.timers ?? (() => null),
         send,
         drafts: () => drafts,
@@ -102,7 +101,7 @@ function setUp(opts: { preview?: SendPreview; results?: SendResult[]; timers?: (
         render: (state) => { states.push(state); },
     }, opts.options);
     return {
-        dialog, send, close, asks,
+        dialog, send, close, readAgain,
         /** Send as the send button does. */
         sendNow: () => dialog.send(),
         /** The host holds `next` now, and tells the dialog. */
@@ -113,8 +112,16 @@ function setUp(opts: { preview?: SendPreview; results?: SendResult[]; timers?: (
         drawnStates: () => [...states],
         /** What was drawn last. */
         state: () => states[states.length - 1],
-        /** Answer the last asking of the destination. */
-        answer: (f: DestinationFacts) => asks[asks.length - 1].answer(f),
+        /** The fields hold what is to be read again. */
+        reading: () => dialog.reading(),
+        /** Answer what the fields hold now: a note the rows meet `f` in, or why they name none. */
+        answer: (f: DestinationFacts) => {
+            if (f.kind === 'unnamed' || f.kind === 'ambiguous') return dialog.answered(f);
+            met = f;
+            dialog.answered({ kind: 'to', place: FOUND });
+        },
+        /** What the fields hold now could not be read. */
+        fail: () => dialog.answered({ kind: 'unread' }),
     };
 }
 
@@ -124,7 +131,7 @@ const draftOf = (text: string, child = '    - [ ] a'): SubtreeReplacement => ({ 
 /** A dialog whose destination is answered: `f`, or a new note. */
 async function answered(f: DestinationFacts = facts(), opts: Parameters<typeof setUp>[0] = {}) {
     const h = setUp(opts);
-    await h.answer(f);
+    h.answer(f);
     return h;
 }
 
@@ -146,12 +153,12 @@ function noteSays(state: SendViewState): { text: string; tone: string }[] {
 }
 
 describe('opening', () => {
-    it('asks the default note under the settings\' heading, and offers no send until answered', async () => {
+    it('offers no send until the fields are answered, and says nothing of where the rows go meanwhile', async () => {
         const h = setUp();
 
-        expect(h.asks.map(one => one.ask)).toEqual([{ note: typed('A'), heading: 'Tasks' }]);
         expect(h.state().canSend).toBe(false);
         expect(destination(h.state())).toBeNull();
+        expect(h.state().issues).toEqual([]);
 
         await h.answer(facts());
         expect(h.state().canSend).toBe(true);
@@ -160,13 +167,6 @@ describe('opening', () => {
     it('opens the note field as the preview says, a note picked kept picked, and the heading field on the settings\' heading', () => {
         const preview = previewOf({ defaults: { note: { text: 'Plan', picked: 'Projects/Plan.md' }, section: { ...SECTION, heading: 'Log' } } });
         expect(initialAsk(preview)).toEqual({ note: { text: 'Plan', picked: 'Projects/Plan.md' }, heading: 'Log' });
-    });
-
-    it('asks the destination with the heading field as it holds it: the settings\' heading untouched, nothing once emptied', async () => {
-        const h = setUp();
-        h.dialog.fieldsChanged({ note: typed('A'), heading: '' });
-
-        expect(h.asks.map(one => one.ask.heading)).toEqual(['Tasks', '']);
     });
 
 });
@@ -236,11 +236,10 @@ describe('where in the note the send puts the rows, said under the heading', () 
         expect(h.send.mock.calls[0][0].to).toEqual({ note: { kind: 'existing', path: 'Plan.md' }, spot: 'end' });
     });
 
-    it('follows the fields: asked again as they change', async () => {
+    it('follows the fields: said again as each answer says', async () => {
         const h = await answered();
-        h.dialog.fieldsChanged({ note: typed('note'), heading: 'Done' });
+        h.reading();
 
-        expect(h.asks[1].ask).toEqual({ note: typed('note'), heading: 'Done' });
         await h.answer(facts({ kind: 'same', path: 'note.md' }));
         expect(destination(h.state())?.text).toBe(t('modal.send.withinHead', vars));
         expect(noteSays(h.state())[0].text).toBe(t('modal.send.noteSame', { note: 'note.md' }));
@@ -283,12 +282,12 @@ describe('the values offered to write into the note', () => {
         await h.answer(facts({ kind: 'same', path: 'note.md' }));
         expect(h.state().candidates).toBeNull();
 
-        h.dialog.fieldsChanged({ note: typed('Plan'), heading: '' });
+        h.reading();
         expect(h.state().candidates).toBeNull();
         await h.answer(facts({ kind: 'existing', path: 'Plan.md' }));
         expect(h.state().candidates?.map(one => one.key)).toEqual(['tv-color', 'aliases', '時給']);
 
-        h.dialog.fieldsChanged({ note: typed('note'), heading: '' });
+        h.reading();
         expect(h.state().candidates?.map(one => one.key)).toEqual(['tv-color', 'aliases', '時給']);
         await h.answer(facts({ kind: 'same', path: 'note.md' }));
         expect(h.state().candidates).toBeNull();
@@ -299,7 +298,7 @@ describe('the values offered to write into the note', () => {
     it('all of them while the fields name no one note, none said present, kept so while the next asking is read', async () => {
         const h = await answered({ kind: 'unnamed', why: { ok: false, why: 'chars', chars: '|', at: 'name' } }, { preview: previewOf({ candidates }) });
         expect(h.state().candidates?.map(one => [one.key, one.shut])).toEqual([['tv-color', null], ['aliases', null], ['時給', null]]);
-        h.dialog.fieldsChanged({ note: typed('Plan'), heading: '' });
+        h.reading();
         expect(h.state().candidates).toHaveLength(3);
     });
 
@@ -312,7 +311,7 @@ describe('the values offered to write into the note', () => {
         h.dialog.check('tv-color', false);
         h.dialog.check('aliases', false);
         h.dialog.check('aliases', true);
-        h.dialog.fieldsChanged({ note: typed('Plan'), heading: '' });
+        h.reading();
         await h.answer(facts({ kind: 'existing', path: 'Plan.md' }));
 
         expect(h.state().candidates?.map(one => [one.key, one.checked])).toEqual([['tv-color', false], ['aliases', true], ['時給', true]]);
@@ -459,41 +458,53 @@ describe('what keeps a send from being asked', () => {
         const timers = vi.fn(() => 'kept');
         const h = await answered({ kind: 'unnamed', why: { ok: false, why: 'empty', at: 'name' } }, { timers });
         expect(timers).not.toHaveBeenCalled();
-        await h.dialog.fieldsChanged({ note: typed('Plan'), heading: '' });
+        h.reading();
         await h.answer(facts());
         expect(errors(h.state())).toEqual(['kept']);
         h.hold(null);
         expect(errors(h.state())).toEqual([]);
     });
 
-    it('an answer for fields that changed since: not taken, and no send until the last is answered', async () => {
-        const h = await answered();
-        h.dialog.fieldsChanged({ note: typed('Plan'), heading: '' });
+    it('while the fields are read: no send, what the last answer said staying, until the answer comes', async () => {
+        const h = await answered(facts({ kind: 'existing', path: 'Plan.md' }));
+        const before = h.state().issues;
+        h.reading();
         expect(h.state().canSend).toBe(false);
-        h.dialog.fieldsChanged({ note: typed('a|b'), heading: '' });
-
-        await h.asks[2].answer({ kind: 'unnamed', why: { ok: false, why: 'chars', chars: '|', at: 'name' } });
-        await h.asks[1].answer(facts({ kind: 'existing', path: 'Plan.md' }));
-
-        expect(h.state().canSend).toBe(false);
-        expect(said(h.state(), { at: 'note', tone: 'error' })).toEqual([t('modal.destination.nameChars', { chars: '|' })]);
+        expect(h.state().issues).toEqual(before);
+        expect(h.dialog.notePath()).toBeNull();
         await h.sendNow();
         expect(h.send).not.toHaveBeenCalled();
+
+        h.answer({ kind: 'unnamed', why: { ok: false, why: 'chars', chars: '|', at: 'name' } });
+        expect(h.state().canSend).toBe(false);
+        expect(said(h.state(), { at: 'note', tone: 'error' })).toEqual([t('modal.destination.nameChars', { chars: '|' })]);
     });
 });
 
 describe('a destination that could not be read', () => {
-    it('says nothing of it: what the last answer said stays, and no send is asked until an answer comes', async () => {
+    it('says so of the form, what the last answer said of the fields staying, and no send is asked until an answer comes', async () => {
         const h = await answered(facts({ kind: 'existing', path: 'Plan.md' }));
-        const before = h.state().issues;
-        h.dialog.fieldsChanged({ note: typed('Other'), heading: 'Tasks' });
-        await h.asks[1].fail(new Error('read'));
+        const before = h.state();
+        h.reading();
+        h.fail();
 
-        expect(h.state().issues).toEqual(before);
+        expect(h.state().issues).toEqual([{ at: 'form', tone: 'error', text: t('modal.newTask.unread') }, ...before.issues]);
+        expect(h.state().headings).toEqual(before.headings);
         expect(h.state().canSend).toBe(false);
         expect(h.dialog.notePath()).toBeNull();
         await h.sendNow();
         expect(h.send).not.toHaveBeenCalled();
+
+        h.answer(facts({ kind: 'existing', path: 'Plan.md' }));
+        expect(h.state().issues).toEqual(before.issues);
+        expect(h.state().canSend).toBe(true);
+    });
+
+    it('read the first time: said so of the form, nothing else said', async () => {
+        const h = setUp();
+        h.fail();
+        expect(h.state().issues).toEqual([{ at: 'form', tone: 'error', text: t('modal.newTask.unread') }]);
+        expect(h.state().canSend).toBe(false);
     });
 });
 
@@ -571,7 +582,7 @@ describe('a send', () => {
         expect(h.close).toHaveBeenCalledTimes(1);
     });
 
-    it('not made: the draft kept with why under it, the destination asked again, and sent again when asked', async () => {
+    it('not made: the draft kept with why under it, the fields read again, and sent again when asked', async () => {
         const h = await answered(facts(), { results: [{ kind: 'not-done', why: 'Not sent: changed' }] });
         h.hold([draftOf('- [ ] A2')]);
 
@@ -582,7 +593,8 @@ describe('a send', () => {
         expect(h.close).not.toHaveBeenCalled();
         expect(h.state()).toMatchObject({ phase: 'open', canSend: false });
         expect(said(h.state(), { at: 'form', tone: 'error' })).toEqual(['Not sent: changed']);
-        expect(h.asks).toHaveLength(2);
+        expect(h.readAgain).toHaveBeenCalledTimes(1);
+        h.reading();
         await h.answer(facts());
         // The last send's answer is still said, and keeps no send from being asked again.
         expect(h.state().canSend).toBe(true);
@@ -614,6 +626,8 @@ describe('a send', () => {
         expect(h.close).not.toHaveBeenCalled();
         expect(h.state().phase).toBe('open');
         expect(said(h.state(), { at: 'form', tone: 'error' })).toEqual([t('notice.notSent')]);
+        expect(h.state().canSend).toBe(false);
+        expect(h.readAgain).toHaveBeenCalledTimes(1);
         await h.answer(facts());
         expect(h.state().canSend).toBe(true);
 
@@ -640,20 +654,18 @@ describe('drafts its host holds', () => {
         let drafts = initial;
         const states: SendViewState[] = [];
         const send = vi.fn(async (_req: SendRequest): Promise<SendResult> => ({ kind: 'done', note: new TFile() }));
-        let answer: (f: DestinationFacts) => void = () => { };
         let taken = true;
         const timers = vi.fn((_sending: SendingLines): string | null => null);
         const dialog = new SendDialog(previewOf(), {
-            facts: () => new Promise<DestinationFacts>((resolve) => { answer = resolve; }),
+            facts: () => facts(),
+            readAgain: () => { },
             timers,
             send,
             drafts: () => drafts,
             draftsTaken: () => taken,
             close: () => { },
         }, { render: (state) => { states.push(state); } });
-        answer(facts());
-        await Promise.resolve();
-        await Promise.resolve();
+        dialog.answered({ kind: 'to', place: FOUND });
         return {
             dialog, send, timers, states,
             hold: (next: typeof drafts) => { drafts = next; },
@@ -710,12 +722,6 @@ describe('drafts its host holds', () => {
 });
 
 describe('what a dialog opens with besides its rows', () => {
-    it('opens its fields as it is told, and asks of them first', async () => {
-        const initial = { note: { text: 'note', picked: 'note.md' }, heading: 'Done' };
-        const h = setUp({ options: { initial } });
-        expect(h.asks[0].ask).toEqual(initial);
-    });
-
     it('sends no row to where it stands: its note under the heading it stands under, said under the note in place of where it goes', async () => {
         const stands = { note: 'note.md', heading: 'Tasks' };
         const h = await answered(facts({ kind: 'same', path: 'note.md' }), { options: { stands } });
