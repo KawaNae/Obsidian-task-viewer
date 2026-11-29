@@ -144,6 +144,8 @@ export async function openMoveHub(onSession: (session: VaultSession) => void, li
         },
         /** What is said above the form's tabs. */
         formSays: () => root.find('tv-form__says--form')?.children.map(child => child.text) ?? [],
+        /** What is said above the row of buttons, by [Move]. */
+        writeSays: () => foot.find('task-hub__create-says')?.children.map(child => child.text) ?? [],
         click,
         /** The menus shown (`menuSpy`). */
         menus,
