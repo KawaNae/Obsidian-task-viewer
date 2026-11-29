@@ -119,7 +119,8 @@ describe('the first focus of a move, on a phone\'s sheet whose body scrolls', ()
             await openHub();
             const pencil = hub().querySelector('.task-hub__move');
             const b = body();
-            b.scrollTo({ top: b.scrollTop + against(pencil.parentElement).bottom - b.clientHeight, behavior: 'instant' });
+            // Rounded up to a whole pixel: the body scrolls by whole pixels, and a row ending at a fraction stays that much below the bottom otherwise.
+            b.scrollTo({ top: Math.ceil(b.scrollTop + against(pencil.parentElement).bottom - b.clientHeight), behavior: 'instant' });
             await sleep(50);
             const at = against(pencil);
             pencil.focus();

@@ -231,7 +231,7 @@ export function drawPlaced(form: HubForm | null, panel: HubPanel | null): void {
 
 /**
  * What an entry builds of where a task goes, as a group of the form's basic
- * tab, after the dates: fields that say where the task goes, or a place
+ * tab, its first, above the name: fields that say where the task goes, or a place
  * shown with no field. The form shuts it only as it shuts every field
  * (`HubShut.reach`), and focuses it (`'place'`).
  */
@@ -250,7 +250,7 @@ export interface HubPlace {
     dispose(): void;
 }
 
-/** Builds the place's group at the end of `parent` (the form's basic tab), once, as the form is built. */
+/** Builds the place's group at the end of `parent` (the form's basic tab), once, as the form is built: before the form's own groups there. */
 export type PlaceMaker = (parent: HTMLElement) => HubPlace;
 
 /** A hub's host as its panel sees it: the form's host, told when the hub has opened and when it has closed. */

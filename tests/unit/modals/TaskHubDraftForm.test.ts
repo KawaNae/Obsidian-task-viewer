@@ -30,7 +30,7 @@ vi.mock('obsidian', async (importOriginal) => ({
  * anything, and once only. What the create does, and why a create was
  * refused, is said on a line above it in the foot, which a button at the
  * row's start shows or hides. The fields stand in two tabs, the basic one
- * with the place the entry builds after the dates, and a field is focused
+ * opening with the place the entry builds, above the name, and a field is focused
  * on its tab.
  */
 
@@ -582,15 +582,18 @@ describe('the tabs of a hub on a task not written yet', () => {
         expect(s.body.find('tv-tabs__panes')!.children.map(pane => pane.classes.has('task-hub__pane--basic') ? 'basic' : pane.classes.has('task-hub__pane--detail') ? 'detail' : '')).toEqual(['basic', 'detail']);
     });
 
-    it('hold the name, the status and the dates in the basic tab, the place after them as its last group, and the rest in the details', async () => {
+    it('hold the place in the basic tab as its first child, then the name, then the status and the dates, and the rest in the details', async () => {
         const s = await setUp({}, { place: true });
         const basic = s.body.find('task-hub__pane--basic')!;
         const detail = s.body.find('task-hub__pane--detail')!;
         expect(s.placeParent).toBe(basic);
+        expect(basic.children[0].classes.has('task-hub__place')).toBe(true);
         const groups = basic.children.filter(child => child.classes.has('tv-form__group'));
         expect(groups).toHaveLength(3);
-        expect(groups[2].classes.has('task-hub__place')).toBe(true);
-        expect(groups[1].contains(s.el('status')) && groups[1].contains(s.el('due'))).toBe(true);
+        expect(groups[0]).toBe(basic.children[0]);
+        expect(groups[1]).toBe(basic.children[1]);
+        expect(groups[1].contains(s.el('name'))).toBe(true);
+        expect(groups[2].contains(s.el('status')) && groups[2].contains(s.el('due'))).toBe(true);
         for (const field of ['name', 'status', 'start', 'end', 'due'] as const) expect(basic.contains(s.el(field))).toBe(true);
         for (const field of ['tags', 'color', 'linestyle', 'mask', 'properties'] as const) expect(detail.contains(s.el(field))).toBe(true);
     });
@@ -602,16 +605,19 @@ describe('the tabs of a hub on a task not written yet', () => {
         expect(groups).toHaveLength(2);
         expect(detail.children.filter(child => child.classes.has('tv-form__section-label'))).toEqual([]);
         const headings = groups.map(group => group.children[0]);
-        expect(headings.map(classesOf)).toEqual(Array(2).fill('tv-form__section-label tv-form__section-label--quiet'));
+        expect(headings.map(classesOf)).toEqual(Array(2).fill('tv-form__section-label'));
         expect(headings.map(heading => heading.text)).toEqual([t('modal.hub.builtinProperties'), t('modal.hub.customProperties')]);
         for (const field of ['tags', 'color', 'linestyle', 'mask'] as const) expect(groups[0].contains(s.el(field))).toBe(true);
         expect(groups[1].contains(s.el('properties'))).toBe(true);
     });
 
-    it('have the dates\' group last in the basic tab where there is no place', async () => {
+    it('open the basic tab on the name\'s group, the dates\' last, where there is no place', async () => {
         const s = await setUp();
-        const groups = s.body.find('task-hub__pane--basic')!.children.filter(child => child.classes.has('tv-form__group'));
+        const basic = s.body.find('task-hub__pane--basic')!;
+        const groups = basic.children.filter(child => child.classes.has('tv-form__group'));
         expect(groups).toHaveLength(2);
+        expect(groups[0]).toBe(basic.children[0]);
+        expect(groups[0].contains(s.el('name'))).toBe(true);
         expect(groups[1].contains(s.el('due'))).toBe(true);
     });
 

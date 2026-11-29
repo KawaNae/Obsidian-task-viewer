@@ -10,7 +10,7 @@
  *   `detail`), the id of the tab chosen, and the pane a tab chooses
  *   (`hubTab`, `hubTabOn`, `hubPane` on this hub)
  * - `placeInputs()`, `noteInput()`, `headingInput()`: the text fields of the
- *   place, under the dates in the basic tab, the note's first
+ *   place, above the name in the basic tab, the note's first
  * - `lineSays()`: what the line above the create says, each as
  *   `class: text`; `says(input)`: what is said under a field's row, the same
  * - `typeIn(input, text)`: typed as a person types, the text and then its

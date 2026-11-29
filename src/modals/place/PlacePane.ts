@@ -27,7 +27,7 @@ export interface PlacePaneOptions {
 
 /**
  * The place's fields of a hub, as they look: a group of the form's basic
- * tab (`tv-form__group`, after the dates) holding the note and the heading
+ * tab (`tv-form__group`, its first, above the name) holding the note and the heading
  * (`DestinationField`), and what is said of each under it (`IssueBoard`).
  * The hub on a task not written yet holds it, and the hub on a row while it
  * moves the row, in the place of where the row stands (`RowPlace`). It
