@@ -1,8 +1,8 @@
 import { Notice } from 'obsidian';
 import { t } from '../../i18n';
 import type { ScopeKeys, Task } from '../../types';
-import { samePlace, type CreatePlace, type CreatePlaces, type PlaceFacts } from '../../services/data/CreatePlaces';
-import type { NoteRead, PlaceAnswer } from '../../services/data/NotePlaces';
+import { samePlace, type CreatePlace, type CreatePlaces, type PlaceFacts, type PlaceInNote } from '../../services/data/CreatePlaces';
+import type { NoteRead, PlaceAnswer, PlaceFound, PlaceRead } from '../../services/data/NotePlaces';
 import { applyToDraft, draftTask, newRowOf, withPlace, type DraftAt, type DraftSeed } from '../../services/data/TaskDraft';
 import type { NewRow } from '../../services/persistence/NewRow';
 import { refusalNotice } from '../../services/core/RefusalClause';
@@ -16,8 +16,10 @@ import type { TaskLookup } from '../../services/display/DisplayTaskConverter';
 import type { HubDraft, HubForm, HubPanel, HubShut, PanelHost } from './HubHost';
 
 export interface DraftHostDeps {
-    /** What the place is, the note a line there is in, the write there, and the place the place fields' answer names. */
+    /** What the place under a row is, the note a line there is in, the write there, and the place the place fields' answer names. */
     places: Pick<CreatePlaces, 'facts' | 'noteOf' | 'create' | 'fromDestination'>;
+    /** What a place in a note is, read as the place fields read what they name (`NotePlaces.readPlace`): read again after a write refused. */
+    readPlace: (place: PlaceInNote) => Promise<PlaceRead>;
     /** The keys the row's property lines are written with, read as a write is made. */
     scopeKeys: () => ScopeKeys;
 }
@@ -29,18 +31,22 @@ export interface DraftHostDeps {
  * nothing is written until a create is asked (`create`), which puts
  * the task's line and its property lines in with one write.
  *
- * - What the place is, and what a line there inherits, is asked of the vault
- *   once the hub has opened, and again after a write refused (the note may
- *   have changed under it); only the answer to the last asking is taken. Each
- *   answer puts the draft in the place anew (`withPlace`): what it inherits
- *   changes, what it was given stays. A create is not offered until the
- *   place has answered, nor where the task cannot go.
+ * - What a place in a note is, and what a line there inherits, is what the
+ *   place fields answer: they open on it, and read it as they open, so the
+ *   hub reads nothing of it as it opens. Under a row, the place is asked of
+ *   the vault once the hub has opened. Either is asked again after a write
+ *   refused (the note may have changed under it), as the fields read it;
+ *   only the answer to the last asking is taken. Each answer puts the draft
+ *   in the place anew (`withPlace`): what it inherits changes, what it was
+ *   given stays. A create is not offered until the place has answered, nor
+ *   where the task cannot go.
  * - The place fields tell each time they are typed in (`reading`) and then
  *   the answer to what they hold now (`answered`), which comes without fail.
  *   An answer naming a note is the place `fromDestination` makes of it by
  *   the place the hub opened on, so an answer in that note is that note
- *   still, a daily note made of its day's template; it is read anew unless
- *   it is the place the draft is in already. An answer naming no note, or
+ *   still, a daily note made of its day's template, and what the answer
+ *   read of it is taken, unless it is the place the draft is in already,
+ *   read or being read again. An answer naming no note, or
  *   saying the fields could not be read, leaves the draft in no place, says
  *   why above the create, and offers no create. Moving takes back why a
  *   create was refused: that was of the place left. A place moved to that
@@ -326,11 +332,15 @@ export class DraftHost implements PanelHost {
         this.form = form;
     }
 
-    /** The hub has opened: the place is asked what it is; with none, the user is asked for a note. */
+    /**
+     * The hub has opened: under a row, the place is asked what it is; with
+     * none, the user is asked for a note. A place in a note is what the
+     * place fields opened on it answer.
+     */
     attach(panel: HubPanel): void {
         this.panel = panel;
-        if (this.place) void this.lookUp();
-        else this.form?.sayPlace(noPlaceIssues(NO_NOTE));
+        if (this.place?.kind === 'childOf') void this.lookUp();
+        else if (!this.place) this.form?.sayPlace(noPlaceIssues(NO_NOTE));
     }
 
     /** The place fields were typed in: their answer is waited for. Nothing is taken while a write is under way. */
@@ -341,9 +351,9 @@ export class DraftHost implements PanelHost {
 
     /**
      * The place fields' answer to what they hold now: the draft moves to the
-     * place it names, read anew unless it is there already, or to no place.
-     * Nothing is taken while a write is under way (the fields are shut, and
-     * no answer is to come), nor once the hub closed.
+     * place it names, as the answer read it, unless it is there already, or
+     * to no place. Nothing is taken while a write is under way (the fields
+     * are shut, and no answer is to come), nor once the hub closed.
      */
     answered(answer: PlaceAnswer): void {
         if (this.writing() || this.closed) return;
@@ -354,14 +364,18 @@ export class DraftHost implements PanelHost {
             return;
         }
         const next = this.deps.places.fromDestination(answer.place.to, this.openedOn ?? undefined);
-        if (this.place && samePlace(next, this.place) && (this.read !== null || this.waiting())) {
+        const moved = this.place === null || !samePlace(next, this.place);
+        if (!moved && (this.read !== null || this.waiting())) {
             this.form?.showDraft();
             this.readDone();
             return;
         }
         this.place = next;
-        this.form?.sayWrite(null);
-        void this.lookUp();
+        // Moving takes back why a create was refused: that was of the place left.
+        if (moved) this.form?.sayWrite(null);
+        // No asking still under way is taken: it is of the place left, or of this one before the fields read it.
+        this.settled = ++this.asked;
+        this.take(next, factsOf(answer.place, next));
     }
 
     /** The place fields name no note, or could not be read: the draft is in no place, why is said, and no create is offered. */
@@ -395,18 +409,14 @@ export class DraftHost implements PanelHost {
 
     /**
      * Ask what the place is; the answer is taken only if no asking came
-     * after. Taken, the draft is put in the place as it answers, said where
-     * it goes, and drawn again.
+     * after ({@link take}).
      */
     private async lookUp(): Promise<void> {
         const place = this.place;
         if (!place) return;
         const seq = ++this.asked;
-        let facts: PlaceFacts;
-        try {
-            facts = await this.deps.places.facts(place);
-        } catch (e) {
-            logWarn(`[DraftHost] the place could not be read: ${String(e)}`);
+        const facts = await this.readOf(place);
+        if (facts === null) {
             if (this.closed || seq !== this.asked) return;
             this.settled = seq;
             if (same(this.read?.of ?? null, place)) {
@@ -422,6 +432,25 @@ export class DraftHost implements PanelHost {
         }
         if (this.closed || seq !== this.asked) return;
         this.settled = seq;
+        this.take(place, facts);
+    }
+
+    /** What `place` is, as the vault holds it now: under a row, the row's place; in a note, as the place fields read it. Null where it could not be read. */
+    private async readOf(place: CreatePlace): Promise<PlaceFacts | null> {
+        try {
+            if (place.kind === 'childOf') return await this.deps.places.facts(place);
+            const read = await this.deps.readPlace(place);
+            if (read.kind !== 'unnamed' && read.kind !== 'ambiguous') return factsOf(read, place);
+            logWarn(`[DraftHost] the place names no one note: ${read.kind}`);
+            return null;
+        } catch (e) {
+            logWarn(`[DraftHost] the place could not be read: ${String(e)}`);
+            return null;
+        }
+    }
+
+    /** The draft put in `place` as `facts` say it is, said where it goes, and drawn again. */
+    private take(place: CreatePlace, facts: PlaceFacts): void {
         this.read = { of: place, facts };
         const { inherits, inheritedFrom } = facts;
         this.at = { file: this.deps.places.noteOf(place) ?? this.at.file, inherits, ...(inheritedFrom && { inheritedFrom }) };
@@ -432,6 +461,16 @@ export class DraftHost implements PanelHost {
         this.panel?.redrawPreview();
         this.readDone();
     }
+}
+
+/** What the place fields read of the note `place` is in, as the place says it: the note there or made of what `place` makes it of. */
+function factsOf(found: PlaceFound, place: PlaceInNote): PlaceFacts {
+    const seed = place.note.kind === 'daily' ? 'daily' : 'empty';
+    const { inherits, inheritedFrom } = found;
+    return {
+        kind: 'note', path: found.path, spot: found.to.spot, note: found.kind, seed,
+        heading: found.heading, ignored: found.ignored, inherits, ...(inheritedFrom && { inheritedFrom }),
+    };
 }
 
 /** A create under way: whether it was written, told once as it ends, and whether its write is made (it waits for a read until then). */

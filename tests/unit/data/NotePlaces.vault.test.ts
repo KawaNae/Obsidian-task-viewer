@@ -226,4 +226,11 @@ describe('a destination read once with what a line put there inherits', () => {
         expect(await r.places.readPlace({ note: typed('a:b'), heading: '' }, '', EMPTY_SEED)).toMatchObject({ kind: 'unnamed' });
         expect(await r.places.readPlace({ note: typed('Plan'), heading: '' }, '', EMPTY_SEED)).toMatchObject({ kind: 'ambiguous' });
     });
+
+    it('read at a spot as it is, not as the settings make one of a heading: a note by its path, at another level and side', async () => {
+        const r = await rig({ 'Plan.md': ['### Tasks', '- tv-color:: 00ff00', ''] });
+        const spot = { heading: 'Tasks', level: 3, side: 'end' } as const;
+        const read = await r.places.readPlaceAt({ note: { text: 'Plan', picked: 'Plan.md' }, spot }, '', EMPTY_SEED);
+        expect(read).toMatchObject({ kind: 'existing', to: { note: { kind: 'existing', path: 'Plan.md' }, spot }, heading: { kind: 'one' }, inherits: { color: '00ff00' } });
+    });
 });

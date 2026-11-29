@@ -69,7 +69,7 @@ async function draftHub(inherited: string[]): Promise<PropHub> {
         create: vi.fn(() => new Promise<WriteAnswer>(() => { })),
     };
     const menus = menuSpy();
-    const host = new DraftHost(place, {}, { places, scopeKeys: () => DEFAULT_SETTINGS.scopeKeys });
+    const host = new DraftHost(place, {}, { places, readPlace: () => { throw new Error('a place under a row is not read as the place fields read it'); }, scopeKeys: () => DEFAULT_SETTINGS.scopeKeys });
     const form: TaskHubForm = new TaskHubForm(asEl(body), host, {
         app: { keymap: { pushScope: () => { }, popScope: () => { } } } as never,
         plugin: { settings: DEFAULT_SETTINGS, menuPresenter: menus.presenter } as never,

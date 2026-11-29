@@ -1,6 +1,6 @@
 import type { App } from 'obsidian';
 import { t } from '../../i18n';
-import type { Task } from '../../types';
+import type { Task, TaskViewerSettings } from '../../types';
 import type { PluginContext } from '../../PluginContext';
 import type { TaskCardRenderer } from '../../views/taskcard/TaskCardRenderer';
 import type { IndexReads } from '../../services/core/TaskIndex';
@@ -22,7 +22,7 @@ import type { DraftSeed } from '../../services/data/TaskDraft';
 import { indentUnit } from '../../utils/ObsidianConfig';
 import type { DestinationAsk, NotePlaces } from '../../services/data/NotePlaces';
 import { NoteName } from '../../services/data/NoteName';
-import { PlacePane } from '../place/PlacePane';
+import { PlacePane, type PlacePaneOptions } from '../place/PlacePane';
 import { PlaceShown } from '../place/PlaceShown';
 
 export interface TaskHubDeps {
@@ -260,24 +260,11 @@ export class TaskHubPanel {
         app: App,
         place: CreatePlace | null,
         seed: DraftSeed,
-        deps: TaskHubDeps & { places: CreatePlaces; notePlaces: Pick<NotePlaces, 'readPlace'> },
+        deps: TaskHubDeps & DraftPlaceDeps,
     ): Promise<void> {
-        const host = new DraftHost(place, seed, {
-            places: deps.places,
-            scopeKeys: () => deps.plugin.settings.scopeKeys,
-        });
-        const initial: DestinationAsk | null = place === null
-            ? { note: { text: '', picked: null }, heading: deps.plugin.settings.taskHeading }
-            : place.kind === 'note' ? deps.places.askOf(place) : null;
-        const makePlace: PlaceMaker = initial
-            ? (parent) => new PlacePane(app, parent, {
-                initial,
-                host: {
-                    read: (ask) => deps.notePlaces.readPlace(ask, NoteName.defaultFolder(app, ''), path => deps.places.seedAt(path, place ?? undefined)),
-                    reading: () => host.reading(),
-                    answered: (answer) => host.answered(answer),
-                },
-            })
+        const { host, fields } = draftHostOf(app, place, seed, { ...deps, settings: () => deps.plugin.settings });
+        const makePlace: PlaceMaker = fields
+            ? (parent) => new PlacePane(app, parent, fields)
             : (parent) => new PlaceShown(parent, () => host.shown(), { why: t('modal.newTask.childFixed') });
         const options: TaskHubPanelOptions = { focusField: place === null ? 'place' : 'name' };
         return new TaskHubPanel(app, host, deps, options, {
@@ -474,4 +461,48 @@ class PlaceOnly implements HubForm {
     dispose(): void {
         this.place.dispose();
     }
+}
+
+/** What the hub on a task not written yet reads and writes its place with. */
+export interface DraftPlaceDeps {
+    places: CreatePlaces;
+    notePlaces: Pick<NotePlaces, 'readPlace' | 'readPlaceAt'>;
+}
+
+/**
+ * The host of the hub on a task not written yet in `place` (`DraftHost`),
+ * and, in a note or in none, what its place fields open on and whom they
+ * tell (`PlacePane`); null under a row, whose place has no field. The
+ * fields and the host read a place alike: a new note's folder reckoned from
+ * no note, and a note not there read as the lines it is made of, by the
+ * place the hub opened on (`CreatePlaces.seedAt`).
+ */
+export function draftHostOf(
+    app: App,
+    place: CreatePlace | null,
+    seed: DraftSeed,
+    deps: DraftPlaceDeps & { settings: () => TaskViewerSettings },
+): { host: DraftHost; fields: PlacePaneOptions | null } {
+    const newFolder = () => NoteName.defaultFolder(app, '');
+    const seedFor = (path: string) => deps.places.seedAt(path, place ?? undefined);
+    const host = new DraftHost(place, seed, {
+        places: deps.places,
+        readPlace: (at) => deps.notePlaces.readPlaceAt({ note: deps.places.askOf(at).note, spot: at.spot }, newFolder(), seedFor),
+        scopeKeys: () => deps.settings().scopeKeys,
+    });
+    const initial: DestinationAsk | null = place === null
+        ? { note: { text: '', picked: null }, heading: deps.settings().taskHeading }
+        : place.kind === 'note' ? deps.places.askOf(place) : null;
+    if (!initial) return { host, fields: null };
+    return {
+        host,
+        fields: {
+            initial,
+            host: {
+                read: (ask) => deps.notePlaces.readPlace(ask, newFolder(), seedFor),
+                reading: () => host.reading(),
+                answered: (answer) => host.answered(answer),
+            },
+        },
+    };
 }
