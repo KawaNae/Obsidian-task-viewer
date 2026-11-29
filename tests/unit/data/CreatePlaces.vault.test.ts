@@ -234,13 +234,13 @@ describe('a note at a path as a place', () => {
         expect(ignored.inherits).toEqual({});
     });
 
-    it('a path that is the day\'s note is still a note made empty, not of the template', async () => {
+    it('a path that is the day\'s note: read and made of the day\'s template, as the daily note\'s place is', async () => {
         const { contents, places: p, read } = await places({
             [TEMPLATE]: ['# {{title}}', ''].join('\n'),
         }, 'Templates/Daily');
-        expect(await read(at(NOTE, 'end'))).toMatchObject({ kind: 'new', seed: 'empty' });
-        await p.create(at(NOTE, 'end'), { line: '- [ ] 空' }, { tellRefusal: false });
-        expect(contents.get(NOTE)).toBe('- [ ] 空\n');
+        expect(await read(at(NOTE, 'end'))).toMatchObject({ kind: 'new', seed: 'daily' });
+        await p.create(at(NOTE, 'end'), { line: '- [ ] 日' }, { tellRefusal: false });
+        expect(contents.get(NOTE)).toBe('# 2031-01-15\n- [ ] 日\n');
     });
 });
 
@@ -262,12 +262,21 @@ describe('the place a note and a spot chosen name', () => {
         expect(contents.get('n.md')).toBe('## Tasks\n- [ ] 既存\n## Other\n- [ ] 新しい\n');
     });
 
-    it('a note not there: made empty with the heading, even at the path of a daily note not there', async () => {
+    it('a note not there: made empty with the heading', async () => {
         const { contents, places: p, read } = await places({ [TEMPLATE]: '# {{title}}\n' }, 'Templates/Daily');
-        const place = p.fromDestination({ note: { kind: 'new', path: NOTE }, spot: TASKS });
+        const place = p.fromDestination({ note: { kind: 'new', path: 'other.md' }, spot: TASKS });
         expect(await read(place)).toMatchObject({ kind: 'new', seed: 'empty', heading: { kind: 'none' } });
         await p.create(place, { line: '- [ ] 新しい' }, { tellRefusal: false });
-        expect(contents.get(NOTE)).toBe('## Tasks\n- [ ] 新しい\n');
+        expect(contents.get('other.md')).toBe('## Tasks\n- [ ] 新しい\n');
+    });
+
+    it('a note not there at the path of a day\'s daily note, the hub opened on none: read and made of the day\'s template', async () => {
+        const { contents, places: p, read } = await places({ [TEMPLATE]: '# {{title}}\n' }, 'Templates/Daily');
+        const place = p.fromDestination({ note: { kind: 'new', path: NOTE }, spot: TASKS });
+        expect(place).toEqual({ kind: 'note', note: { kind: 'path', path: NOTE }, spot: TASKS });
+        expect(await read(place)).toMatchObject({ kind: 'new', seed: 'daily', heading: { kind: 'none' } });
+        await p.create(place, { line: '- [ ] 新しい' }, { tellRefusal: false });
+        expect(contents.get(NOTE)).toBe('# 2031-01-15\n\n## Tasks\n- [ ] 新しい\n');
     });
 
     it('in the note of the place the hub opened on: that place, its spot alone the answer\'s, a daily note still made of its template', async () => {
@@ -291,7 +300,7 @@ describe('the place a note and a spot chosen name', () => {
         const moved = p.fromDestination({ note: { kind: 'existing', path: 'other.md' }, spot: TASKS }, opened);
         expect(moved).toEqual({ kind: 'note', note: { kind: 'path', path: 'other.md' }, spot: TASKS });
 
-        const read = await notePlaces.readPlace({ ...p.askOf(moved), note: { text: DAY, picked: null } }, '', path => p.seedAt(path, opened));
+        const read = await notePlaces.readPlace({ ...p.askOf(moved), note: { text: DAY, picked: null } }, '', path => p.seedOf(path));
         if (read.kind !== 'new') throw new Error(read.kind);
         const back = p.fromDestination(read.to, opened);
         expect(back).toEqual({ kind: 'note', note: { kind: 'daily', date: DAY }, spot: TASKS });
@@ -301,14 +310,24 @@ describe('the place a note and a spot chosen name', () => {
 });
 
 describe('what a note the place fields name is made of when it is not there', () => {
-    it('the day\'s template in the note of the daily note the hub opened on; nothing in another note, nor opened on another place or none', async () => {
+    const TASKS = { heading: 'Tasks', level: 2, side: 'head' } as const;
+
+    it('by its path alone: the day\'s template for the path of a day\'s daily note, however the hub opened; nothing for any other path', async () => {
         const { places: p } = await places({}, 'Templates/Daily');
-        const daily = p.dailyNote(DAY);
-        expect(p.seedAt(NOTE, daily)).toEqual({ kind: 'daily', date: DAY });
-        expect(p.seedAt('other.md', daily)).toEqual({ kind: 'empty' });
-        expect(p.seedAt(NOTE, { kind: 'note', note: { kind: 'path', path: NOTE }, spot: 'end' })).toEqual({ kind: 'empty' });
-        expect(p.seedAt(NOTE, { kind: 'childOf', taskId: 'x' })).toEqual({ kind: 'empty' });
-        expect(p.seedAt(NOTE)).toEqual({ kind: 'empty' });
+        expect(p.seedOf(NOTE)).toEqual({ kind: 'daily', date: DAY });
+        expect(p.seedOf('2031-12-31.md')).toEqual({ kind: 'daily', date: '2031-12-31' });
+        expect(p.seedOf('other.md')).toEqual({ kind: 'empty' });
+        expect(p.seedOf(`Daily/${NOTE}`)).toEqual({ kind: 'empty' });
+        expect(p.seedOf('2031-1-15.md')).toEqual({ kind: 'empty' });
+        expect(p.seedOf('2031-02-30.md')).toEqual({ kind: 'empty' });
+        expect(p.seedOf('2031-W03.md')).toEqual({ kind: 'empty' });
+        expect(p.seedOf('2031-01.md')).toEqual({ kind: 'empty' });
+    });
+
+    it('in the daily notes\' folder and format: the path there alone', async () => {
+        const { places: p } = await places({}, 'Templates/Daily', {}, 'Daily');
+        expect(p.seedOf(`Daily/${NOTE}`)).toEqual({ kind: 'daily', date: DAY });
+        expect(p.seedOf(NOTE)).toEqual({ kind: 'empty' });
     });
 });
 
@@ -339,7 +358,7 @@ describe('the place dialog\'s fields as they name a place', () => {
     ])('read back and answered as they are, name a daily note not there %s as the place it was', async (_, folder) => {
         const { places: p, notePlaces } = await places({ 'Daily/old.md': '', 'Inbox/x.md': '' }, '', {}, folder);
         const opened = p.dailyNote(DAY);
-        const read = await notePlaces.readPlace(p.askOf(opened), 'Inbox', path => p.seedAt(path, opened));
+        const read = await notePlaces.readPlace(p.askOf(opened), 'Inbox', path => p.seedOf(path));
         if (read.kind !== 'new') throw new Error(read.kind);
         expect(p.fromDestination(read.to, opened)).toEqual(opened);
     });
@@ -347,7 +366,7 @@ describe('the place dialog\'s fields as they name a place', () => {
     it('read back and answered as they are, name a note there, at its end, as the place it was', async () => {
         const { places: p, notePlaces } = await places({ 'Notes/n.md': '# n\n', 'Inbox/n.md': '' });
         const place: PlaceInNote = { kind: 'note', note: { kind: 'path', path: 'Notes/n.md' }, spot: 'end' };
-        const read = await notePlaces.readPlace(p.askOf(place), 'Inbox', path => p.seedAt(path, place));
+        const read = await notePlaces.readPlace(p.askOf(place), 'Inbox', path => p.seedOf(path));
         if (read.kind !== 'existing') throw new Error(read.kind);
         expect(p.fromDestination(read.to)).toEqual(place);
     });

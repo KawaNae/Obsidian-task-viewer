@@ -259,19 +259,37 @@ export function seedOf(app: App, seed: NoteSeed): string | Promise<string> {
 }
 
 /**
- * The periodic note of `date` (`YYYY-MM-DD`), made of its template when it
- * is not there ({@link createNote}); null when it could not be made, which
- * the channel of its path has told once. Asked after the writes to its path
- * already asked, so a note one of them makes is the one answered.
+ * The note at `path`, made of `seed` when it is not there
+ * ({@link createNote}, nothing put in it), or why it could not be made,
+ * told once through `channel` (a folder by its path, a seed that could not
+ * be made). Asked after the writes to its path already asked, so a note one
+ * of them makes is the one answered, and none is made over it. The one way
+ * a note is had without a row put in it: a periodic note a view opens
+ * ({@link openPeriodicNote}), and a note the hub's place fields name made
+ * before the task (`Operations.openNote`).
  */
-export function openPeriodicNote(app: App, desc: PeriodicNote, date: string, channelFor: WriteChannels): Promise<TFile | null> {
-    const path = notePath(desc, date);
-    return inCreationLineOf(path, async () => {
+export function openNote(
+    app: App,
+    path: string,
+    channel: WriteChannel | undefined,
+    seed: () => string | Promise<string>,
+): Promise<WriteRefused | NoteMade> {
+    return inCreationLineOf(path, async (): Promise<WriteRefused | NoteMade> => {
         const file = app.vault.getAbstractFileByPath(path);
-        if (file instanceof TFile) return file;
-        const made = await makeNote(app, path, channelFor(path), path, () => periodicNoteSeed(app, desc, date));
-        return made.written ? made.file : null;
+        if (file instanceof TFile) return { written: true, refused: null, file };
+        return makeNote(app, path, channel, path, seed);
     });
+}
+
+/**
+ * The periodic note of `date` (`YYYY-MM-DD`), made of its template when it
+ * is not there ({@link openNote}); null when it could not be made, which
+ * the channel of its path has told once.
+ */
+export async function openPeriodicNote(app: App, desc: PeriodicNote, date: string, channelFor: WriteChannels): Promise<TFile | null> {
+    const path = notePath(desc, date);
+    const had = await openNote(app, path, channelFor(path), () => periodicNoteSeed(app, desc, date));
+    return had.written ? had.file : null;
 }
 
 /**

@@ -1,7 +1,7 @@
 import type { NewRow } from '../persistence/NewRow';
 import { TFile, type App } from 'obsidian';
 import type { Task, TaskViewerSettings } from '../../types';
-import { dailyNotes, notePath } from '../../utils/PeriodicNotes';
+import { dailyNotes, dateOfPath, notePath } from '../../utils/PeriodicNotes';
 import { Destination } from '../persistence/Destination';
 import { splitLines } from '../persistence/FileLines';
 import type { NoteSeed, NoteSpot } from '../persistence/Notes';
@@ -13,11 +13,10 @@ import { NoteName } from './NoteName';
 
 /**
  * The note a place to create in is in, by what it is: the daily note of
- * `date` (`YYYY-MM-DD`), made of the day's template when it is not there;
- * or the note at `path`, made empty when it is not there. The note's path
- * and what it is made of are both read off this one value
- * (`CreatePlaces.noteOf`, `CreatePlaces.create`), so they cannot name
- * different days.
+ * `date` (`YYYY-MM-DD`), its path as the daily notes' settings name it now;
+ * or the note at `path`. Either is made, when it is not there, of what its
+ * path says (`CreatePlaces.seedOf`): the day's template for the path of a
+ * day's daily note, nothing for any other.
  */
 export type PlaceNote =
     | { kind: 'daily'; date: string }
@@ -63,7 +62,7 @@ export type PlaceFacts =
  * a note and a spot chosen name ({@link fromDestination}) and the place
  * fields that name a place ({@link askOf}), what the head of a row's
  * children is and what a line there inherits ({@link facts}), what a note
- * not there is made of ({@link seedAt}), the note a line put
+ * not there is made of ({@link seedOf}), the note a line put
  * there is in ({@link noteOf}), and the write of the line there
  * ({@link create}). Beside `NoteOps`, which answers the same of a send's
  * destination.
@@ -83,11 +82,11 @@ export class CreatePlaces {
 
     /**
      * The place the place fields' answer `to` names (`PlaceFields`): its
-     * note by its path, made empty when it is not there, and where in it.
+     * note by its path, and where in it.
      *
      * `openedOn`, the place the hub on a task not written yet opened on: an
-     * answer in its note stays the note it is — a daily note is still made
-     * of its day's template — and takes the answer's spot alone. That is the
+     * answer in its note stays the note it is, and takes the answer's spot
+     * alone. That is the
      * one place a daily note comes from: the fields answer with a path, and
      * every place the hub moved to since is the note at a path, which the
      * answer's path names again on its own.
@@ -98,13 +97,17 @@ export class CreatePlaces {
     }
 
     /**
-     * What the note at `path` is made of when it is not there, as the place
-     * fields name it on the hub opened on `openedOn`: by the place
-     * {@link fromDestination} makes of it, the day's template in the note of
-     * a daily note it opened on, and nothing anywhere else.
+     * What the note at `path` is made of when it is not there, by the path
+     * alone, however the hub was opened and whichever write makes it: the
+     * template of the daily note of the day the path is the daily note of
+     * (`dateOfPath`, the daily notes' settings now), nothing for any other
+     * path. What the place fields read a note not there as, what a create
+     * makes it of, and what a note made before the task is made of
+     * (`Operations.openNote`), so the three agree.
      */
-    seedAt(path: string, openedOn?: CreatePlace): NoteSeed {
-        return seedFor(this.fromDestination({ note: { kind: 'new', path }, spot: 'end' }, openedOn).note);
+    seedOf(path: string): NoteSeed {
+        const date = dateOfPath(dailyNotes(this.app), path);
+        return date === null ? { kind: 'empty' } : { kind: 'daily', date };
     }
 
     /**
@@ -142,14 +145,15 @@ export class CreatePlaces {
 
     /**
      * Write `row`, with the lines under it, in `place`: where the spot says
-     * in the note, the note made of what its place says when it is not there
+     * in the note, the note made of what its path says ({@link seedOf}) when it is not there
      * (`Operations.putInNote`), or at the head of the row's children
      * (`insertLine`). Whether it was written, and why not, as the write
      * answers (`WriteAnswer`), told as `opts` says.
      */
     create(place: CreatePlace, row: NewRow, opts: WriteTelling = {}): Promise<WriteAnswer> {
         if (place.kind === 'childOf') return this.operations.insertLine(place.taskId, row, 'firstChild', undefined, opts);
-        return this.operations.putInNote(this.pathOf(place.note), place.spot, row, { ...opts, seed: seedFor(place.note) });
+        const path = this.pathOf(place.note);
+        return this.operations.putInNote(path, place.spot, row, { ...opts, seed: this.seedOf(path) });
     }
 
     /** The path of `note`: the day's note as the daily notes' settings name it, or the path itself. */
@@ -163,11 +167,6 @@ export class CreatePlaces {
         if (!(file instanceof TFile)) return null;
         return splitLines(await this.app.vault.read(file)).lines;
     }
-}
-
-/** What the note `note` names is made of when it is not there: the day's template, or nothing. */
-function seedFor(note: PlaceNote): NoteSeed {
-    return note.kind === 'daily' ? { kind: 'daily', date: note.date } : { kind: 'empty' };
 }
 
 /**

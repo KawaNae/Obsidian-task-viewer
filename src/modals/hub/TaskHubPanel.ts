@@ -476,8 +476,8 @@ export interface DraftPlaceDeps {
  * and, in a note or in none, what its place fields open on and whom they
  * tell (`PlacePane`); null under a row, whose place has no field. The
  * fields and the host read a place alike: a new note's folder reckoned from
- * no note, and a note not there read as the lines it is made of, by the
- * place the hub opened on (`CreatePlaces.seedAt`).
+ * no note, and a note not there read as the lines it is made of, by its
+ * path (`CreatePlaces.seedOf`).
  */
 export function draftHostOf(
     app: App,
@@ -486,7 +486,7 @@ export function draftHostOf(
     deps: DraftPlaceDeps & { settings: () => TaskViewerSettings },
 ): { host: DraftHost; fields: PlacePaneOptions | null } {
     const newFolder = () => NoteName.defaultFolder(app, '');
-    const seedFor = (path: string) => deps.places.seedAt(path, place ?? undefined);
+    const seedFor = (path: string) => deps.places.seedOf(path);
     const host = new DraftHost(place, seed, {
         places: deps.places,
         readPlace: (at) => deps.notePlaces.readPlaceAt({ note: deps.places.askOf(at).note, spot: at.spot }, newFolder(), seedFor),

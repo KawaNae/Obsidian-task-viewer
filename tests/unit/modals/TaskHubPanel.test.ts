@@ -201,7 +201,7 @@ const places = {
     facts: async (): Promise<PlaceFacts> => ({ kind: 'gone', inherits: {} }),
     create: async (): Promise<WriteAnswer> => ({ written: true }),
     fromDestination: () => PLACE,
-    seedAt: (path: string, openedOn?: CreatePlace) => (openedOn === PLACE && path === '2031-01-15.md' ? { kind: 'daily', date: '2031-01-15' } : { kind: 'empty' }),
+    seedOf: (path: string) => (path === '2031-01-15.md' ? { kind: 'daily', date: '2031-01-15' } : { kind: 'empty' }),
     askOf: (): DestinationAsk => ({ note: { text: '2031-01-15', picked: '2031-01-15.md' }, heading: 'Tasks' }),
 } as unknown as CreatePlaces;
 const PLACE: CreatePlace = { kind: 'note', note: { kind: 'daily', date: '2031-01-15' }, spot: { heading: 'Tasks', level: 2, side: 'head' } };
