@@ -578,10 +578,11 @@ describe('the place of the hub on a daily note, changed', () => {
         expect(steps.opened).toEqual([toDaily]);
         expect(steps.other).toEqual([`${INFO}: ${tr('modal.newTask.toHead', { note: OTHER_FILE, heading: 'Tasks' })}`]);
         expect(steps.made).toEqual([`${WARNING}: ${tr('modal.newTask.toNewNote', { note: `${NEW_NAME}.md`, heading: 'Tasks' })}`]);
-        expect(steps.madeUnder).toEqual([`${WARNING}: ${tr('modal.newTask.noteNew')}`]);
+        // The warning, and the button after it that makes the note now.
+        expect(steps.madeUnder).toEqual([`${WARNING}: ${tr('modal.newTask.noteNew')}${tr('modal.destination.makeNow')}`]);
         // Named again, it is the daily note, made of the day's template, not an empty note.
         expect(steps.back).toEqual([toDaily]);
-        expect(steps.backUnder).toEqual([`${WARNING}: ${tr('modal.newTask.noteNew')}`]);
+        expect(steps.backUnder).toEqual([`${WARNING}: ${tr('modal.newTask.noteNew')}${tr('modal.destination.makeNow')}`]);
         const lines = (steps.disk as string).split('\n');
         expect(lines.slice(0, 2)).toEqual(['# テンプレート', '## Tasks']);
         expect(lines[2]).toMatch(/^- \[ \] 戻した/);

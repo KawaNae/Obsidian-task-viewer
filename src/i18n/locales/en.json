@@ -632,7 +632,10 @@
       "nameChars": "A note name cannot contain: {{chars}}",
       "nameDot": "A note name cannot start with a dot.",
       "folderChars": "A folder name cannot contain: {{chars}}",
-      "folderDot": "A folder name cannot start with a dot."
+      "folderDot": "A folder name cannot start with a dot.",
+      "makeNow": "Create the note now",
+      "making": "Creating…",
+      "notMade": "Could not create the note."
     },
     "send": {
       "noteSame": "The note the rows are in: {{note}}",

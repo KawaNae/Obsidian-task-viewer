@@ -184,7 +184,8 @@ describe('a task created in a note chosen', () => {
         `);
         expect(steps.opened).toEqual(opened());
         expect(steps.line).toEqual([`${WARNING}: ${tr('modal.newTask.toNewNote', { note: newPath!, heading: 'Plan' })}`]);
-        expect(steps.under).toEqual([`${WARNING}: ${tr('modal.newTask.noteNew')}`]);
+        // The warning, and the button after it that makes the note now.
+        expect(steps.under).toEqual([`${WARNING}: ${tr('modal.newTask.noteNew')}${tr('modal.destination.makeNow')}`]);
         const lines = readTestFile(newPath!).split('\n');
         expect(lines[0]).toBe(`${'#'.repeat(steps.level)} Plan`);
         expect(lines[1]).toContain('新しいノートへ');

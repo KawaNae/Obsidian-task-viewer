@@ -65,6 +65,7 @@ const STATE: SendViewState = {
         { at: 'form', tone: 'warning', text: 'of the move' },
     ],
     canSend: false,
+    made: null,
 };
 
 describe('out of a move', () => {

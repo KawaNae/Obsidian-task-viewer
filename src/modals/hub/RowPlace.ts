@@ -3,6 +3,7 @@ import { t } from '../../i18n';
 import type { FieldFocus } from '../../utils/FieldFocus';
 import { placeFocus } from '../../views/sharedUI/FocusPlacement';
 import { takesTyped } from '../../views/sharedUI/PressCommit';
+import type { WriteAnswer } from '../../services/operations/WriteAnswer';
 import type { SendViewState } from '../noteops/SendDialog';
 import type { PlaceFieldsHost } from '../place/PlaceFields';
 import { PlacePane } from '../place/PlacePane';
@@ -50,8 +51,19 @@ export class RowPlace implements HubPlace, MoveView {
     private editing: { move: PlaceMove; pane: PlacePane } | null = null;
     private enabled = true;
 
-    /** Build the group at the end of `parent`, the form's basic tab; with a button to move the row when it is `movable`. */
-    constructor(private readonly app: App, parent: HTMLElement, private readonly host: RowPlaceHost, movable: boolean) {
+    /**
+     * Build the group at the end of `parent`, the form's basic tab; with a
+     * button to move the row when it is `movable`. `make` makes a note the
+     * move's fields name to make before the move (`PlacePaneOptions.make`);
+     * none, none is offered.
+     */
+    constructor(
+        private readonly app: App,
+        parent: HTMLElement,
+        private readonly host: RowPlaceHost,
+        movable: boolean,
+        private readonly make?: (path: string) => Promise<WriteAnswer>,
+    ) {
         this.shown = new PlaceShown(parent, () => host.shown());
         this.moveButton = movable ? this.buildMoveButton() : null;
     }
@@ -98,7 +110,7 @@ export class RowPlace implements HubPlace, MoveView {
         if (!editing) return;
         const ofFields = state.issues.filter(issue => issue.at === 'note' || issue.at === 'heading')
             .map(issue => ({ ...issue, at: issue.at as 'note' | 'heading' }));
-        editing.pane.render({ headings: state.headings, issues: ofFields });
+        editing.pane.render({ headings: state.headings, issues: ofFields, made: state.made });
     }
 
     /** Have the move's fields read what they hold again. */
@@ -114,6 +126,7 @@ export class RowPlace implements HubPlace, MoveView {
             host: move,
             says: 'host',
             onEnter: () => move.submit(),
+            ...(this.make && { make: this.make }),
         });
         this.shown.el.replaceWith(pane.el);
         this.editing = { move, pane };

@@ -1,7 +1,12 @@
 import { TFolder, type App, type TAbstractFile } from 'obsidian';
+import { t } from '../../i18n';
+import { logError } from '../../log/log';
 import type { DestinationAsk } from '../../services/data/NotePlaces';
+import { notWritten, refusalText, type WriteAnswer } from '../../services/operations/WriteAnswer';
 import type { FieldFocus } from '../../utils/FieldFocus';
-import { IssueBoard } from '../form/FormIssue';
+import { placeFocus } from '../../views/sharedUI/FocusPlacement';
+import { keyOf } from '../../views/sharedUI/PressCommit';
+import { IssueBoard, issueKey, type FormIssue } from '../form/FormIssue';
 import { DestinationField } from '../noteops/DestinationField';
 import type { HubPlace } from '../hub/HubHost';
 import { PlaceFields, type PlaceField, type PlaceFieldsHost, type PlaceSurface, type PlaceViewState, type VaultChange, type VaultChanges } from './PlaceFields';
@@ -23,6 +28,13 @@ export interface PlacePaneOptions {
     says?: 'fields' | 'host';
     /** Enter in a field, when it is not picking from a list; none, it does nothing, what the fields name told as it is typed. */
     onEnter?(): void;
+    /**
+     * Make the note at `path`, with nothing put in it, of what its path
+     * says (`CreatePlaces.openNote`): whether it is there now, and why not,
+     * the refusal said here rather than in a notice. None, no note is
+     * offered to be made before the task.
+     */
+    make?(path: string): Promise<WriteAnswer>;
 }
 
 /**
@@ -42,6 +54,20 @@ export interface PlacePaneOptions {
  * The caret goes after its text, a note's name and a heading having no
  * fixed shape and being mended as often as replaced. Its fields are shut
  * with the form's while a create or a move is under way.
+ *
+ * Where the fields name a note to make (`PlaceViewState.made`), the note
+ * field's first issue, which says the note is made, offers to make it now
+ * (`PlacePaneOptions.make`), before the task: a button after the text, as
+ * a press of the hub's that commits what is typed first. It is the note
+ * that issue says, the one in sight as it is pressed. Pressed, it reads as
+ * creating and cannot be pressed until the fields answer otherwise: made,
+ * they read the note there as the vault tells of it (`PlaceFields`), and
+ * the issue and the button go; not made, it can be pressed again, and why
+ * is said under the note field, an error, until the field is typed in or
+ * the button pressed again (no notice: the hub says its writes' refusals
+ * inside). It is shut with the fields. Gone with the focus on it, the
+ * focus goes where the pane's goes ({@link focus}); drawn anew with it, it
+ * keeps it.
  */
 export class PlacePane implements HubPlace, PlaceSurface {
     /** The group, the one element it puts in the form. */
@@ -49,14 +75,30 @@ export class PlacePane implements HubPlace, PlaceSurface {
     private readonly field: DestinationField;
     private readonly issues: IssueBoard<PlaceField>;
     private readonly fields: PlaceFields;
+    private readonly make: ((path: string) => Promise<WriteAnswer>) | null;
+    /** What was last told to be drawn. */
+    private state: PlaceViewState = { headings: [], issues: [], made: null };
+    /** The note pressed to be made: from the press until the fields name another, or it was not made. */
+    private making: string | null = null;
+    /** Why the note pressed to be made was not, said until the field is typed in or the button pressed again. */
+    private notMade: string | null = null;
+    private enabled = true;
+    private disposed = false;
 
     /** Build the group at the end of `parent`, among the form's groups. */
     constructor(app: App, parent: HTMLElement, opts: PlacePaneOptions) {
         const group = parent.createDiv({ cls: 'tv-form__group task-hub__place' });
         this.el = group;
+        this.make = opts.make ?? null;
         this.field = new DestinationField(app, group, {
             initial: opts.initial,
-            onChange: () => this.fields.fieldsChanged(this.field.ask()),
+            onChange: () => {
+                if (this.notMade !== null) {
+                    this.notMade = null;
+                    this.draw();
+                }
+                this.fields.fieldsChanged(this.field.ask());
+            },
             onEnter: () => opts.onEnter?.(),
         });
         // Every issue is of a field, said under its row; the group stands for any with no row.
@@ -74,6 +116,9 @@ export class PlacePane implements HubPlace, PlaceSurface {
 
     setEnabled(enabled: boolean): void {
         this.field.setEnabled(enabled);
+        if (enabled === this.enabled) return;
+        this.enabled = enabled;
+        this.draw();
     }
 
     /** Nothing to draw again: its fields hold what the user typed, and the host follows them, not they the host. */
@@ -85,13 +130,60 @@ export class PlacePane implements HubPlace, PlaceSurface {
     }
 
     dispose(): void {
+        this.disposed = true;
         this.fields.dispose();
     }
 
     /** The note's headings for the heading field to offer, and what is said under the fields. */
     render(state: PlaceViewState): void {
+        this.state = state;
+        if (this.making !== null && state.made !== this.making) this.making = null;
         this.field.offerHeadings(state.headings);
-        this.issues.set('place', state.issues);
+        this.draw();
+    }
+
+    /** What is said under the fields: what was told, the button to make the note after the issue saying it is made, and why it was not. */
+    private draw(): void {
+        const { issues, made } = this.state;
+        const first = made !== null && this.make ? issues.findIndex(issue => issue.at === 'note') : -1;
+        const active = this.el.ownerDocument?.activeElement as HTMLElement | null | undefined;
+        const focused = first >= 0 && !!active && keyOf(active) === issueKey(issues[first]);
+        const had = !!active && keyOf(active)?.startsWith('issue:note:') === true && active.classList?.contains('tv-form__issue-action') === true;
+        const drawn: FormIssue<'note' | 'heading'>[] = issues.map((issue, i) => (i !== first ? issue : {
+            ...issue,
+            action: {
+                label: t(this.making === made ? 'modal.destination.making' : 'modal.destination.makeNow'),
+                disabled: !this.enabled,
+                busy: this.making !== null,
+                focused,
+                run: () => { void this.makeNote(made!); },
+            },
+        }));
+        if (this.notMade !== null) drawn.push({ at: 'note', tone: 'error', text: this.notMade });
+        this.issues.set('place', drawn);
+        // The button gone with the focus on it (the note made): the focus would fall to the page.
+        if (had && !focused) placeFocus(this.focus());
+    }
+
+    /** Make the note at `path`, as its button was pressed: drawn as creating until the fields name another, or it was not made. */
+    private async makeNote(path: string): Promise<void> {
+        if (!this.make || this.making !== null || !this.enabled) return;
+        this.making = path;
+        this.notMade = null;
+        this.draw();
+        const answer = await this.make(path).catch((e: unknown) => {
+            logError(`[PlacePane] the note could not be made: ${e instanceof Error ? e.message : String(e)}`);
+            return notWritten();
+        });
+        if (this.disposed || this.making !== path) return;
+        // Made, the fields read it as the vault tells of it; asked here too, should the vault tell of nothing (a note there already).
+        if (answer.written) {
+            this.fields.readAgain();
+            return;
+        }
+        this.making = null;
+        this.notMade = `${t('modal.destination.notMade')} ${refusalText(answer.refused)}`;
+        this.draw();
     }
 }
 

@@ -230,7 +230,7 @@ export class TaskHubPanel {
             source = new TaskHubSource({ seat: () => host.seat(), indentUnit: () => indentUnit(app) }, view);
             return source;
         };
-        const makePlace: PlaceMaker = (parent) => new RowPlace(app, parent, host, !host.task().isReadOnly);
+        const makePlace: PlaceMaker = (parent) => new RowPlace(app, parent, host, !host.task().isReadOnly, (path) => deps.plugin.getCreatePlaces().openNote(path));
         const panelOptions: TaskHubPanelOptions = 'move' in options ? { focusField: 'place' } : options;
         return new TaskHubPanel(app, host, deps, panelOptions, {
             source: makeSource, turns: TaskHubPanel.rowHubs, place: makePlace, title: t('modal.hub.title'),
@@ -252,8 +252,10 @@ export class TaskHubPanel {
      * the note and its heading, the focus is on the name; on none, the note
      * field empty and the heading the settings' task heading, it is on the
      * note. A new note's folder is reckoned from no note, and a note not
-     * there is read as the lines it is made of: the day's template in the
-     * note of a daily note it opened on, none elsewhere. Under a row, where
+     * there is read as the lines it is made of: the day's template at the
+     * path of a day's daily note, none elsewhere (`CreatePlaces.seedOf`).
+     * A note the fields name to make can be made before the task
+     * (`PlacePaneOptions.make`). Under a row, where
      * the place cannot be changed, the basic tab shows the parent's note, the
      * heading it stands under and the parent, with no field (`PlaceShown`),
      * as the place is read; the focus is on the name.
@@ -506,6 +508,7 @@ export function draftHostOf(
                 reading: () => host.reading(),
                 answered: (answer) => host.answered(answer),
             },
+            make: (path) => deps.places.openNote(path),
         },
     };
 }

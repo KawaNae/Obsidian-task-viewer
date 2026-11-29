@@ -65,6 +65,11 @@ const PLACES: Array<{ file: string; line: string; why: string }> = [
     },
 
     {
+        file: 'modals/place/PlacePane.ts',
+        line: 'if (had && !focused) placeFocus(this.focus());',
+        why: 'asks placeFocus to put the focus where the place\'s fields answer (HubPlace.focus), the button it was on gone',
+    },
+    {
         file: 'modals/hub/RowPlace.ts',
         line: 'return this.editing?.pane.focus() ?? null;',
         why: 'answers where the focus goes in a move\'s fields (HubPlace.focus) and puts none',
@@ -76,6 +81,11 @@ const PLACES: Array<{ file: string; line: string; why: string }> = [
     },
 
     // A part drawn again, or the typing going on to the next field: the keyboard is up, and a wait would close it.
+    {
+        file: 'modals/form/FormIssue.ts',
+        line: 'if (action.focused) button.focus();',
+        why: 'an issue\'s button drawn again as the issues are, the focus on the one drawn before it: kept where it was, on a button, which raises no keyboard',
+    },
     {
         file: 'modals/hub/fields/TagsFieldGroup.ts',
         line: 'if (restoreFocus) this.addInput?.focus();',

@@ -58,7 +58,14 @@ export type PlaceField = 'note' | 'heading';
 export interface PlaceViewState {
     /** The headings of the note the fields name, for the heading field to offer. */
     headings: readonly string[];
+    /**
+     * What is said under the fields: the note made first of the note
+     * field's, where they name a note to make (`noteIssues`, the move's
+     * send alike).
+     */
     issues: readonly FormIssue<PlaceField>[];
+    /** The path of the note the fields name to make, which the note field's first issue says is made; null where they name a note there, or none. */
+    made: string | null;
 }
 
 export interface PlaceSurface {
@@ -129,15 +136,15 @@ export class PlaceFields {
 
     state(): PlaceViewState {
         const read = this.answer.value;
-        if (!read) return { headings: [], issues: [] };
+        if (!read) return { headings: [], issues: [], made: null };
         if (read.kind === 'unnamed') {
-            return { headings: [], issues: read.why.why === 'empty' ? [] : [{ at: 'note', tone: 'error', text: DestinationText.unnamed(read) }] };
+            return { headings: [], issues: read.why.why === 'empty' ? [] : [{ at: 'note', tone: 'error', text: DestinationText.unnamed(read) }], made: null };
         }
         if (read.kind === 'ambiguous') {
-            return { headings: [], issues: [{ at: 'note', tone: 'error', text: DestinationText.ambiguous(read) }] };
+            return { headings: [], issues: [{ at: 'note', tone: 'error', text: DestinationText.ambiguous(read) }], made: null };
         }
-        if (read.kind === 'new') return { headings: [], issues: noteIssues(read) };
-        return { headings: read.headings, issues: [...noteIssues(read), ...headingIssues(read)] };
+        if (read.kind === 'new') return { headings: [], issues: noteIssues(read), made: read.path };
+        return { headings: read.headings, issues: [...noteIssues(read), ...headingIssues(read)], made: null };
     }
 
     dispose(): void {

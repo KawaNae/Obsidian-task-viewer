@@ -120,7 +120,7 @@ async function rig(files: Record<string, string>, place: (p: CreatePlaces) => Cr
         reads: () => reads,
         release: async () => { await release(); hold = false; await release(); },
         type: (note: string, heading = 'Tasks') => fields.fieldsChanged({ note: typed(note), heading }),
-        under: () => states.at(-1) ?? { headings: [], issues: [] },
+        under: () => states.at(-1) ?? { headings: [], issues: [], made: null },
     };
 }
 
@@ -138,7 +138,7 @@ describe('the hub on a task not written yet, its place fields read over a vault'
         expect(r.form.place.at(-1)).toEqual([{ at: 'form', tone: 'info', text: t('modal.newTask.toHead', { note: NOTE, heading: 'Tasks' }) }]);
         expect(r.host.canCreate()).toBe(true);
         expect(r.host.task()).toMatchObject({ file: NOTE, cascadeContext: { color: 'red' } });
-        expect(r.under()).toEqual({ headings: ['Tasks'], issues: [] });
+        expect(r.under()).toEqual({ headings: ['Tasks'], issues: [], made: null });
     });
 
     it('typed to another note: keeps the create as it was while the fields are read, and moves the draft once they answer', async () => {
@@ -283,7 +283,7 @@ describe('the hub on a task not written yet, its place fields read over a vault'
         await r.release();
 
         expect(r.form.place.at(-1)).toEqual([{ at: 'form', tone: 'warning', text: t('modal.newTask.toNewNote', { note: 'New.md', heading: 'Tasks' }) }]);
-        expect(r.under()).toEqual({ headings: [], issues: [{ at: 'note', tone: 'warning', text: t('modal.newTask.noteNew') }] });
+        expect(r.under()).toEqual({ headings: [], issues: [{ at: 'note', tone: 'warning', text: t('modal.newTask.noteNew') }], made: 'New.md' });
         expect(r.host.canCreate()).toBe(true);
     });
 });
@@ -295,7 +295,7 @@ describe('the hub on a daily note not there yet, made of its day\'s template', (
 
         expect(r.host.task().cascadeContext).toEqual({ color: 'green' });
         expect(r.form.place.at(-1)).toEqual([{ at: 'form', tone: 'info', text: t('modal.newTask.toNew', { note: NOTE, heading: 'Tasks' }) }]);
-        expect(r.under()).toEqual({ headings: [], issues: [{ at: 'note', tone: 'warning', text: t('modal.newTask.noteNew') }] });
+        expect(r.under()).toEqual({ headings: [], issues: [{ at: 'note', tone: 'warning', text: t('modal.newTask.noteNew') }], made: NOTE });
     });
 
     it('with a heading twice: no one place above the create, and no error under the heading field', async () => {
@@ -304,7 +304,7 @@ describe('the hub on a daily note not there yet, made of its day\'s template', (
 
         expect(r.form.place.at(-1)).toEqual([{ at: 'form', tone: 'error', text: t('modal.newTask.headings', { note: NOTE, heading: 'Tasks', count: '2' }) }]);
         expect(r.host.canCreate()).toBe(false);
-        expect(r.under()).toEqual({ headings: [], issues: [{ at: 'note', tone: 'warning', text: t('modal.newTask.noteNew') }] });
+        expect(r.under()).toEqual({ headings: [], issues: [{ at: 'note', tone: 'warning', text: t('modal.newTask.noteNew') }], made: NOTE });
     });
 
     it('one the views do not read: warned of above the create, not under the field', async () => {
@@ -315,7 +315,7 @@ describe('the hub on a daily note not there yet, made of its day\'s template', (
             { at: 'form', tone: 'info', text: t('modal.newTask.toNew', { note: NOTE, heading: 'Tasks' }) },
             { at: 'form', tone: 'warning', text: t('modal.newTask.ignored', { note: NOTE }) },
         ]);
-        expect(r.under()).toEqual({ headings: [], issues: [{ at: 'note', tone: 'warning', text: t('modal.newTask.noteNew') }] });
+        expect(r.under()).toEqual({ headings: [], issues: [{ at: 'note', tone: 'warning', text: t('modal.newTask.noteNew') }], made: NOTE });
     });
 
     it('typed to the day\'s path from another note: the daily note again, made of its template', async () => {
@@ -347,7 +347,7 @@ describe('the place read again as the vault tells of a change', () => {
         await r.session.app.vault.process(file, () => '## Tasks\n- tv-color:: green\n## Later\n');
         await r.release();
 
-        expect(r.under()).toEqual({ headings: ['Tasks', 'Later'], issues: [] });
+        expect(r.under()).toEqual({ headings: ['Tasks', 'Later'], issues: [], made: null });
         expect(r.form.place.at(-1)).toEqual([{ at: 'form', tone: 'info', text: t('modal.newTask.toHead', { note: NOTE, heading: 'Tasks' }) }]);
         expect(r.host.task().cascadeContext).toEqual({ color: 'green' });
         r.host.create();

@@ -331,6 +331,22 @@ describe('what a note the place fields name is made of when it is not there', ()
     });
 });
 
+describe('a note the place fields name made before the task', () => {
+    it('made of what its path says, nothing put in it: the day\'s template at a day\'s daily note\'s path, empty elsewhere', async () => {
+        const { contents, places: p } = await places({ [TEMPLATE]: '# {{title}}\n## Tasks\n' }, 'Templates/Daily');
+        expect(await p.openNote(NOTE)).toEqual({ written: true });
+        expect(contents.get(NOTE)).toBe('# 2031-01-15\n## Tasks\n');
+        expect(await p.openNote('Inbox/idea.md')).toEqual({ written: true });
+        expect(contents.get('Inbox/idea.md')).toBe('');
+    });
+
+    it('a note there already: answered as made, left as it is', async () => {
+        const { contents, places: p } = await places({ 'n.md': '# n\n' });
+        expect(await p.openNote('n.md')).toEqual({ written: true });
+        expect(contents.get('n.md')).toBe('# n\n');
+    });
+});
+
 describe('the place dialog\'s fields as they name a place', () => {
     const TASKS = { heading: 'Tasks', level: 2, side: 'head' } as const;
 

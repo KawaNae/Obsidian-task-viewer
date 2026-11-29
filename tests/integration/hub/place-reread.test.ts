@@ -122,7 +122,8 @@ describe('the hub on a task not written yet, its daily note made and written out
 
     it('reads the note again: the warning gone, where the task goes and what it inherits changed, created under the heading', () => {
         const seen = steps(false);
-        expect(seen.before.under).toEqual([`${WARNING}: ${tr('modal.newTask.noteNew')}`]);
+        // The warning, and after it the button that makes the note now.
+        expect(seen.before.under).toEqual([`${WARNING}: ${tr('modal.newTask.noteNew')}${tr('modal.destination.makeNow')}`]);
         expect(seen.before.line).toEqual([`${INFO}: ${tr('modal.newTask.toNew', { note: DAILY, heading: 'Tasks' })}`]);
         expect(seen.after.under).toEqual([]);
         expect(seen.after.color).toContain('abcdef');
