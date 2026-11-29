@@ -31,12 +31,17 @@
  * - `click()` sends a `click` that bubbles, as a script's click does, and
  *   none to a disabled element.
  * - A click is cancelable, and does what Chromium's does by default: a
- *   radio button (`input` of the type `radio`) not disabled is checked as
- *   the click is sent, unchecked again where its default is prevented, and
- *   sent a `change` where it was not checked before; a click on a label
- *   around one, its default not prevented, focuses the radio button and
- *   clicks it, unless the click was on it, or it is disabled. A radio
- *   button checked unchecks no other.
+ *   radio button (`input` of the type `radio`) not disabled is checked
+ *   before the click is sent; where its default is prevented, the radio
+ *   button of its group checked before is checked again once the click is
+ *   heard (it alone unchecked where none was, and none checked where that
+ *   one left the group), and where it is not, it is sent a `change` if it
+ *   is checked otherwise now than before the click (a listener may have
+ *   set it back). A click on a label around one, its default not
+ *   prevented, focuses the radio button and clicks it, unless the click was
+ *   on it, or it is disabled.
+ * - A radio button checked unchecks the others of its group: those of the
+ *   same `name` under the same root.
  * - An element has the tag `createEl` made it with (`tagName`); an input's
  *   type is its `type` attribute.
  */
@@ -233,21 +238,33 @@ export class FocusEl {
         if (this.isConnected) this.sendClick();
     }
 
+    private isChecked = false;
+
     /** Whether the element is a radio button checked. */
-    checked = false;
+    get checked(): boolean {
+        return this.isChecked;
+    }
+    /** Checked, a radio button unchecks the others of its group. */
+    set checked(on: boolean) {
+        this.isChecked = on;
+        if (on) for (const other of groupOf(this)) if (other !== this) other.isChecked = false;
+    }
 
     /** Send a `click` to the element, and do what its default does: a radio button checked, a label's radio button clicked. */
     private sendClick(): void {
         const radio = isRadio(this) && !this.disabled;
         const was = this.checked;
+        const before = radio ? [this, ...groupOf(this)].find(one => one.checked) ?? null : null;
         if (radio) this.checked = true;
         const click = new Event('click', { bubbles: true, cancelable: true });
         this.dispatchEvent(click);
         if (click.defaultPrevented) {
-            if (radio) this.checked = was;
+            if (!radio) return;
+            if (!before) this.checked = false;
+            else if (before === this || groupOf(this).includes(before)) before.checked = true;
             return;
         }
-        if (radio && !was) this.dispatchEvent(new Event('change', { bubbles: true }));
+        if (radio && this.checked !== was) this.dispatchEvent(new Event('change', { bubbles: true }));
         let label: FocusEl | null = this;
         while (label && label.tagName !== 'LABEL') label = label.parent;
         const control = label ? radioIn(label) : null;
@@ -334,6 +351,23 @@ export class FocusEl {
 
 function isRadio(el: FocusEl): boolean {
     return el.tagName === 'INPUT' && el.getAttribute('type') === 'radio';
+}
+
+/** The other radio buttons of `radio`'s group: of its `name`, under its root; none for one with no name, or no radio button. */
+function groupOf(radio: FocusEl): FocusEl[] {
+    const name = radio.getAttribute('name');
+    if (!isRadio(radio) || !name) return [];
+    let root = radio;
+    while (root.parent) root = root.parent;
+    const found: FocusEl[] = [];
+    const visit = (el: FocusEl) => {
+        for (const child of el.children) {
+            if (child !== radio && isRadio(child) && child.getAttribute('name') === name) found.push(child);
+            visit(child);
+        }
+    };
+    visit(root);
+    return found;
 }
 
 /** The first radio button under `el`, in the order of the document. */

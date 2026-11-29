@@ -185,8 +185,14 @@ export interface PressHold {
  *   field's menu button over the field refused (`menuOver`). The commit may
  *   build the button anew (a list written): the button with its key now
  *   (`pressKey`, `carryPressKeys`) is pressed in its stead, so a button acts
- *   by its own click alone, as it is drawn now. A radio button not to act
- *   has its click's default prevented too: it is not checked.
+ *   by its own click alone, as it is drawn now. A radio button pressed
+ *   itself acts by its own click too, checked again where the commit drew
+ *   it unchecked: the browser checks it before the click is sent, and a
+ *   change follows only where it is checked otherwise once the click is
+ *   heard than before it. Its default is not prevented: the radio button
+ *   checked before would be checked again once the click is heard, over
+ *   any click of it here. A radio button not to act has its click's
+ *   default prevented too: it is not checked.
  * - The button is looked for once what the commit has the surface draw is
  *   drawn: a surface that draws a change later than it is handed on (in a
  *   microtask, which would come between this listener and the button's)
@@ -219,8 +225,15 @@ export function holdPresses(surface: HTMLElement, opts: PressHold = {}): void {
             e.preventDefault();
         }
         if (isRadio(button) && (button as HTMLInputElement).disabled) return;
-        /** The button acts, by its own click; one a label is pressed for is clicked here. */
-        const acts = (): void => { if (label) pressAgain(button); };
+        /**
+         * The button acts, by its own click; one a label is pressed for is clicked here. A radio button pressed
+         * itself was checked by the browser before its click was sent, which a drawing of the commit may have
+         * set back: it is checked again, so that its click ends in a change, as the browser's would have.
+         */
+        const acts = (): void => {
+            if (label) pressAgain(button);
+            else if (isRadio(button)) (button as HTMLInputElement).checked = true;
+        };
         /** The button acts not: its click goes no further, and a radio button is not checked. */
         const held = (): void => {
             e.stopImmediatePropagation();
