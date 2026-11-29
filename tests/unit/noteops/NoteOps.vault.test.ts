@@ -93,7 +93,7 @@ describe('previewSend: the note field by default', () => {
 });
 
 describe('previewSend: candidates and links', () => {
-    it('offers what the row inherits, each where it is written: a built-in in the frontmatter, a custom value above the first heading', async () => {
+    it('reads what the row inherits, each where it is written into a note the send makes: a built-in in the frontmatter, a custom value above the first heading', async () => {
         const note = await open(['---', 'aliases: [x]', 'k: 1', 'tv-color: red', '---', '- area:: lab', '', '## S', '- [ ] A', '']);
 
         const preview = (await note.ops.previewSend([note.idOf('A')]))!;
@@ -161,7 +161,6 @@ describe('destinationFacts', () => {
             to: { note: { kind: 'new', path: 'Projects/web/設計.md' }, spot: { heading: 'Tasks', level: 2, side: 'head' } },
             heading: { kind: 'none' },
             headings: [],
-            present: [],
             ignored: false,
             namesakes: [],
             shared: [],
@@ -206,16 +205,6 @@ describe('destinationFacts', () => {
     it('the rows\' own note: same, and another note holding only some of them: existing', async () => {
         expect(await facts(['- [ ] A', ''], { note: typed('note') })).toMatchObject({ kind: 'same', path: FILE });
         expect(await facts(['- [ ] A', ''], { note: typed('note') }, { 'b.md': ['- [ ] B', ''] }, ['A', 'B'])).toMatchObject({ kind: 'existing' });
-    });
-
-    it('the keys offered that the note says already: a built-in in its frontmatter or above its first heading, a custom value above its first heading', async () => {
-        const found = await facts(
-            ['---', 'tv-color: red', 'tv-mask: x', 'tv-linestyle: dashed', '---', '- k:: 1', '- m:: 2', '- z:: 3', '', '- [ ] A', ''],
-            { note: typed('Plan') },
-            { 'Plan.md': ['---', 'tv-mask: y', 'z: 1', '---', '- M:: 9', '- TV-COLOR:: blue', '', '## S', '- k:: 2', ''] },
-        );
-
-        expect(found).toMatchObject({ present: ['tv-color', 'tv-mask', 'm'] });
     });
 
     it('a note the index does not read', async () => {

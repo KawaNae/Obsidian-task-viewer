@@ -101,9 +101,9 @@ export interface MoveDeps {
  *   is written as the row's own, so the row keeps it. While the fields name
  *   no one place (no note, more than one, a heading written more than
  *   once, a note not read, or being read), the draft is shown, and filled,
- *   as at the last place they named. A new note fills nothing: the values
- *   offered are written into it (`SendDialog`), and the draft is shown as
- *   it inherits where it stands, in that note.
+ *   as at the last place they named. A new note fills nothing: every value
+ *   the row inherits is written into it (`SendDialog`), and the draft is
+ *   shown as it inherits where it stands, in that note.
  * - A move to where the row stands is not asked (`SendOptions.stands`): its
  *   note, under the heading it stands under.
  * - Once the index's row is no longer the one it opened on (changed from
@@ -325,11 +325,12 @@ export class RowMove implements HubDraft, SendHost, SendSurface, PlaceFieldsHost
     }
 
     /**
-     * Fill the draft, and the draft as the move alone has it, for `place`,
-     * the note `found` names: whether they were. A fill the draft refuses
-     * (a property's lines it finds wrong) is said, and the draft is shown
-     * there all the same. One that throws leaves the plan and where the
-     * draft is shown as they were, and is written to the log.
+     * Fill the draft for `place`, the note `found` names, and then the draft
+     * as the move alone has it: whether the draft was. A fill the draft
+     * refuses (a property's lines it finds wrong) is said, and the draft is
+     * shown there all the same. One that throws leaves the draft, the plan,
+     * where the draft is shown and the draft as the move alone has it as
+     * they were, and is written to the log.
      */
     private fill(found: PlaceFound, place: MovePlace): boolean {
         try {
@@ -341,22 +342,34 @@ export class RowMove implements HubDraft, SendHost, SendSurface, PlaceFieldsHost
                 this.unfilled = true;
                 return true;
             }
-            const untouched = filled(this.untouched.draft, this.untouched.plan, place);
             const refused = step.updates ? this.draft.apply(step.updates) : null;
-            this.untouched.plan = untouched;
             this.plan = MovePlans.drafted(step.plan, this.draft.task());
             this.at = { file: found.path, ...(place.kind === 'note' ? place.inheritance : standing(this.row)) };
             if (refused) this.deps.host.refuse(this.refusalOf(refused));
-            return true;
         } catch (e) {
             logWarn(`[RowMove] the draft could not be filled for ${found.path}: ${e instanceof Error ? e.message : String(e)}`);
             return false;
         }
+        this.fillUntouched(place);
+        return true;
     }
 
-    /** The user checked or unchecked the value `key` offered. */
-    check(key: string, checked: boolean): void {
-        this.dialog.check(key, checked);
+    /**
+     * Fill the draft as the move alone has it for `place`, once the draft
+     * is: filled before it, a fill the draft throws on would leave this one
+     * filled for a place the draft is not. One that throws here leaves it
+     * as it was, written to the log: a
+     * change to lose may then be told where there is none.
+     */
+    private fillUntouched(place: MovePlace): void {
+        const { draft, plan } = this.untouched;
+        try {
+            const step = MovePlans.moved(plan, draft.task(), place);
+            if (step.updates) draft.apply(step.updates);
+            this.untouched.plan = MovePlans.drafted(step.plan, draft.task());
+        } catch (e) {
+            logWarn(`[RowMove] the draft as the move alone has it could not be filled: ${e instanceof Error ? e.message : String(e)}`);
+        }
     }
 
     /** Enter in a field of where the row goes. */
@@ -492,13 +505,6 @@ export class RowMove implements HubDraft, SendHost, SendSurface, PlaceFieldsHost
 /** What a line where `row` stands inherits, as it was read there. */
 function standing(row: Task): Inheritance {
     return { inherits: row.cascadeContext ?? {}, ...(row.inheritedFrom && { inheritedFrom: row.inheritedFrom }) };
-}
-
-/** `draft`, planned by `plan`, filled for `place`: the plan after, as the draft reads then. */
-function filled(draft: RowDraft, plan: MovePlan, place: MovePlace): MovePlan {
-    const step = MovePlans.moved(plan, draft.task(), place);
-    if (step.updates) draft.apply(step.updates);
-    return MovePlans.drafted(step.plan, draft.task());
 }
 
 function sameLines(a: readonly string[] | undefined, b: readonly string[] | undefined): boolean {

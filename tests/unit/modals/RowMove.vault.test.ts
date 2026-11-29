@@ -315,7 +315,6 @@ describe('the draft filled with the values the row has now, for where the fields
         m.place.change(PLAN);
         await settle();
         expect(m.move.task()).toMatchObject({ file: 'Plan.md', color: 'red', cascadeContext: { color: 'blue' } });
-        expect(m.drawn[m.drawn.length - 1].candidates).toBeNull();
         await moved(m);
         expect(m.file('Plan.md')).toEqual(['---', 'tv-color: blue', '---', '# Tasks', '- [ ] Row', '    - tv-color:: red', '']);
         expect(m.session.index.getTasks().find(one => one.content === 'Row')).toMatchObject({ file: 'Plan.md', color: 'red' });
@@ -361,15 +360,17 @@ describe('the draft filled with the values the row has now, for where the fields
         expect(m.file('Plan.md')).toEqual(['---', 'tv-ignore: true', '---', '# Tasks', '- [ ] Row', '    - tv-color:: red', '']);
     });
 
-    it('to a new note: nothing filled, the row shown as it inherits where it stands, in that note, and the values offered written into it', async () => {
-        const m = await open(['---', 'tv-color: red', '---', '# Tasks', '- [ ] Row', ''], 'here');
+    it('to a new note: nothing filled, the row shown as it inherits where it stands, in that note, and every value it inherits written into the note', async () => {
+        const m = await open(['---', 'tv-color: red', '---', '- team:: a', '# Tasks', '- [ ] Row', ''], 'here');
         m.place.change({ note: { text: 'Fresh', picked: null }, heading: 'Tasks' });
         await settle();
         expect(m.move.task()).toMatchObject({ file: 'Fresh.md', cascadeContext: { color: 'red' } });
         expect(m.move.task().color).toBeUndefined();
-        expect(m.drawn[m.drawn.length - 1].candidates?.map(one => one.key)).toEqual(['tv-color']);
         await moved(m);
-        expect(m.file('Fresh.md')).toEqual(['---', 'tv-color: red', '---', '', '## Tasks', '- [ ] Row', '']);
+        expect(m.file('Fresh.md')).toEqual(['---', 'tv-color: red', '---', '- team:: a', '', '## Tasks', '- [ ] Row', '']);
+        const there = m.session.index.getTasks().find(one => one.content === 'Row')!;
+        expect(there).toMatchObject({ file: 'Fresh.md', color: undefined, cascadeContext: { color: 'red' } });
+        expect(there.cascadeContext?.properties?.team).toBeDefined();
     });
 
     it('the fields back where they opened: what was filled is taken out; a value the user typed stays', async () => {
@@ -410,6 +411,24 @@ describe('the draft filled with the values the row has now, for where the fields
         expect(m.move.canWrite()).toBe(false);
         expect(m.lastSaid()).toContain(t('modal.newTask.unread'));
         expect(m.host.placed).toHaveBeenCalledTimes(placed);
+    });
+
+    it('a fill the draft throws on fills the draft as the move alone has it neither: back where they opened, nothing to lose', async () => {
+        const m = await open(['---', 'tv-color: red', '---', '# Tasks', '- [ ] Row', ''], 'here', { 'Plan.md': BLUE });
+        // The draft the fields change, apart from the one the move compares it with.
+        const draft = (m.move as unknown as { draft: RowDraft }).draft;
+        const apply = RowDraft.prototype.apply;
+        const broken = vi.spyOn(RowDraft.prototype, 'apply').mockImplementation(function (this: RowDraft, updates) {
+            if (this === draft) throw new Error('broken');
+            return apply.call(this, updates);
+        });
+        m.place.change(PLAN);
+        await settle();
+        broken.mockRestore();
+        m.place.change({ ...m.move.initial });
+        await settle();
+        expect(m.move.task().color).toBeUndefined();
+        expect(m.move.changed()).toBe(false);
     });
 
     it('the children shown inheriting where the row goes, in that note', async () => {

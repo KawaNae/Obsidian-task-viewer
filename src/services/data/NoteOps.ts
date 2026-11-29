@@ -12,7 +12,6 @@ import { namesOutsideIndex } from '../core/RowNames';
 import { PropertyKey } from '../parsing/utils/PropertyKey';
 import { Destination, type Section } from '../persistence/Destination';
 import { splitLines } from '../persistence/FileLines';
-import { saidIn } from '../persistence/writers/SendWriter';
 import type { SubtreeReplacement } from '../persistence/TaskOps';
 import { TaskLineClassifier } from '../parsing/utils/TaskLineClassifier';
 import { logWarn } from '../../log/log';
@@ -31,10 +30,11 @@ export interface SendRequest {
     rows: readonly SendRow[];
     to: NoteDestination;
     /**
-     * The values to write into the note, those the user chose of the values
-     * the rows inherit (`InheritedValues`), each where it says: a key of the
-     * frontmatter, or a property line above the first heading. None for a
-     * send to the rows' own note, which holds them already.
+     * The values to write into the note, of those the rows inherit
+     * (`InheritedValues`), each where it says: a key of the frontmatter, or
+     * a property line above the first heading; one whose key the note says
+     * already is not written (`saidIn`). The send dialog asks every one of
+     * them of a note the send makes, and none of a note there is.
      */
     values: readonly InheritedValue[];
 }
@@ -43,7 +43,7 @@ export interface SendRequest {
  * What the send dialog opens on (`NoteOps.previewSend`): the rows it sends,
  * each once and in the order they stand, each with its note's lines as the
  * disk holds them; where they go unless the user says otherwise; the values
- * they inherit, to offer to write into the note; and the links that break
+ * they inherit, to write into a note the send makes; and the links that break
  * when they leave their note.
  */
 export interface SendPreview {
@@ -62,7 +62,7 @@ export interface SendPreview {
      * The values the rows inherit, each said as a note says it to its rows
      * (`inheritedAt`): a built-in as a frontmatter key, a custom property as
      * a property line above the first heading. In the order the first row's
-     * are: what the dialog offers to write into the note. Of more than one
+     * are: what the dialog writes into a note the send makes. Of more than one
      * row, only the values every row inherits alike, line for line.
      */
     candidates: readonly InheritedValue[];
@@ -98,8 +98,6 @@ export type NoteFacts = (
 
 /** What the rows sent meet in a note, beside what the note is. */
 interface SendFacts {
-    /** The keys of `SendPreview.candidates` the note says already (`saidIn`): a send does not write them. */
-    present: readonly string[];
     /**
      * The `^id`s of rows from other notes that the note carries already: once
      * sent, neither line is the anchor. None for rows of the note itself.
@@ -264,7 +262,6 @@ export class NoteOps {
         if (read.kind === 'new') {
             return {
                 ...read,
-                present: [],
                 shared: [],
                 unresolved: unresolvedAt(sentTasks, headingMade(read)),
                 anchors: new Map(),
@@ -277,7 +274,6 @@ export class NoteOps {
         return {
             ...place,
             kind: rows.every(row => row.task.file === path) ? 'same' : 'existing',
-            present: preview.candidates.filter(saidIn(lines)).map(one => one.key),
             shared: anchorsIn(rows.filter(row => row.task.file !== path).flatMap(row => row.task.subtreeLines ?? []))
                 .filter(id => inNote.has(id)),
             unresolved: unresolvedAt(sentTasks, [...lines, ...headingMade(read)]),

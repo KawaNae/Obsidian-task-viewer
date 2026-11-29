@@ -3,7 +3,6 @@ import { t } from '../../i18n';
 import type { FieldFocus } from '../../utils/FieldFocus';
 import { placeFocus } from '../../views/sharedUI/FocusPlacement';
 import { takesTyped } from '../../views/sharedUI/PressCommit';
-import { SendCandidates } from '../noteops/SendCandidates';
 import type { SendViewState } from '../noteops/SendDialog';
 import type { PlaceFieldsHost } from '../place/PlaceFields';
 import { PlacePane } from '../place/PlacePane';
@@ -12,7 +11,7 @@ import type { HubPlace } from './HubHost';
 import type { MoveStart, MoveView, RowMove } from './RowMove';
 
 /** What the place asks of a move the hub is in: what its fields open with, whom they tell what they name, and what it draws. */
-export type PlaceMove = Pick<RowMove, 'initial' | 'check' | 'submit' | 'show'> & PlaceFieldsHost;
+export type PlaceMove = Pick<RowMove, 'initial' | 'submit' | 'show'> & PlaceFieldsHost;
 
 /** What the place of a row reads, and what it asks, of the hub's host (`RowHost`). */
 export interface RowPlaceHost {
@@ -30,10 +29,9 @@ export interface RowPlaceHost {
  * (`PlaceShown`), with a button at the end of the note's row that begins a
  * move, named as the card menu's item that moves the row; a hub on a row
  * read only has no button. In a move its group is the place's fields
- * (`PlacePane`), which tell the move what they name, and after them the
- * values offered (`SendCandidates`): drawn as the move's send says
- * (`MoveView`), what is said of the note and the heading under the fields,
- * an Enter in them the move's write. The parent's row is not there, since a
+ * (`PlacePane`), which tell the move what they name: drawn as the move's
+ * send says (`MoveView`), what is said of the note and the heading under
+ * them, an Enter in them the move's write. The parent's row is not there, since a
  * move takes the row from under its parent. What the send says of the move
  * as a whole is the host's to say, above the write.
  *
@@ -48,8 +46,8 @@ export class RowPlace implements HubPlace, MoveView {
     private readonly shown: PlaceShown;
     /** The button that begins a move; null on a row read only. */
     private readonly moveButton: HTMLButtonElement | null;
-    /** The move's fields and the values it offers, while the hub is in one. */
-    private editing: { move: PlaceMove; pane: PlacePane; candidates: SendCandidates } | null = null;
+    /** The move's fields, while the hub is in one. */
+    private editing: { move: PlaceMove; pane: PlacePane } | null = null;
     private enabled = true;
 
     /** Build the group at the end of `parent`, the form's basic tab; with a button to move the row when it is `movable`. */
@@ -92,8 +90,8 @@ export class RowPlace implements HubPlace, MoveView {
 
     /**
      * The move's send as it is now: the note's headings and what is said of
-     * the note and the heading, under the fields, and the values offered.
-     * What is of the move as a whole the host says above the write.
+     * the note and the heading, under the fields. What is of the move as a
+     * whole the host says above the write.
      */
     render(state: SendViewState): void {
         const editing = this.editing;
@@ -101,7 +99,6 @@ export class RowPlace implements HubPlace, MoveView {
         const ofFields = state.issues.filter(issue => issue.at === 'note' || issue.at === 'heading')
             .map(issue => ({ ...issue, at: issue.at as 'note' | 'heading' }));
         editing.pane.render({ headings: state.headings, issues: ofFields });
-        editing.candidates.render(state.candidates);
     }
 
     /** Have the move's fields read what they hold again. */
@@ -119,8 +116,7 @@ export class RowPlace implements HubPlace, MoveView {
             onEnter: () => move.submit(),
         });
         this.shown.el.replaceWith(pane.el);
-        const candidates = new SendCandidates(parent, pane.el, (key, checked) => move.check(key, checked));
-        this.editing = { move, pane, candidates };
+        this.editing = { move, pane };
         pane.setEnabled(this.enabled);
         move.show(this);
     }
@@ -132,7 +128,6 @@ export class RowPlace implements HubPlace, MoveView {
         editing.move.show(null);
         editing.pane.dispose();
         editing.pane.el.replaceWith(this.shown.el);
-        editing.candidates.remove();
         if (this.moveButton) placeFocus({ to: this.moveButton });
     }
 
