@@ -14,9 +14,15 @@
     line-height: 1.2;
 }
 
-/* --- 行文法: 始まり側の固定幅ラベル列 + コントロール領域 --- */
+/* --- 行文法: 始まり側の固定幅ラベル列 + コントロール領域 ---
+   ラベルのアイコンの幅と、アイコンと字の間は、ラベルの外でラベルの字の
+   位置にそろえる規則（ハブの移動の行のスマホの左の余白）も読む。
+   ピッカーのボタンの幅は、欄の中のアイコンの中心にそろえる規則も読む */
 .tv-form {
     --tv-form-label-width: 7em;
+    --tv-form-label-icon-size: 14px;
+    --tv-form-label-icon-gap: 4px;
+    --tv-form-picker-width: 36px;
 }
 
 .tv-form__row {
@@ -49,7 +55,7 @@
 .tv-form__label--with-icon {
     display: flex;
     align-items: center;
-    gap: 4px;
+    gap: var(--tv-form-label-icon-gap, 4px);
 }
 
 .tv-form__label-icon {
@@ -58,8 +64,8 @@
     color: var(--tv-text-faint);
 }
 .tv-form__label-icon .svg-icon {
-    width: 14px;
-    height: 14px;
+    width: var(--tv-form-label-icon-size, 14px);
+    height: var(--tv-form-label-icon-size, 14px);
 }
 
 /* input をホストするラベル: ellipsis 用の overflow:hidden を解除し、
@@ -220,7 +226,7 @@
     position: absolute;
     top: 0;
     inset-inline-start: 0;
-    width: 36px;
+    width: var(--tv-form-picker-width, 36px);
     height: 100%;
     padding: 0;
     border: none;

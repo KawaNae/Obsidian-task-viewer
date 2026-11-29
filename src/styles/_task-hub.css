@@ -419,6 +419,19 @@
     white-space: nowrap;
 }
 
+/* phone: the row of every key as tall as a button, each side's box too,
+ * so its radio button is pressed anywhere along it; wrapped, each line
+ * as tall. Its radio buttons are the lines' under the fields
+ * (task-hub__move-radio), 18px on a phone as theirs. */
+.is-phone .task-hub__create-all {
+    min-height: var(--input-height);
+    row-gap: 0;
+}
+
+.is-phone .task-hub__create-all-side {
+    min-height: var(--input-height);
+}
+
 /* --- What a move says of a key under its field (MoveRowsView), from where
  * the field's control begins, as what the field says: the current side, an
  * arrow, the destination's side, each side a radio button (none in a row
@@ -507,6 +520,56 @@ label.task-hub__move-side {
 
 .task-hub__move-row--column .task-hub__move-arrow {
     display: none;
+}
+
+/* phone: each line of a key as tall as a field (--input-height), the tags'
+ * sentences as tall as their text, each side's box
+ * the line's height, so its radio button is pressed anywhere along it; a
+ * side of a line laid out one over the other as tall on its own. The
+ * radio buttons 18px with a dot of 10px: the theme's 18.39px on a phone
+ * rounds the ring and the dot apart, the dot half a pixel off its centre.
+ * Their colours stay the theme's. */
+.is-phone .task-hub__move-row,
+.is-phone .task-hub__create-all {
+    --tv-move-radio-size: 18px;
+}
+
+.is-phone .task-hub__move-row:not(.task-hub__move-note) {
+    min-height: var(--input-height);
+}
+
+.is-phone .task-hub__move-row:not(.task-hub__move-row--column) > .task-hub__move-side {
+    align-self: stretch;
+    align-content: center;
+}
+
+.is-phone .task-hub__move-row--column > .task-hub__move-side {
+    min-height: var(--input-height);
+}
+
+.is-phone .task-hub__move-radio {
+    --checkbox-size: var(--tv-move-radio-size, 18px);
+}
+
+.is-phone .task-hub__move-radio:checked::after {
+    -webkit-mask-size: 10px;
+    mask-size: 10px;
+}
+
+/* phone: a line under a field whose label stands beside it (the details)
+ * begins past the label's icon, the gap after it and one letter of the
+ * label, every line at that one place, its "current" radio buttons one
+ * over another; it runs on to the field's end. */
+.is-phone .task-hub__move-row,
+.is-phone .task-hub__move-note {
+    margin-inline-start: calc(var(--tv-form-label-icon-size, 14px) + var(--tv-form-label-icon-gap, 4px) + var(--font-ui-small));
+}
+
+/* phone: a line under the dates, whose label stands above them, has its
+ * radio buttons' centres under the centre of the calendar's icon in the
+ * field, the picker's button the field begins with. */
+.is-phone .tv-form__row--dates ~ .task-hub__move-row {
+    margin-inline-start: calc(var(--tv-form-picker-width, 36px) / 2 - var(--tv-move-radio-size, 18px) / 2);
 }
 
 /* --- A place shown with no field (PlaceShown): the rows' labels in the
