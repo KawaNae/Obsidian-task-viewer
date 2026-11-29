@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { TFile } from 'obsidian';
 import { t } from '../../../src/i18n';
-import { SendDialog, initialAsk, lineValue, yamlValue, type SendHost, type SendOptions, type SendViewState } from '../../../src/modals/noteops/SendDialog';
+import { SendDialog, initialAsk, type SendHost, type SendOptions, type SendViewState } from '../../../src/modals/noteops/SendDialog';
 import type { SubtreeReplacement } from '../../../src/services/persistence/TaskOps';
 import type { InheritedValue } from '../../../src/services/data/InheritedValues';
 import type {
@@ -60,7 +60,6 @@ function facts(overrides: Partial<CommonFacts> & (
         to: { note: { kind: kind === 'new' ? 'new' : 'existing', path }, spot: SECTION },
         heading: kind === 'new' ? { kind: 'none' } : { kind: 'one', heading: { level: 2, text: 'Tasks', line: 0 } as never },
         headings: [],
-        present: [],
         ignored: false,
         shared: [],
         unresolved: [],
@@ -253,130 +252,32 @@ describe('where in the note the send puts the rows, said under the heading', () 
     });
 });
 
-describe('the values offered to write into the note', () => {
+describe('the values written into the note', () => {
     const candidates = [value('tv-color'), value('aliases', { to: 'root' }), value('時給', { to: 'root' })];
 
-    it('are checked, each saying where it is written, and the checked ones sent', async () => {
+    it('a note the send makes: every value the rows inherit, each where it says', async () => {
         const h = await answered(facts(), { preview: previewOf({ candidates }) });
-
-        expect(h.state().candidates?.map(one => [one.key, one.to, one.checked, one.shut])).toEqual([
-            ['tv-color', 'frontmatter', true, null], ['aliases', 'root', true, null], ['時給', 'root', true, null],
-        ]);
-        expect(h.dialog.request()?.values.map(one => one.key)).toEqual(['tv-color', 'aliases', '時給']);
-        h.dialog.check('aliases', false);
-        expect(h.dialog.request()?.values).toEqual([candidates[0], candidates[2]]);
+        expect(h.dialog.request()?.values).toEqual(candidates);
     });
 
-    it('none for a note there is, and none sent: what the rows inherit is the drafts\' to keep', async () => {
-        const h = await answered(facts({ kind: 'existing', path: 'Plan.md', present: ['tv-color'] }), { preview: previewOf({ candidates }) });
-
-        expect(h.state().candidates).toBeNull();
+    it('a note there is: none, what the rows inherit being the drafts\' to keep', async () => {
+        const h = await answered(facts({ kind: 'existing', path: 'Plan.md' }), { preview: previewOf({ candidates }) });
         expect(h.dialog.request()?.values).toEqual([]);
     });
 
-    it('none for the rows\' own note, and none sent', async () => {
+    it('the rows\' own note: none', async () => {
         const h = await answered(facts({ kind: 'same', path: 'note.md' }), { preview: previewOf({ candidates }) });
-
-        expect(h.state().candidates).toBeNull();
         expect(h.dialog.request()?.values).toEqual([]);
     });
 
-    it('none before the first answer, then as each answer says, kept as the last answer said while a later asking is read', async () => {
-        const h = setUp({ preview: previewOf({ candidates }) });
-        // Opened on the rows' own note, as a move from its hub is: none until read, none once read.
-        expect(h.state().candidates).toBeNull();
-        await h.answer(facts({ kind: 'same', path: 'note.md' }));
-        expect(h.state().candidates).toBeNull();
-
-        h.reading();
-        expect(h.state().candidates).toBeNull();
-        await h.answer(facts());
-        expect(h.state().candidates?.map(one => one.key)).toEqual(['tv-color', 'aliases', '時給']);
-
-        h.reading();
-        expect(h.state().candidates?.map(one => one.key)).toEqual(['tv-color', 'aliases', '時給']);
-        await h.answer(facts({ kind: 'existing', path: 'Plan.md' }));
-        expect(h.state().candidates).toBeNull();
-        // Each drawing since the first: the values came once and went once.
-        expect(h.drawnStates().map(state => state.candidates !== null)).toEqual([false, false, false, true, true, false]);
-    });
-
-    it('all of them while the fields name no one note, none said present, kept so while the next asking is read', async () => {
-        const h = await answered({ kind: 'unnamed', why: { ok: false, why: 'chars', chars: '|', at: 'name' } }, { preview: previewOf({ candidates }) });
-        expect(h.state().candidates?.map(one => [one.key, one.shut])).toEqual([['tv-color', null], ['aliases', null], ['時給', null]]);
-        h.reading();
-        expect(h.state().candidates).toHaveLength(3);
-    });
-
-    it('none when the rows inherit nothing', async () => {
-        expect((await answered()).state().candidates).toBeNull();
-    });
-
-    it('keep the user\'s checks whichever note the fields name', async () => {
+    it('as the last answer says: a note there is after a new one sends none', async () => {
         const h = await answered(facts(), { preview: previewOf({ candidates }) });
-        h.dialog.check('tv-color', false);
-        h.dialog.check('aliases', false);
-        h.dialog.check('aliases', true);
         h.reading();
         await h.answer(facts({ kind: 'existing', path: 'Plan.md' }));
+        expect(h.dialog.request()?.values).toEqual([]);
         h.reading();
         await h.answer(facts({ path: 'Inbox/B.md' }));
-
-        expect(h.state().candidates?.map(one => [one.key, one.checked])).toEqual([['tv-color', false], ['aliases', true], ['時給', true]]);
-    });
-
-    it('show the value a line above the first heading will hold, read as the note reads it', async () => {
-        const h = await answered(facts(), {
-            preview: previewOf({
-                candidates: [
-                    value('id', { to: 'root', lines: ['- id:: "123"'], from: [{ kind: 'section', line: 3, heading: { level: 2, text: '設計', line: 2, end: 3 } }] }),
-                    value('who', { to: 'root', lines: ['- who::', '    - a', '    - "b"'] }),
-                    value('none', { to: 'root', lines: ['- none::'] }),
-                ],
-            }),
-        });
-
-        expect(h.state().candidates?.map(one => [one.value, one.from])).toEqual([
-            ['123', t('modal.send.fromHeading', { heading: '設計' })],
-            ['a, b', t('modal.send.fromTop')],
-            ['', t('modal.send.fromTop')],
-        ]);
-        expect(lineValue(['- n:: 0x1F'])).toBe('0x1F');
-    });
-
-    it('show the value the frontmatter will hold, and where it came from', async () => {
-        const h = await answered(facts(), {
-            preview: previewOf({
-                candidates: [
-                    value('tv-start', { lines: ['tv-start: "2026-09-29"'], from: [{ kind: 'section', line: 3, heading: { level: 2, text: '設計', line: 2, end: 3 } }] }),
-                    value('tags', { lines: ['tags:', '  - a', '  - b'], from: [{ kind: 'frontmatter', line: null }, { kind: 'section', line: 1, heading: null }] }),
-                ],
-            }),
-        });
-
-        expect(h.state().candidates?.map(one => [one.value, one.from])).toEqual([
-            ['2026-09-29', t('modal.send.fromHeading', { heading: '設計' })],
-            ['a, b', [t('modal.send.fromFrontmatter'), t('modal.send.fromTop')].join(t('modal.send.fromJoin'))],
-        ]);
-        expect(yamlValue(['"a: b": c'])).toBe('c');
-    });
-
-    it('read the lines written, however they spell the value', () => {
-        expect(yamlValue(['tv-start: "2026-09-29T10:00"'])).toBe('2026-09-29T10:00');
-        expect(yamlValue(['tv-start: 2026-09-29'])).toBe('2026-09-29');
-        expect(yamlValue(['title: \'it\'\'s\''])).toBe("it's");
-        expect(yamlValue(['done: true'])).toBe('true');
-        expect(yamlValue(['n: 7'])).toBe('7');
-        expect(yamlValue(['tags:', '  - "a b"', '  - c'])).toBe('a b, c');
-        expect(yamlValue(['tags: [a, "b"]'])).toBe('a, b');
-        expect(yamlValue(['tags: []'])).toBe('');
-        expect(yamlValue(['note: |', '  line'])).toBe('line\n');
-        expect(yamlValue(['empty:'])).toBe('');
-    });
-
-    it('show a mapping, or lines YAML does not read, as written after the key', () => {
-        expect(yamlValue(['m:', '  a: 1'])).toBe('a: 1');
-        expect(yamlValue(['bad: "open'])).toBe('"open');
+        expect(h.dialog.request()?.values).toEqual(candidates);
     });
 });
 
@@ -581,7 +482,7 @@ describe('what the send tells', () => {
 });
 
 describe('a send', () => {
-    it('asks for the row as opened, its draft, where the fields name, and the values checked', async () => {
+    it('asks for the row as opened, its draft, where the fields name, and, to a note it makes, the values the rows inherit', async () => {
         const f = facts();
         const h = await answered(f, { preview: previewOf({ candidates: [value('project')] }) });
         h.hold([draftOf('- [ ] A2')]);

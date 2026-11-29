@@ -39,7 +39,6 @@ function setUp(movable = true) {
         read: vi.fn<PlaceMove['read']>(() => new Promise<PlaceRead>((resolve) => { reads.push(resolve); })),
         reading: vi.fn<PlaceMove['reading']>(),
         answered: vi.fn<PlaceMove['answered']>(),
-        check: vi.fn<PlaceMove['check']>(),
         submit: vi.fn<PlaceMove['submit']>(),
         show: vi.fn<PlaceMove['show']>(),
     });
@@ -60,7 +59,6 @@ function said(el: FocusEl): string[] {
 const STATE: SendViewState = {
     phase: 'open',
     headings: ['Tasks', 'Done'],
-    candidates: null,
     issues: [
         { at: 'note', tone: 'info', text: 'under the note' },
         { at: 'heading', tone: 'error', text: 'under the heading' },
@@ -158,23 +156,6 @@ describe('in a move', () => {
         expect(move.submit).toHaveBeenCalledTimes(1);
     });
 
-    it('draws the values offered after the fields, a section for each place they are written in, and tells the move a check', () => {
-        const s = setUp();
-        const move = s.made();
-        s.moveTo(move);
-        s.place.render({ ...STATE, candidates: [{ key: 'tv-color', to: 'frontmatter', value: 'red', from: 'f', checked: true, shut: null }] });
-        expect(s.pane.children[1].classList.contains('task-hub__place')).toBe(true);
-        expect(s.pane.children[2].text).toBe(t('modal.send.frontmatter'));
-        expect(s.pane.children[3].classList.contains('tv-send__candidates--frontmatter')).toBe(true);
-        const box = s.pane.children[3].findAll('tv-send__candidate')[0].children[0];
-        (box as unknown as { checked: boolean }).checked = false;
-        box.dispatchEvent(new Event('change'));
-        expect(move.check).toHaveBeenCalledWith('tv-color', false);
-
-        s.place.render(STATE);
-        expect(s.pane.children).toHaveLength(2);
-    });
-
     it('shuts its fields with the form', () => {
         const s = setUp();
         s.moveTo(s.made());
@@ -186,7 +167,7 @@ describe('in a move', () => {
         const s = setUp();
         const move = s.made();
         s.moveTo(move);
-        s.place.render({ ...STATE, candidates: [{ key: 'tv-color', to: 'frontmatter', value: 'red', from: 'f', checked: true, shut: null }] });
+        s.place.render(STATE);
         s.moveTo(null);
         expect(s.pane.children).toEqual([s.before, s.shownGroup()]);
         expect(said(s.pane)).not.toContain('under the note');

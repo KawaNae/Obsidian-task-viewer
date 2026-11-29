@@ -1,7 +1,5 @@
-import { parseYaml } from 'obsidian';
 import { t } from '../../i18n';
 import { logError, logWarn } from '../../log/log';
-import type { InheritedValue } from '../../services/data/InheritedValues';
 import type {
     DestinationFacts, NoteFacts, SendingLines, SendPreview, SendRequest, SendResult, SendRow,
 } from '../../services/data/NoteOps';
@@ -9,10 +7,6 @@ import type { DestinationAsk, PlaceAnswer, PlaceFound } from '../../services/dat
 import { sendingOf } from '../../services/data/NoteOps';
 import type { AnchorLink } from '../../services/data/NoteRefs';
 import type { UnresolvedReference } from '../../services/flow/FlowReferences';
-import type { ValueSource } from '../../services/parsing/tree/Sections';
-import { Outline } from '../../services/parsing/utils/Outline';
-import { PropertyLines } from '../../services/parsing/utils/PropertyLines';
-import { PropertyValues } from '../../services/parsing/utils/PropertyValues';
 import type { SubtreeReplacement } from '../../services/persistence/TaskOps';
 import type { FormIssue, Tone } from '../form/FormIssue';
 import { DestinationText } from './DestinationText';
@@ -21,9 +15,8 @@ import { DestinationText } from './DestinationText';
  * The send dialog: rows and their subtrees sent to a section of a note, or
  * to its end.
  * This is its logic, apart from the DOM: what it
- * opens on, what it says of the destination the fields name, which values
- * it offers to write into the note, whether a send may be asked, what
- * a send asks, and what its answer does. What it looks like is the
+ * opens on, what it says of the destination the fields name, whether a
+ * send may be asked, what a send asks, and what its answer does. What it looks like is the
  * surface's, and the rows' drafts are its host's: it holds no editor.
  *
  * - Each row goes as it opened (`SendRow.base`), with the draft the host
@@ -36,16 +29,12 @@ import { DestinationText } from './DestinationText';
  *   answer is for what the fields hold now; what the last answer said stays
  *   meanwhile. A note that could not be read says so of the form, what the
  *   last answer said kept, and no send is offered until an answer comes.
- * - The values offered to write into the note are offered once the
- *   destination is first answered, as the last answer says while the next
- *   is read, and are checked by default; a
- *   check the user changed stays as they left it whichever note the fields
- *   name. Each says where it is written (`CandidateView.to`): a built-in
- *   into the frontmatter, a custom property on a line above the first
- *   heading. They are offered, and written, for a note the send makes
- *   only: a note there is, the rows' own among them, is offered none, as
- *   what the rows inherit and the note does not give is written to the
- *   rows themselves (the host's drafts).
+ * - A note the send makes is written the values the rows inherit, all of
+ *   them (`SendPreview.candidates`), each where it says: a built-in into
+ *   the frontmatter, a custom property on a line above the first heading.
+ *   A note there is, the rows' own among them, is written none: what the
+ *   rows inherit and the note does not give is written to the rows
+ *   themselves (the host's drafts).
  * - The open timers are asked whether they let the send be made
  *   (`SendHost.timers`) whenever the dialog shows it, with the drafts as
  *   they are: a send that would leave a timer without its lines is not
@@ -79,20 +68,6 @@ import { DestinationText } from './DestinationText';
 /** Where the dialog is: open to a send, sending, or past a send made for some rows only. */
 export type SendPhase = 'open' | 'sending' | 'spent';
 
-/** A value offered to write into the note, as the surface lists it. */
-export interface CandidateView {
-    key: string;
-    /** Where it is written: the note's frontmatter, or a property line above its first heading. */
-    to: InheritedValue['to'];
-    /** The value the note will hold, read from the lines written (`yamlValue`, `lineValue`). */
-    value: string;
-    /** Where the rows inherit it from: the frontmatter, the lines above the first heading, or a heading's section. */
-    from: string;
-    checked: boolean;
-    /** Why it cannot be chosen; null when it can. */
-    shut: string | null;
-}
-
 /** What the dialog's issues are said of, besides the form: the note field, or the heading field. */
 export type SendField = 'note' | 'heading';
 
@@ -101,8 +76,6 @@ export interface SendViewState {
     phase: SendPhase;
     /** The headings of the note the fields name, for the heading field to offer. */
     headings: readonly string[];
-    /** The values offered to write into the note, in the order the rows inherit them; null when none is offered. */
-    candidates: readonly CandidateView[] | null;
     /**
      * What the dialog says: why a send cannot be asked (errors), what it can
      * be asked in spite of (warnings), what it does (the heading's info or
@@ -173,8 +146,6 @@ export class SendDialog {
     private caughtUp = false;
     /** The last read of the fields failed: said of the form until an answer comes. */
     private unread = false;
-    /** The checks the user changed, by key. */
-    private readonly checks = new Map<string, boolean>();
     private message: string | null = null;
     private disposed = false;
 
@@ -226,12 +197,6 @@ export class SendDialog {
         this.render();
     }
 
-    /** The user checked or unchecked the value `key` offered. */
-    check(key: string, checked: boolean): void {
-        this.checks.set(key, checked);
-        this.render();
-    }
-
     state(): SendViewState {
         const facts = this.facts;
         const note = oneNote(facts);
@@ -264,7 +229,6 @@ export class SendDialog {
         return {
             phase: this.phase,
             headings: note?.headings ?? [],
-            candidates: this.candidatesOf(facts),
             issues: this.message === null ? held : [...held, { at: 'form', tone: 'error', text: this.message }],
             canSend,
         };
@@ -320,8 +284,8 @@ export class SendDialog {
     /**
      * What a send asks now (see {@link SendRequest}): each row as the dialog
      * opened it, with its draft where the host holds one; where the fields
-     * name, as last answered; and, to a note the send makes, the values
-     * checked the note has none of. Null while the fields name no one note,
+     * name, as last answered; and, to a note the send makes, every value
+     * the rows inherit. Null while the fields name no one note,
      * or a draft cannot be written.
      */
     request(): SendRequest | null {
@@ -335,7 +299,7 @@ export class SendDialog {
         return {
             rows,
             to: facts.to,
-            values: facts.kind === 'new' ? this.preview.candidates.filter(one => this.isChecked(one) && !facts.present.includes(one.key)) : [],
+            values: facts.kind === 'new' ? this.preview.candidates : [],
         };
     }
 
@@ -356,35 +320,6 @@ export class SendDialog {
         const spot = facts.to.spot;
         if (spot === 'end') return stands.heading === null && facts.headings.length === 0;
         return spot.heading === stands.heading;
-    }
-
-    private isChecked(candidate: InheritedValue): boolean {
-        return this.checks.get(candidate.key) ?? true;
-    }
-
-    /**
-     * The values offered, as the last answer (`facts`) says: none for a
-     * note there is, the rows' own among them, and all of them, none said
-     * present, while the fields name no one note. None before the first answer: a dialog opened on
-     * the rows' own note (a move from its hub) would show them only until
-     * it is read. While a later asking is read the last answer still says,
-     * so they do not come and go as the fields are typed in.
-     */
-    private candidatesOf(facts: DestinationFacts | null): CandidateView[] | null {
-        if (facts === null || this.preview.candidates.length === 0) return null;
-        const present = oneNote(facts);
-        if (present && present.kind !== 'new') return null;
-        return this.preview.candidates.map((one): CandidateView => {
-            const has = present?.present.includes(one.key) ?? false;
-            return {
-                key: one.key,
-                to: one.to,
-                value: one.to === 'frontmatter' ? yamlValue(one.lines) : lineValue(one.lines),
-                from: one.from.map(sourceLabel).join(t('modal.send.fromJoin')),
-                checked: has ? false : this.isChecked(one),
-                shut: has ? t('modal.send.present', { note: present!.path }) : null,
-            };
-        });
     }
 
     /**
@@ -509,67 +444,4 @@ function linksByAnchor(links: readonly AnchorLink[]): Map<string, string[]> {
         out.set(link.anchor, notes);
     }
     return out;
-}
-
-function sourceLabel(from: ValueSource): string {
-    if (from.kind === 'frontmatter') return t('modal.send.fromFrontmatter');
-    return from.heading ? t('modal.send.fromHeading', { heading: from.heading.text }) : t('modal.send.fromTop');
-}
-
-/**
- * A key's frontmatter lines as the value they hold reads: the lines read
- * as YAML, as the note will read them, and the value said bare. A string
- * without its quotes, a date as its text, a list as its items joined with
- * `, `, a number or a boolean as YAML says it. The lines are what is
- * written (`InheritedValue.yaml`), so what is shown is what the note gets,
- * however the lines spell it. Lines YAML does not read, or a mapping, are
- * shown as written after the key.
- */
-export function yamlValue(yaml: readonly string[]): string {
-    try {
-        const read: unknown = parseYaml(yaml.join('\n'));
-        if (read && typeof read === 'object' && !Array.isArray(read)) {
-            const values = Object.values(read);
-            if (values.length === 1) {
-                const shown = scalarText(values[0]) ?? listText(values[0]);
-                if (shown !== null) return shown;
-            }
-        }
-    } catch {
-        // shown as written, below
-    }
-    return writtenValue(yaml);
-}
-
-/**
- * A property line and the items under it as the value they hold reads, as
- * the note will read them (`PropertyLines`): a text without its quotes, a
- * list as its items joined with `, ` (`PropertyValues.display`).
- */
-export function lineValue(lines: readonly string[]): string {
-    const [line] = PropertyLines.ofSection(Outline.read(lines), null, 0, lines.length).lines;
-    return line ? PropertyValues.display(line.value) : lines.join(' ');
-}
-
-/** A YAML scalar as its value reads; null for a list or a mapping. */
-function scalarText(value: unknown): string | null {
-    if (value === null || value === undefined) return '';
-    if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') return String(value);
-    return null;
-}
-
-/** A YAML list of scalars as its items joined; null for anything else. */
-function listText(value: unknown): string | null {
-    if (!Array.isArray(value)) return null;
-    const items = value.map(scalarText);
-    return items.every((item): item is string => item !== null) ? items.join(', ') : null;
-}
-
-/** What follows the key on its line, as written, and the items of a list under it. */
-function writtenValue(yaml: readonly string[]): string {
-    const [first = '', ...rest] = yaml;
-    const onLine = first.match(/^(?:"(?:[^"\\]|\\.)*"|'(?:[^']|'')*'|[^:]*):\s*(.*)$/)?.[1] ?? first;
-    if (rest.length === 0) return onLine;
-    const items = rest.map(line => line.trim().replace(/^- /, ''));
-    return onLine === '' ? items.join(', ') : [onLine, ...items].join(' ');
 }

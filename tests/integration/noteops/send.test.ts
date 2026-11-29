@@ -6,7 +6,7 @@
  * moved from its hub, opened in the move from a card's menu: the note and
  * the heading picked from their lists with the pointer while the name's
  * change is held, the heading field left on the settings' heading and
- * emptied, the values the row inherits, and a subtree the source cannot
+ * emptied, the values the row inherits written into a new note, and a subtree the source cannot
  * open, moved as it stands. The notes' bytes are read back from the disk.
  *
  * Prerequisites:
@@ -361,35 +361,25 @@ describe('a row moved from the hub the card\'s menu opens', () => {
         });
     });
 
-    it('lists the values the row inherits under where they are written, the frontmatter\'s before those above the first heading, and writes them there', async () => {
+    it('to a new note: offers no box to check, and writes every value the row inherits where it is written, the frontmatter\'s before those above the first heading', async () => {
         deleteTestFile(`${NEW}.md`);
         await writeIndexedTestFile(SRC, ['---', 'tv-color: red', '体重[kg]: 60', '---', 'Inherit properties:', '- 時給:: 1450', '', '## 勤務', '- who::', '    - a', '- [ ] 働く', ''].join('\n'));
         expect(openDialog('働く').open).toBe(true);
 
-        const listed = onDialog<{ groups: { label: string; rows: [string, string, boolean][] }[]; canSend: boolean }>(`
+        // The boxes the hub draws of the row itself (the card's), before the fields name the new note.
+        const ready = onDialog<{ before: number; boxes: number; canSend: boolean }>(`
+            const boxes = () => panel().querySelectorAll('input[type="checkbox"]').length;
+            const before = boxes();
             const [note, heading] = inputs();
             note.value = ${JSON.stringify(NEW)};
             note.dispatchEvent(new Event('input', { bubbles: true }));
             heading.value = 'Tasks';
             heading.dispatchEvent(new Event('input', { bubbles: true }));
-            await until(() => state().canSend && panel().querySelectorAll('.tv-send__candidates').length === 2);
-            const groups = [...panel().querySelectorAll('.tv-send__candidates')].map(group => ({
-                label: group.previousElementSibling.textContent,
-                rows: [...group.querySelectorAll('.tv-form__row')].map(row => [
-                    row.querySelector('.tv-form__label').textContent,
-                    row.querySelector('.tv-send__value').textContent,
-                    row.querySelector('input').checked,
-                ]),
-            }));
-            return JSON.stringify({ groups, canSend: state().canSend });
+            await until(() => state().canSend && state().noteSays);
+            await sleep(300);
+            return JSON.stringify({ before, boxes: boxes(), canSend: state().canSend });
         `);
-        expect(listed).toEqual({
-            groups: [
-                { label: tr('modal.send.frontmatter'), rows: [['tv-color', 'red', true]] },
-                { label: tr('modal.send.root'), rows: [['時給', '1450', true], ['who', 'a', true]] },
-            ],
-            canSend: true,
-        });
+        expect(ready).toEqual({ before: ready.before, boxes: ready.before, canSend: true });
 
         const sent = onDialog<DialogState>(`
             act().click();
@@ -399,6 +389,13 @@ describe('a row moved from the hub the card\'s menu opens', () => {
         `);
         expect(sent.open).toBe(false);
         expect(readTestFile(`${NEW}.md`)).toBe(['---', 'tv-color: red', '---', '- 時給:: 1450', '- who::', '    - a', '', '## Tasks', '- [ ] 働く', ''].join('\n'));
+        const read = onDialog<{ color: unknown; props: string[] } | null>(`
+            const task = () => plugin.getIndex().getTasks().find(t => t.file === ${JSON.stringify(`${NEW}.md`)} && t.content === '働く');
+            await until(() => task());
+            const row = task();
+            return JSON.stringify({ color: row.cascadeContext?.color ?? null, props: Object.keys(row.cascadeContext?.properties ?? {}).sort() });
+        `);
+        expect(read).toEqual({ color: 'red', props: ['who', '時給'] });
         deleteTestFile(`${NEW}.md`);
     });
 
