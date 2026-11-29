@@ -45,7 +45,7 @@ const TAG: MoveRow = { type: 'tag', key: 'tag:a', tag: 'a', kind: 'fact', held: 
 const NEITHER = { current: false, destination: false };
 
 function shown(rows: MoveRow[], added: string[] = [], allChosen: MoveShown['allChosen'] = NEITHER): MoveShown {
-    return { rows, added, allChosen };
+    return { rows, added, allChosen, propertyOrder: [] };
 }
 
 describe('CreateLine: the row of every key of a move', () => {
@@ -115,7 +115,7 @@ describe('CreateLine: the row of every key of a move', () => {
         l.created.showMove(shown([FACT_DATE, TAG]), true);
         expect(l.all().hidden).toBe(true);
         l.created.showMove(shown([style('color', 'current')]), true);
-        l.created.showMove({ rows: [], added: [], allChosen: NEITHER }, true);
+        l.created.showMove({ rows: [], added: [], allChosen: NEITHER, propertyOrder: [] }, true);
         expect(l.all().hidden).toBe(true);
         l.created.showMove(shown([style('color', 'current')]), true);
         l.created.showMove(null, true);
@@ -135,7 +135,7 @@ describe('CreateLine: the tags a move\'s place adds', () => {
 
     it('none for a new note, nor out of a move', () => {
         const l = line();
-        l.created.showMove({ rows: [], added: [], allChosen: NEITHER }, true);
+        l.created.showMove({ rows: [], added: [], allChosen: NEITHER, propertyOrder: [] }, true);
         expect(l.says()).toEqual([]);
         l.created.showMove(shown([], ['b']), true);
         l.created.showMove(null, true);
@@ -215,7 +215,7 @@ describe('CreateLine: a line the user hid shows again', () => {
 
     it('as the row of every key comes where there was none', () => {
         const l = hidden();
-        l.created.showMove({ rows: [], added: [], allChosen: NEITHER }, true);
+        l.created.showMove({ rows: [], added: [], allChosen: NEITHER, propertyOrder: [] }, true);
         expect(l.el.hidden).toBe(true);
         l.created.showMove(shown([style('color', 'current')]), true);
         expect(l.el.hidden).toBe(false);

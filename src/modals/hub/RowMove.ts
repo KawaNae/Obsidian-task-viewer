@@ -261,7 +261,8 @@ export class RowMove implements HubDraft, SendHost, SendSurface, PlaceFieldsHost
      */
     put(updates: Partial<Task>): boolean {
         if (this.sending || this.seat.isOpen()) return false;
-        const refused = this.draft.apply(updates);
+        // A custom property put in stands where the move keeps it, as a choice puts it.
+        const refused = this.draft.apply(MovePlans.ordered(this.plan, this.draft.byLine(), updates));
         if (refused) {
             this.deps.host.refuse(this.refusalOf(refused));
             return false;

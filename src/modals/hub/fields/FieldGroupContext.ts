@@ -7,6 +7,7 @@ import type { IssueBoard } from '../../form/FormIssue';
 import type { Written } from '../../form/bindField';
 import type { FindingField, HubFinding } from '../HubFindings';
 import type { LineTarget } from '../SourceLine';
+import type { PropertyRowsMove } from './PropertyRows';
 
 /**
  * The hub's fields, by the names its issues are said of (`FormIssue.at`):
@@ -86,9 +87,10 @@ export interface FieldGroupContext {
      */
     rebuilt: () => void;
     /**
-     * The custom properties that keep a row though the task has nothing of
-     * them (`PropertyRowsInput.kept`): those a move of the row makes a
-     * choice of. None out of a move.
+     * What a move of the row says of its custom properties' rows
+     * (`PropertyRowsMove`): those that keep a row though the task has
+     * nothing of them, the ones it makes a choice of, and the order it puts
+     * them in. None out of a move.
      */
-    keptProperties: () => readonly { readonly folded: string; readonly key: string }[];
+    moveProperties: () => PropertyRowsMove | undefined;
 }

@@ -216,7 +216,7 @@ describe('which keys are rows, and what the draft is filled with', () => {
             const m = rig(lines, 'Row');
             expect(m.moved(placeIn(same, heading))).toBeNull();
             // Neither side changes anything: either is the side of every key.
-            expect(m.shown()).toEqual({ rows: [], added: [], allChosen: { current: true, destination: true } });
+            expect(m.shown()).toEqual({ rows: [], added: [], allChosen: { current: true, destination: true }, propertyOrder: ['area'] });
         }
     });
 
@@ -776,5 +776,42 @@ describe('the place the fields answer', () => {
         expect(MovePlans.placeOf(many)).toBeNull();
         expect(MovePlans.placeOf({ kind: 'unread' })).toBeNull();
         expect(MovePlans.placeOf({ kind: 'ambiguous', name: 'x', files: [] })).toBeNull();
+    });
+});
+
+describe('the order of the custom properties', () => {
+    const HERE = ['## Here', '- a:: 1', '- b:: 2', '', '- [ ] Row', '\t- c:: 3', '\t- [ ] Kid', ''];
+    const NONE = ['## None', ''];
+
+    it('fills the keys the row inherited above a key of its own, in the order of its rows, its child\'s too', () => {
+        const m = rig(HERE, 'Row');
+        m.moved(placeIn(NONE, 'None'));
+        expect(m.children()).toEqual(['- a:: 1', '- b:: 2', '- c:: 3', '- [ ] Kid', '- a:: 1', '- b:: 2']);
+        expect(m.shown().propertyOrder).toEqual(['a', 'b', 'c']);
+    });
+
+    it('puts a key back where it stood, whichever is put back first, and every key at once alike', () => {
+        const m = rig(HERE, 'Row');
+        m.moved(placeIn(NONE, 'None'));
+        const filled = m.children();
+        m.choose('prop:a', 'destination');
+        m.choose('prop:b', 'destination');
+        expect(m.children().slice(0, 1)).toEqual(['- c:: 3']);
+        m.choose('prop:b', 'current');
+        m.choose('prop:a', 'current');
+        expect(m.children()).toEqual(filled);
+        m.chooseAll('destination');
+        m.chooseAll('current');
+        expect(m.children()).toEqual(filled);
+    });
+
+    it('ranks the keys the place alone gives after the row\'s, in the order the place gives them', () => {
+        const m = rig(['## Here', '- a:: 1', '', '- [ ] Row', ''], 'Row');
+        m.moved(placeIn(['## There', '- y:: Y', '- x:: X', ''], 'There'));
+        expect(m.shown().propertyOrder).toEqual(['a', 'y', 'x']);
+        expect(m.children()).toEqual(['- a:: 1', '- y::', '- x::']);
+        m.choose('prop:y', 'destination');
+        m.choose('prop:y', 'current');
+        expect(m.children()).toEqual(['- a:: 1', '- y::', '- x::']);
     });
 });

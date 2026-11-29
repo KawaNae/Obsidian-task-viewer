@@ -31,6 +31,18 @@ describe('PropertyUpdatePlanner', () => {
         expect(plan(task, { properties: { ...own, n: { key: 'n', value: PropertyValues.fromText('007') } } })).toEqual([]);
     });
 
+    it('names, of a key the task has no line of, the key with a line it comes before in the record; none past the last', () => {
+        const task = taskOf(TASK, 'T');
+        const { area, n: num, e } = task.properties;
+        const x = { key: 'x', value: PropertyValues.fromText('1') };
+        const y = { key: 'Y', value: { type: 'null', spelling: '' } as PropertyValue };
+        expect(plan(task, { properties: { area, x, y, n: num, e } })).toEqual([
+            { key: 'x', op: 'set', value: { text: '1' }, before: 'n' },
+            { key: 'Y', op: 'hide', before: 'n' },
+        ]);
+        expect(plan(task, { properties: { ...task.properties, x } })).toEqual([{ key: 'x', op: 'set', value: { text: '1' } }]);
+    });
+
     it('hides with no value, deletes a key left out, and tells the two apart', () => {
         const task = taskOf(TASK, 'T');
         const { e: _e, ...rest } = task.properties;

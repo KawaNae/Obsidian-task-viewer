@@ -121,19 +121,32 @@ describe('PropertyRows.of, fieldOf and menuOf: what each row is, draws and offer
         expect(rows.map(row => [row.folded, row.key])).toEqual([['a', 'a'], ['b', 'B'], ['c', 'C'], ['dup', 'Dup']]);
     });
 
-    it('a key kept with nothing of it: a row after those in effect and before the findings\', its field empty and taking a value, no menu', () => {
-        const task = taskOf({ b: text('b') }, { a: text('a') });
-        const rows = rowsOf(task, { kept: [{ folded: 'team', key: 'Team' }, { folded: 'a', key: 'a' }], findings: [finding('Dup')] });
-        expect(rows.map(row => [row.folded, row.key])).toEqual([['a', 'a'], ['b', 'b'], ['team', 'Team'], ['dup', 'Dup']]);
-        const kept = rows[2];
-        expect(kept).toEqual({ folded: 'team', key: 'Team', state: { own: { kind: 'none' }, inherited: { kind: 'none' } }, locked: false });
-        expect(PropertyRows.fieldOf(kept)).toEqual({ kind: 'text', value: undefined });
-        expect(PropertyRows.menuOf(kept, { opensSource: true }).menu.items).toEqual([]);
-        expect(PropertyRows.emptiedOf(kept)).toBe('nothing');
+    it('a key a move keeps with nothing of it: a row among the row\'s own where the move puts its value, before the findings\', its field empty and taking a value, no menu', () => {
+        const task = taskOf({ b: text('b'), c: text('c') }, { a: text('a') });
+        const kept = [{ folded: 'team', key: 'Team' }, { folded: 'a', key: 'a' }];
+        const rows = rowsOf(task, { move: { kept, order: ['team', 'b', 'c'] }, findings: [finding('Dup')] });
+        expect(rows.map(row => [row.folded, row.key])).toEqual([['a', 'a'], ['team', 'Team'], ['b', 'b'], ['c', 'c'], ['dup', 'Dup']]);
+        expect(rowsOf(task, { move: { kept, order: ['b', 'team', 'c'] } }).map(row => row.folded)).toEqual(['a', 'b', 'team', 'c']);
+        // A key the order does not rank stands past the row's own.
+        expect(rowsOf(task, { move: { kept, order: [] } }).map(row => row.folded)).toEqual(['a', 'b', 'c', 'team']);
+        const kept1 = rows[1];
+        expect(kept1).toEqual({ folded: 'team', key: 'Team', state: { own: { kind: 'none' }, inherited: { kind: 'none' } }, locked: false });
+        expect(PropertyRows.fieldOf(kept1)).toEqual({ kind: 'text', value: undefined });
+        expect(PropertyRows.menuOf(kept1, { opensSource: true }).menu.items).toEqual([]);
+        expect(PropertyRows.emptiedOf(kept1)).toBe('nothing');
+    });
+
+    it('a key placed among keys as an order ranks them: above the first ranked after it, past the last else, those unranked passed over', () => {
+        const order = ['a', 'b', 'c', 'd'];
+        expect(PropertyRows.placed(['b', 'd'], 'a', order)).toEqual(['a', 'b', 'd']);
+        expect(PropertyRows.placed(['b', 'd'], 'c', order)).toEqual(['b', 'c', 'd']);
+        expect(PropertyRows.placed(['b', 'x', 'd'], 'c', order)).toEqual(['b', 'x', 'c', 'd']);
+        expect(PropertyRows.placed(['a', 'b'], 'd', order)).toEqual(['a', 'b', 'd']);
+        expect(PropertyRows.placed(['a', 'b'], 'x', order)).toEqual(['a', 'b', 'x']);
     });
 
     it('a key kept that a finding locks: a blank field, as the finding\'s row', () => {
-        const [row] = rowsOf(taskOf({}), { kept: [{ folded: 'team', key: 'team' }], locked: () => true });
+        const [row] = rowsOf(taskOf({}), { move: { kept: [{ folded: 'team', key: 'team' }], order: ['team'] }, locked: () => true });
         expect(row.locked).toBe(true);
         expect(PropertyRows.fieldOf(row)).toEqual({ kind: 'blank' });
     });

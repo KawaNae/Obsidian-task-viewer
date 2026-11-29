@@ -31,10 +31,14 @@ export type PropertyWrite =
  *   it), which hides the value above it
  * - `delete`: the property's line and the items under it are taken out, so
  *   the value above comes through
+ *
+ * `before` names, of a property the task has no line of, the property its
+ * new line goes above: the one that follows it in the properties wanted and
+ * has a line. With none, the new line goes past the task's last.
  */
 export type PropertyOp =
-    | { key: string; op: 'set'; value: PropertyWrite }
-    | { key: string; op: 'hide' }
+    | { key: string; op: 'set'; value: PropertyWrite; before?: string }
+    | { key: string; op: 'hide'; before?: string }
     | { key: string; op: 'delete' };
 
 /**
@@ -57,7 +61,9 @@ export interface PropertyEdit {
  *   残りが無ければ delete（`- tags::` は何も足さず、隠しもしない）
  * - カスタムプロパティ: own record の望ましい全体像。キーごとに、値なし
  *   （綴りが空の null）は hide、項目のあるリストは項目の set、ほかの値は
- *   綴りの set、record に無いキーは delete。前と同じ綴りのキーは op を出さない
+ *   綴りの set、record に無いキーは delete。前と同じ綴りのキーは op を出さない。
+ *   record の順は、新しい行の置き場を決める: 行の無いキーの行は、record で
+ *   その後にあって行のあるキーの行の上に入る（`before`）
  *
  * 受け継いだ値と同じ値でも、own の行が無ければ set になる（own と比べる）。
  */
@@ -92,13 +98,17 @@ export class PropertyUpdatePlanner {
             const beforeProps = before.properties ?? {};
             const reserved = reservedPropertyKeys(keys);
 
-            for (const { key, value } of Object.values(after)) {
+            const wanted = Object.values(after);
+            for (const [i, { key, value }] of wanted.entries()) {
                 if (reserved.has(PropertyKey.fold(key))) {
                     logWarn(`[PropertyUpdatePlanner] custom key "${key}" collides with a reserved key — skipped`);
                     continue;
                 }
                 const was = PropertyKey.get(beforeProps, key);
-                if (!was || !PropertyUpdatePlanner.sameWritten(was.value, value)) ops.push(PropertyUpdatePlanner.opOf(key, value));
+                if (was && PropertyUpdatePlanner.sameWritten(was.value, value)) continue;
+                const op = PropertyUpdatePlanner.opOf(key, value);
+                const next = was ? undefined : wanted.slice(i + 1).find(one => PropertyKey.get(beforeProps, one.key));
+                ops.push(next && op.op !== 'delete' ? { ...op, before: next.key } : op);
             }
             for (const { key } of Object.values(beforeProps)) {
                 if (reserved.has(PropertyKey.fold(key))) continue;
