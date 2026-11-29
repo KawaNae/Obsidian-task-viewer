@@ -104,9 +104,9 @@ export class CreateLine {
      * shows again as the row of every key comes where there was none.
      */
     showMove(shown: MoveShown | null, enabled: boolean): void {
-        const choices = (shown?.rows ?? []).flatMap(row => (row.type !== 'tag' && row.kind === 'choice' ? [row.choice] : []));
-        if (choices.length > 0 && !this.all.present()) this.shown = true;
-        this.all.show(choices, enabled);
+        const choices = (shown?.rows ?? []).filter(row => row.type !== 'tag' && row.kind === 'choice').length;
+        if (choices > 0 && !this.all.present()) this.shown = true;
+        this.all.show(choices, shown?.allChosen ?? { current: false, destination: false }, enabled);
         const added = shown?.added ?? [];
         // The board keeps these very objects: what a change of shows the line again is read without them (`say`).
         this.moveSays = added.length === 0 ? [] : [{
@@ -160,8 +160,11 @@ let groups = 0;
 /**
  * The row that sets the choice of every key of a move at once: how many
  * keys have a choice, then "All current" and "All destination", each a
- * radio button in a label holding its word. One is chosen while every key
- * has that choice; neither while they differ. Both words read in the
+ * radio button in a label holding its word, the two in a box of their own
+ * that goes under the count as one where the row is not wide enough. A side is chosen while the
+ * move says it is the side of every key (`MoveShown.allChosen`: choosing it
+ * changes nothing), so a press on one not chosen always takes a change;
+ * neither may be, a tag taken out by its × or keys set apart. Both words read in the
  * text's color however chosen: neither chosen, they still read as what may
  * be pressed. Its radio buttons are keyed (`pressKey`) for a press a commit
  * draws anew, and disabled while the fields are.
@@ -177,8 +180,10 @@ class AllRow {
         this.el.hidden = true;
         this.count = this.el.createSpan({ cls: 'task-hub__create-all-count' });
         const name = `tv-move-all-${++groups}`;
+        // The two sides wrap as one, under the count where the row is not wide enough: never one apart from the other.
+        const sides = this.el.createDiv({ cls: 'task-hub__create-all-sides' });
         for (const side of ['current', 'destination'] as const) {
-            const box = this.el.createEl('label', { cls: `task-hub__create-all-side task-hub__create-all-side--${side}` });
+            const box = sides.createEl('label', { cls: `task-hub__create-all-side task-hub__create-all-side--${side}` });
             const input = box.createEl('input', { type: 'radio', cls: 'task-hub__move-radio', attr: { name } });
             pressKey(input, `move:all:${side}`);
             input.addEventListener('change', () => { if (input.checked) choose(side); });
@@ -192,15 +197,19 @@ class AllRow {
         return !this.el.hidden;
     }
 
-    /** Draw the row for the choices of the keys that have one, none for none; `enabled`, whether its radio buttons take a choice. */
-    show(choices: readonly MoveChoice[], enabled: boolean): void {
-        this.el.hidden = choices.length === 0;
-        const count = t('modal.hub.move.all.count', { count: String(choices.length) });
+    /**
+     * Draw the row for `choices` keys with a choice, none for none, each
+     * side chosen as `chosen` says; `enabled`, whether its radio buttons
+     * take a choice.
+     */
+    show(choices: number, chosen: Readonly<Record<MoveChoice, boolean>>, enabled: boolean): void {
+        this.el.hidden = choices === 0;
+        const count = t('modal.hub.move.all.count', { count: String(choices) });
         this.count.setText(count);
         this.el.setAttribute('aria-label', count);
         for (const side of ['current', 'destination'] as const) {
             const radio = this.radios[side];
-            radio.checked = choices.length > 0 && choices.every(choice => choice === side);
+            radio.checked = choices > 0 && chosen[side];
             radio.disabled = !enabled;
             radio.parentElement?.toggleClass('is-chosen', radio.checked);
         }

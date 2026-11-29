@@ -411,6 +411,14 @@
     margin-top: 0;
 }
 
+/* The two sides wrap as one: under the count, side by side, where the row
+ * is not wide enough for all three. */
+.task-hub__create-all-sides {
+    display: flex;
+    align-items: center;
+    gap: 4px 12px;
+}
+
 .task-hub__create-all-side {
     display: flex;
     align-items: center;

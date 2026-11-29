@@ -868,14 +868,55 @@ describe('the row of every key of a move, above [Move]', () => {
         expect(valuesOf(h.host.task().properties)).toEqual({ team: { type: 'text', text: 'a', spelling: 'a' } });
     });
 
-    it('chooses neither once a line under a field is set otherwise, and the side every line has again', async () => {
+    it('chooses neither once a line under a field is set otherwise, and "current" again once it is set back', async () => {
         const h = await open(ROW, { files: { 'Plan.md': PLAN } });
         await h.begin();
         await toPlan(h);
-        const radio = h.root.findAll('task-hub__move-radio').find(one => one.dataset.press === 'move:color:destination')!;
-        radio.click();
+        h.root.findAll('task-hub__move-radio').find(one => one.dataset.press === 'move:color:destination')!.click();
         expect(allChecked(h)).toEqual([false, false]);
+        h.root.findAll('task-hub__move-radio').find(one => one.dataset.press === 'move:color:current')!.click();
+        expect(allChecked(h)).toEqual([true, false]);
+    });
+
+    it('"all current" is chosen only while choosing it changes nothing: a tag taken out by its × is put back by it', async () => {
+        const h = await open(ROW, { files: { 'Plan.md': PLAN } });
+        await h.begin();
+        await toPlan(h);
+        expect(allChecked(h)).toEqual([true, false]);
+        h.root.findAll('tv-icon-btn').find(one => one.dataset.press === 'tags:x:remove')!.click();
+        await settle();
+        expect(h.host.task().tags).toEqual([]);
+        expect(chosen(h)).toEqual(['color:current', 'prop:team:current']);
+        expect(allChecked(h)).toEqual([false, false]);
+        allRadio(h, 'current').click();
+        expect(h.host.task().tags).toEqual(['x']);
+        expect(allChecked(h)).toEqual([true, false]);
+    });
+
+    it('"all current" stays chosen where a child keeps a value its row\'s field was emptied of: choosing it changes nothing, a child\'s own value kept', async () => {
+        const h = await open(ROW, { files: { 'Plan.md': PLAN } });
+        await h.begin();
+        await toPlan(h);
+        const field = rowOf(h, 'team')!.find('task-hub__value')!;
+        field.focus();
+        field.type('');
+        field.enter();
+        await settle();
+        expect(h.host.task().subtreeLines).toEqual(['- [ ] Row', '    - tv-color:: red', '    - tags:: #x', '    - team::', '    - [ ] a', '        - tv-color:: red', '        - tags:: #x', '        - team:: a']);
+        expect(allChecked(h)).toEqual([true, false]);
+    });
+
+    it('"all destination" is chosen only while choosing it changes nothing: every key "destination" one by one, a tag kept is taken out by it', async () => {
+        const h = await open(ROW, { files: { 'Plan.md': PLAN } });
+        await h.begin();
+        await toPlan(h);
+        h.root.findAll('task-hub__move-radio').find(one => one.dataset.press === 'move:color:destination')!.click();
         h.root.findAll('task-hub__move-radio').find(one => one.dataset.press === 'move:prop:team:destination')!.click();
+        expect(chosen(h)).toEqual(['color:destination', 'prop:team:destination']);
+        expect(h.host.task().tags).toEqual(['x']);
+        expect(allChecked(h)).toEqual([false, false]);
+        allRadio(h, 'destination').click();
+        expect(h.host.task().tags).toEqual([]);
         expect(allChecked(h)).toEqual([false, true]);
     });
 

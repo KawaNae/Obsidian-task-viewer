@@ -124,11 +124,18 @@ export type MoveRow =
     | ({ readonly type: 'property'; readonly key: `prop:${string}`; readonly name: string } & ValueRow<string, PropertyValue>)
     | { readonly type: 'tag'; readonly key: `tag:${string}`; readonly tag: string; readonly kind: 'fact'; readonly held: boolean };
 
-/** What the move shows of the row's keys: their rows, the tags the place adds, and whether it goes to a new note (no rows). */
+/**
+ * What the move shows of the row's keys: their rows, the tags the place
+ * adds, whether it goes to a new note (no rows), and, for each side, whether
+ * it is the side of every key: choosing it of every key (`chooseAll`)
+ * changes nothing in the draft. Neither may be: a tag taken out by its ×
+ * is put back by "current", a key set otherwise by "destination".
+ */
 export interface MoveShown {
     readonly rows: readonly MoveRow[];
     readonly added: readonly string[];
     readonly newNote: boolean;
+    readonly allChosen: Readonly<Record<MoveChoice, boolean>>;
 }
 
 type Value = string | PropertyValue;
@@ -207,10 +214,14 @@ export const MovePlans = {
 
     /** The row's rows at the plan's place, as the draft's rows `draft` hold the keys. */
     shown(plan: MovePlan, draft: MoveRows): MoveShown {
-        if (plan.place.kind === 'newNote') return { rows: [], added: [], newNote: true };
+        if (plan.place.kind === 'newNote') return { rows: [], added: [], newNote: true, allChosen: { current: false, destination: false } };
         const row = rowOf(draft);
         const rows = [...outcomes(rowOf(plan.saved), plan.place).values()].flatMap(out => shownOf(plan, row, out) ?? []);
-        return { rows, added: addedTags(rowOf(plan.saved), plan.place.inheritance, row), newNote: false };
+        const allChosen = {
+            current: MovePlans.chooseAll(plan, draft, 'current').updates === null,
+            destination: MovePlans.chooseAll(plan, draft, 'destination').updates === null,
+        };
+        return { rows, added: addedTags(rowOf(plan.saved), plan.place.inheritance, row), newNote: false, allChosen };
     },
 
     /**
