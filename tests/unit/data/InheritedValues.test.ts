@@ -63,9 +63,9 @@ describe('inheritedAt', () => {
             '- [ ] task',
         ];
         const values = byKey(inheritedAt(lines, rowOf(lines, 'task'), DEFAULT_SETTINGS));
-        expect(values['時給']).toEqual({ key: '時給', to: 'root', lines: ['- 時給:: 1450'], from: [{ kind: 'section', line: 4, heading: null }] });
+        expect(values['時給']).toEqual({ key: '時給', to: 'root', lines: ['- 時給:: 1450'], from: [{ kind: 'section', line: 4, heading: null }], noValue: false });
         // The root's color hides the frontmatter's, which is not written.
-        expect(values['tv-color']).toEqual({ key: 'tv-color', to: 'root', lines: ['- tv-color:: 00ff00'], from: [{ kind: 'section', line: 5, heading: null }] });
+        expect(values['tv-color']).toEqual({ key: 'tv-color', to: 'root', lines: ['- tv-color:: 00ff00'], from: [{ kind: 'section', line: 5, heading: null }], noValue: false });
     });
 
     it('子タスクの行でも、その節の値が出る（行が自分の日付を持っても）', () => {
@@ -103,10 +103,10 @@ describe('inheritedAt', () => {
             '- [ ] task',
         ];
         expect(inheritedAt(lines, 5, DEFAULT_SETTINGS)).toEqual([
-            { key: 'tv-start', to: 'frontmatter', lines: ['tv-start: "2026-09-28"'], from: [{ kind: 'frontmatter', line: 1 }] },
+            { key: 'tv-start', to: 'frontmatter', lines: ['tv-start: "2026-09-28"'], from: [{ kind: 'frontmatter', line: 1 }], noValue: false },
             {
                 key: 'tv-start', to: 'section', lines: ['- tv-start:: 11:00'],
-                from: [{ kind: 'section', line: 4, heading: expect.objectContaining({ text: 'Morning' }) }],
+                from: [{ kind: 'section', line: 4, heading: expect.objectContaining({ text: 'Morning' }) }], noValue: false,
             },
         ]);
     });
@@ -446,15 +446,34 @@ describe('valuesIn: 新しいノートのどの層に書くか', () => {
         expect(written(lines, 'end')).toEqual([['tv-start', 'root', ['- tv-start:: 2026-12-01 11:00']]]);
     });
 
-    it('見出しの欄が空: 見出しの下の値なしは、frontmatter が言わなければ書かない', () => {
+    it('組み込みの値なしは、見出しを打っても空でも書かない: 隠していた上の層の値は負けて写らず、新しいノートで隠す物が無い', () => {
         const lines = ['- tv-color:: red', '# A', '- tv-color::', '- [ ] task'];
         expect(written(lines, 'end')).toEqual([]);
+        expect(written(lines, TASKS)).toEqual([]);
         const hidden = ['---', 'tv-color: red', '---', '# A', '- tv-color::', '- tv-start::', '- [ ] task'];
         expect(written(hidden, 'end')).toEqual([]);
-        expect(written(hidden, TASKS)).toEqual([
-            ['tv-start', 'section', ['- tv-start::']],
-            ['tv-color', 'section', ['- tv-color::']],
-        ]);
+        expect(written(hidden, TASKS)).toEqual([]);
+    });
+
+    it('組み込みの値なしは、根の行も frontmatter のキーも書かない。日付だけに勝った根の値なしも書かず、時刻は書く', () => {
+        const root = ['---', 'tv-color: red', 'tv-due: 2026-12-01', 'tv-mask: m', '---', '- tv-color::', '- tv-due::', '- tv-mask:: null', '# A', '- [ ] task'];
+        expect(written(root, TASKS)).toEqual([]);
+        expect(written(root, 'end')).toEqual([]);
+        const top = ['---', 'tv-color:', 'tv-mask: null', '---', '# A', '- [ ] task'];
+        expect(written(top, TASKS)).toEqual([]);
+        expect(written(top, 'end')).toEqual([]);
+        const part = ['- tv-start::', '# A', '- tv-start:: 11:00', '- [ ] task'];
+        expect(written(part, TASKS)).toEqual([['tv-start', 'section', ['- tv-start:: 11:00']]]);
+        expect(written(part, 'end')).toEqual([['tv-start', 'root', ['- tv-start:: 11:00']]]);
+    });
+
+    it('組み込みの値なしは、設定のキーと大小の違う綴りでも書かない', () => {
+        const settings = { ...DEFAULT_SETTINGS, scopeKeys: { ...DEFAULT_SETTINGS.scopeKeys, color: 'Colour' } };
+        const lines = ['- Colour:: red', '# A', '- colour::', '- [ ] task'];
+        const at = (spot: typeof TASKS | 'end') => valuesIn(inheritedAt(lines, rowOf(lines, 'task'), settings), spot, settings);
+        expect(inheritedAt(lines, rowOf(lines, 'task'), settings)).toMatchObject([{ key: 'Colour', to: 'section', lines: ['- colour::'], noValue: true }]);
+        expect(at('end')).toEqual([]);
+        expect(at(TASKS)).toEqual([]);
     });
 
     it('見出しの欄が空: frontmatter が日付を言い、見出しの下が時刻を言えば、frontmatter と根に', () => {
@@ -482,10 +501,10 @@ describe('valuesIn: 新しいノートのどの層に書くか', () => {
         ]);
     });
 
-    it('見出しの欄が空: 根だけが言う値は、値なしもそのまま', () => {
-        const lines = ['---', 'tv-color: red', '---', '- tv-color::', '# A', '- tv-mask:: ***', '- [ ] task'];
+    it('見出しの欄が空: 根だけが言う値はそのまま', () => {
+        const lines = ['---', 'tv-color: red', '---', '- tv-color:: blue', '# A', '- tv-mask:: ***', '- [ ] task'];
         expect(written(lines, 'end')).toEqual([
-            ['tv-color', 'root', ['- tv-color::']],
+            ['tv-color', 'root', ['- tv-color:: blue']],
             ['tv-mask', 'root', ['- tv-mask:: ***']],
         ]);
     });

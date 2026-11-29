@@ -20,6 +20,12 @@ import { PropertyKey } from '../parsing/utils/PropertyKey';
 export interface InheritedValue extends NoteValue {
     /** The lines that said the value, from the top down: more than one for tags, or a date and time from two lines of one layer. */
     from: readonly ValueSource[];
+    /**
+     * The lines say the key with no value, as the resolution reads them:
+     * a built-in none of whose parts they won has a value, a custom
+     * property of the type `null`. Tags never.
+     */
+    noValue: boolean;
 }
 
 /**
@@ -81,29 +87,30 @@ export function inheritedAt(lines: readonly string[], row: number, settings: Tas
  * resolve to (`FileParsePipeline.resolveSections`), put together as the
  * lines of more than one heading are ({@link inheritedAt}): of a key both
  * say, the section's, a date of the root's and a time of the section's as
- * one line, and the tags of both. A built-in of a key the section says
- * that they resolve to no value is written only where the frontmatter's
- * values say its key, for it to hide there: with nothing to hide, no value
- * of it and none are alike. A custom
- * property's no value is written, a key there with no value not being the
- * key not there.
+ * one line, and the tags of both.
+ *
+ * A built-in with no value (a date, the due date, the color, the line
+ * style, the mask) is written nowhere: it would hide a value of its key a
+ * layer above it says in the note, and the values are each key's lines that
+ * won, none of which a layer above says (a line with no value wins every
+ * part of a date). With nothing to hide, no value of a built-in and none are
+ * alike. A custom property's no value is written, a key there with no value
+ * not being the key not there.
  */
 export function valuesIn(values: readonly InheritedValue[], spot: NoteSpot, settings: TaskViewerSettings): NoteValue[] {
-    const said = (one: NoteValue): NoteValue => ({ key: one.key, to: one.to, lines: one.lines });
-    if (spot !== 'end' || !values.some(one => one.to === 'section')) return values.map(said);
-    const top = values.filter(one => one.to === 'frontmatter');
-    const of = (layer: NoteValue['to']) => values.filter(one => one.to === layer).flatMap(one => one.lines);
-    const lines = [...of('root'), '# _', ...of('section'), '- [ ] _'];
     const keys = settings.scopeKeys;
     const builtIns = [keys.start, keys.end, keys.due, keys.color, keys.linestyle, keys.mask];
-    const is = (key: string) => (one: NoteValue) => PropertyKey.same(one.key, key);
-    // Of the keys the section says, the two put together: the root's alone go as they are.
-    const hidesNothing = (one: NoteValue) => one.lines.length === 1 && one.lines[0] === `- ${one.key}::`
-        && builtIns.some(key => PropertyKey.same(key, one.key))
-        && values.some(other => other.to === 'section' && is(one.key)(other))
-        && !top.some(is(one.key));
-    const below = valuesAt(lines, lines.length - 1, settings, () => 'root').filter(one => !hidesNothing(one));
-    return [...top, ...below].map(said);
+    const written = (one: InheritedValue) => !(one.noValue && builtIns.some(key => PropertyKey.same(key, one.key)));
+    const said = (one: NoteValue): NoteValue => ({ key: one.key, to: one.to, lines: one.lines });
+    return layersAt(values, spot, settings).filter(written).map(said);
+}
+
+/** `values` each in the layer it goes to at `spot` ({@link valuesIn}): the root's and the section's as one at the note's end. */
+function layersAt(values: readonly InheritedValue[], spot: NoteSpot, settings: TaskViewerSettings): readonly InheritedValue[] {
+    if (spot !== 'end' || !values.some(one => one.to === 'section')) return values;
+    const of = (layer: NoteValue['to']) => values.filter(one => one.to === layer).flatMap(one => one.lines);
+    const lines = [...of('root'), '# _', ...of('section'), '- [ ] _'];
+    return [...values.filter(one => one.to === 'frontmatter'), ...valuesAt(lines, lines.length - 1, settings, () => 'root')];
 }
 
 /** {@link inheritedAt}, each value said in the layer `layerOf` puts the line that won it in. */
@@ -132,8 +139,8 @@ function valuesAt(
         const written = range ? trimBlank(lines.slice(range[0], range[1])) : null;
         return written ?? stringifyYaml({ [key]: read.frontmatter?.[key] }).trimEnd().split('\n');
     };
-    const copy = (key: string, from: ValueSource | undefined) => {
-        if (from) out.push({ key, to: layerOf(from), lines: said(key, from), from: [from] });
+    const copy = (key: string, from: ValueSource | undefined, noValue: boolean) => {
+        if (from) out.push({ key, to: layerOf(from), lines: said(key, from), from: [from], noValue });
     };
 
     /**
@@ -146,12 +153,12 @@ function valuesAt(
             const here = parts.filter(part => part.from && layerOf(part.from) === layer);
             const sources = distinct(here.map(part => part.from));
             if (sources.length === 0) continue;
+            const value = here.map(part => part.value).filter((part): part is string => !!part).join(' ');
             if (sources.length === 1) {
-                copy(key, sources[0]);
+                copy(key, sources[0], value === '');
                 continue;
             }
-            const value = here.map(part => part.value).filter((part): part is string => !!part).join(' ');
-            out.push({ key, to: layer, lines: [value === '' ? `- ${key}::` : `- ${key}:: ${value}`], from: sources });
+            out.push({ key, to: layer, lines: [value === '' ? `- ${key}::` : `- ${key}:: ${value}`], from: sources, noValue: value === '' });
         }
     };
     when(keys.start, [
@@ -162,10 +169,10 @@ function valuesAt(
         { value: section.resolvedEndDate, from: fields.endDate },
         { value: section.resolvedEndTime, from: fields.endTime },
     ]);
-    copy(keys.due, fields.due);
-    copy(keys.color, fields.color);
-    copy(keys.linestyle, fields.linestyle);
-    copy(keys.mask, fields.mask);
+    copy(keys.due, fields.due, !section.resolvedDue);
+    copy(keys.color, fields.color, !section.resolvedColor);
+    copy(keys.linestyle, fields.linestyle, !section.resolvedLinestyle);
+    copy(keys.mask, fields.mask, !section.resolvedMask);
 
     for (const layer of LAYERS) {
         const here = tags.filter(one => layerOf(one.from) === layer);
@@ -179,13 +186,13 @@ function valuesAt(
         } else {
             written = [`- tags:: ${TagExtractor.merge(...here.map(one => [...one.tags])).map(tag => `#${tag}`).join(' ')}`];
         }
-        out.push({ key: 'tags', to: layer, lines: written, from });
+        out.push({ key: 'tags', to: layer, lines: written, from, noValue: false });
     }
 
     // Each key as the line that won it writes it.
-    for (const [folded, { key }] of Object.entries(section.resolvedProperties)) {
+    for (const [folded, { key, value }] of Object.entries(section.resolvedProperties)) {
         const from = properties[folded];
-        if (from?.kind === 'section') copy(key, from);
+        if (from?.kind === 'section') copy(key, from, value.type === 'null');
     }
     return out;
 }
