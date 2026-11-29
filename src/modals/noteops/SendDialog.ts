@@ -87,6 +87,12 @@ export interface SendViewState {
      */
     issues: readonly FormIssue<SendField>[];
     canSend: boolean;
+    /**
+     * The path of the note the send makes, where the fields name one not
+     * there: the note field's first issue says it is made (`noteText`);
+     * null where they name a note there, or none.
+     */
+    made: string | null;
 }
 
 export interface SendSurface {
@@ -240,6 +246,7 @@ export class SendDialog {
             headings: note?.headings ?? [],
             issues: this.message === null ? held : [...held, { at: 'form', tone: 'error', text: this.message }],
             canSend,
+            made: note?.kind === 'new' && !stays ? note.path : null,
         };
     }
 

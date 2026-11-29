@@ -32,6 +32,37 @@ describe('IssueBoard', () => {
         expect(runs).toEqual(['open']);
     });
 
+    it('draws an action that cannot be pressed now as a button disabled, and one that can as one that is not', () => {
+        const f = form();
+        f.board.set('place', [
+            { at: 'endDate', tone: 'warning', text: '作ります', action: { label: '作成', disabled: true, run: () => { } } },
+            { at: 'startDate', tone: 'warning', text: '開けます', action: { label: '開く', run: () => { } } },
+        ]);
+        expect(f.fields.endDate.message.find('tv-form__issue-action')?.disabled).toBe(true);
+        expect(f.fields.startDate.message.find('tv-form__issue-action')?.disabled).toBe(false);
+    });
+
+    it('draws an action under way as a button that says so and does nothing as it is pressed', () => {
+        const f = form();
+        const runs: string[] = [];
+        f.board.set('place', [{ at: 'endDate', tone: 'warning', text: '作ります', action: { label: '作成中', busy: true, run: () => runs.push('run') } }]);
+        const button = f.fields.endDate.message.find('tv-form__issue-action')!;
+        expect(button.attrs.get('aria-disabled')).toBe('true');
+        button.dispatchEvent(new Event('click'));
+        expect(runs).toEqual([]);
+    });
+
+    it('puts the focus on an action\'s button drawn anew where the action says it takes it, and on none else', () => {
+        const f = form();
+        const other = new FakeEl();
+        other.focus();
+        f.board.set('place', [{ at: 'endDate', tone: 'warning', text: '作ります', action: { label: '作成', run: () => { } } }]);
+        expect(other.ownerDocument.activeElement).toBe(other);
+
+        f.board.set('place', [{ at: 'endDate', tone: 'warning', text: '作ります', action: { label: '作成中', focused: true, run: () => { } } }]);
+        expect(other.ownerDocument.activeElement).toBe(f.fields.endDate.message.find('tv-form__issue-action'));
+    });
+
     it('says an issue under its field and marks the field of an error', () => {
         const f = form();
         f.board.set('dates', [{ at: 'endDate', tone: 'error', text: '終了日が開始日より前です。' }]);

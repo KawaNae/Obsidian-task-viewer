@@ -62,7 +62,8 @@ export type PlaceFacts =
  * a note and a spot chosen name ({@link fromDestination}) and the place
  * fields that name a place ({@link askOf}), what the head of a row's
  * children is and what a line there inherits ({@link facts}), what a note
- * not there is made of ({@link seedOf}), the note a line put
+ * not there is made of ({@link seedOf}) and making it before the task
+ * ({@link openNote}), the note a line put
  * there is in ({@link noteOf}), and the write of the line there
  * ({@link create}). Beside `NoteOps`, which answers the same of a send's
  * destination.
@@ -108,6 +109,17 @@ export class CreatePlaces {
     seedOf(path: string): NoteSeed {
         const date = dateOfPath(dailyNotes(this.app), path);
         return date === null ? { kind: 'empty' } : { kind: 'daily', date };
+    }
+
+    /**
+     * Make the note at `path` before the task, nothing put in it, of what
+     * its path says ({@link seedOf}); the note there answered as made
+     * (`Operations.openNote`). Whether it is there now, and why not, its
+     * refusal left to the caller to say (the place fields, under the note
+     * field).
+     */
+    openNote(path: string): Promise<WriteAnswer> {
+        return this.operations.openNote(path, this.seedOf(path), { tellRefusal: false });
     }
 
     /**

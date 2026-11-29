@@ -122,7 +122,7 @@ describe('opening', () => {
 
         expect(h.told).toEqual(['reading']);
         expect(h.asks.map(one => one.ask)).toEqual([{ note: { text: 'Plan', picked: 'Plan.md' }, heading: 'Tasks' }]);
-        expect(h.fields.state()).toEqual({ headings: [], issues: [] });
+        expect(h.fields.state()).toEqual({ headings: [], issues: [], made: null });
 
         await h.answer(place());
         expect(h.told).toEqual(['reading', { kind: 'to', place: expect.objectContaining({ to: { note: { kind: 'existing', path: 'Plan.md' }, spot: SECTION } }) }]);
@@ -132,7 +132,7 @@ describe('opening', () => {
     it('opens on an empty note field saying nothing under it, and answers that it names no note', async () => {
         const h = await answered(EMPTY);
 
-        expect(h.state()).toEqual({ headings: [], issues: [] });
+        expect(h.state()).toEqual({ headings: [], issues: [], made: null });
         expect(h.told).toEqual(['reading', EMPTY]);
     });
 });
@@ -219,7 +219,7 @@ describe('answering', () => {
         await h.asks[1].fail(new Error('read'));
 
         expect(h.told).toEqual(['reading', CHARS, 'reading', { kind: 'unread' }]);
-        expect(h.state()).toEqual({ headings: [], issues: [] });
+        expect(h.state()).toEqual({ headings: [], issues: [], made: null });
     });
 
     it('answers that the fields could not be read when the read throws as it is asked', async () => {
@@ -434,6 +434,30 @@ describe('which note, said under the note field: warnings and errors alone', () 
     });
 });
 
+describe('the note to make, which the note field\'s first issue says', () => {
+    it('its path for a note not there, by a name or by a path', async () => {
+        expect((await answered(place({ kind: 'new', path: 'Inbox/A.md' }))).state().made).toBe('Inbox/A.md');
+        expect((await answered(place({ kind: 'new', by: 'path', path: 'P/Q/A.md', folderMade: 'P' }))).state().made).toBe('P/Q/A.md');
+    });
+
+    it('none for a note there, no note named, more than one, or none read yet', async () => {
+        expect((await answered(place())).state().made).toBeNull();
+        expect((await answered(EMPTY)).state().made).toBeNull();
+        expect((await answered(CHARS)).state().made).toBeNull();
+        const files = [Object.assign(new TFile(), { path: 'a/本.md' }), Object.assign(new TFile(), { path: 'b/本.md' })];
+        expect((await answered({ kind: 'ambiguous', name: '本', files })).state().made).toBeNull();
+        expect(setUp().fields.state().made).toBeNull();
+    });
+
+    it('kept while the fields are read again, as what is said under them is', async () => {
+        const h = await answered(place({ kind: 'new', path: 'Inbox/A.md' }));
+        h.fields.fieldsChanged({ note: typed('Plan'), heading: 'Tasks' });
+        expect(h.fields.state().made).toBe('Inbox/A.md');
+        await h.answer(place());
+        expect(h.state().made).toBeNull();
+    });
+});
+
 describe('where in the note, said under the heading field: errors alone', () => {
     const heading = async (read: PlaceRead) => says((await answered(read)).state(), 'heading');
 
@@ -448,7 +472,7 @@ describe('where in the note, said under the heading field: errors alone', () => 
         const made = place({ kind: 'new', seed: 'daily', headings: ['Tasks', 'Tasks'], heading: { kind: 'many', count: 2 }, ignored: true });
         const h = await answered(made);
 
-        expect(h.state()).toEqual({ headings: [], issues: [{ at: 'note', tone: 'warning', text: t('modal.newTask.noteNew') }] });
+        expect(h.state()).toEqual({ headings: [], issues: [{ at: 'note', tone: 'warning', text: t('modal.newTask.noteNew') }], made: 'Inbox/A.md' });
     });
 
     it('more than one heading by the name: why there is no one place, as the line above the create says it', async () => {

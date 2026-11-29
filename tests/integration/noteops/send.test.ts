@@ -543,7 +543,8 @@ describe('the send dialog\'s note field', () => {
         `);
         // The folder for new notes is the vault's choice: any path that ends in the name.
         const [head, tail] = tr('modal.destination.noteNewByName', { note: '\n' }).split('\n');
-        expect(s.noteSays!.startsWith(head) && s.noteSays!.endsWith(`test-int-send-nf-無い名前.md${tail}`)).toBe(true);
+        // The warning, and the button after it that makes the note now.
+        expect(s.noteSays!.startsWith(head) && s.noteSays!.endsWith(`test-int-send-nf-無い名前.md${tail}${tr('modal.destination.makeNow')}`)).toBe(true);
         expect(s.tone).toBe('tv-form__warning');
         expect(s.says).toBe(tr('modal.send.toNew', { heading: 'Tasks' }));
         expect(s.canSend).toBe(true);
@@ -588,7 +589,8 @@ describe('the send dialog\'s note field', () => {
     it('a path whose folder is not there: the note and the folder made, and the row goes to it', async () => {
         await openOnRow();
         const s = typeNote(`${DIR}/新しい/作る`);
-        expect(s.noteSays).toBe(`${tr('modal.destination.noteNew', { note: `${DIR}/新しい/作る.md` })} ${tr('modal.destination.noteFolderMade', { folder: `${DIR}/新しい` })}`);
+        // The button that makes the note now stands after the line that says the note is made.
+        expect(s.noteSays).toBe(`${tr('modal.destination.noteNew', { note: `${DIR}/新しい/作る.md` })}${tr('modal.destination.makeNow')} ${tr('modal.destination.noteFolderMade', { folder: `${DIR}/新しい` })}`);
         expect(s.canSend).toBe(true);
         sendNow();
         expect(lines(`${DIR}/新しい/作る.md`)).toContain(`- [ ] ${ROW}`);

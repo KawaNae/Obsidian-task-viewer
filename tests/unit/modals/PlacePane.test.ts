@@ -4,6 +4,8 @@ import { PlacePane, type PlacePaneOptions } from '../../../src/modals/place/Plac
 import type { PlaceFieldsHost } from '../../../src/modals/place/PlaceFields';
 import { DestinationField } from '../../../src/modals/noteops/DestinationField';
 import type { DestinationAsk, PlaceRead } from '../../../src/services/data/NotePlaces';
+import { refusalText, type WriteAnswer } from '../../../src/services/operations/WriteAnswer';
+import type { IndexRefusal } from '../../../src/services/core/RefusalClause';
 import { FakeEl, asEl } from '../helpers/fakeDom';
 
 const { noteSuggests } = vi.hoisted(() => ({ noteSuggests: [] as { selectSuggestion(value: unknown, evt: Event): void }[] }));
@@ -65,7 +67,7 @@ function vault(ask: DestinationAsk): PlaceRead {
     return { ...PLAN, to: { note: { kind: 'existing', path: 'Plan.md' }, spot }, heading, headings: ['Tasks', 'Done'] };
 }
 
-function setUp(initial: DestinationAsk = { note: { text: '', picked: null }, heading: 'Tasks' }, opts: Pick<PlacePaneOptions, 'says' | 'onEnter'> = {}) {
+function setUp(initial: DestinationAsk = { note: { text: '', picked: null }, heading: 'Tasks' }, opts: Pick<PlacePaneOptions, 'says' | 'onEnter' | 'make'> = {}) {
     const el = new FakeEl('tv-tabs__pane');
     const told: unknown[] = [];
     const asked: DestinationAsk[] = [];
@@ -240,6 +242,128 @@ describe('PlacePane', () => {
     });
 });
 
+describe('PlacePane offering to make the note it names before the task', () => {
+    /** A pane whose fields name `Idea.md`, not there, and whose makes the test answers. */
+    async function making() {
+        const answers: ((answer: WriteAnswer) => void)[] = [];
+        const make = vi.fn((_path: string) => new Promise<WriteAnswer>(resolve => { answers.push(resolve); }));
+        const h = setUp({ note: { text: 'Idea', picked: null }, heading: 'Tasks' }, { make });
+        await settle();
+        const button = () => h.el.find('tv-form__issue-action');
+        return { ...h, make, button, answer: async (answer: WriteAnswer) => { answers.at(-1)!(answer); await settle(); } };
+    }
+    const REFUSED: IndexRefusal = { file: 'Idea.md', reason: { kind: 'failed' }, subject: 'Idea.md' };
+
+    it('offers it after the note field\'s first issue, which says the note is made, and nowhere else', async () => {
+        const h = await making();
+        expect(h.says()).toEqual([[`warning: ${t('modal.newTask.noteNew')}`], []]);
+        expect(h.el.findAll('tv-form__issue-action')).toHaveLength(1);
+        expect(h.button()?.text).toBe(t('modal.destination.makeNow'));
+        expect(h.button()?.disabled).toBe(false);
+    });
+
+    it('offers none for a note there, nor without a way to make one', async () => {
+        const there = setUp({ note: { text: 'Plan', picked: null }, heading: 'Tasks' }, { make: vi.fn() });
+        await settle();
+        expect(there.el.find('tv-form__issue-action')).toBeNull();
+
+        const none = setUp({ note: { text: 'Idea', picked: null }, heading: 'Tasks' });
+        await settle();
+        expect(none.says()[0]).toEqual([`warning: ${t('modal.newTask.noteNew')}`]);
+        expect(none.el.find('tv-form__issue-action')).toBeNull();
+    });
+
+    it('pressed, makes the note it says once, creating and not pressed again until the fields name another', async () => {
+        const h = await making();
+        h.button()!.dispatchEvent(new Event('click'));
+        expect(h.make).toHaveBeenCalledTimes(1);
+        expect(h.make).toHaveBeenLastCalledWith('Idea.md');
+        expect(h.button()?.text).toBe(t('modal.destination.making'));
+        expect(h.button()?.attrs.get('aria-disabled')).toBe('true');
+        expect(h.button()?.disabled).toBe(false);
+        h.button()!.dispatchEvent(new Event('click'));
+        expect(h.make).toHaveBeenCalledTimes(1);
+
+        const asked = h.asked.length;
+        await h.answer({ written: true });
+        // Made: read again, should the vault tell of nothing; still creating until the fields answer otherwise.
+        expect(h.asked.length).toBe(asked + 1);
+        expect(h.button()?.text).toBe(t('modal.destination.making'));
+    });
+
+    it('not made: why under the note field, an error, the button to press again; taken back as the field is typed in', async () => {
+        const h = await making();
+        h.button()!.dispatchEvent(new Event('click'));
+        await h.answer({ written: false, refused: REFUSED });
+
+        expect(h.says()[0]).toEqual([
+            `warning: ${t('modal.newTask.noteNew')}`,
+            `error: ${t('modal.destination.notMade')} ${refusalText(REFUSED)}`,
+        ]);
+        expect(h.button()?.text).toBe(t('modal.destination.makeNow'));
+        expect(h.button()?.disabled).toBe(false);
+        expect(h.button()?.attrs.has('aria-disabled')).toBe(false);
+
+        h.note().type('Idea2');
+        await settle();
+        expect(h.says()[0]).toEqual([`warning: ${t('modal.newTask.noteNew')}`]);
+    });
+
+    it('not made, why taken back as it is pressed again', async () => {
+        const h = await making();
+        h.button()!.dispatchEvent(new Event('click'));
+        await h.answer({ written: false, refused: null });
+        expect(h.says()[0]).toHaveLength(2);
+        h.button()!.dispatchEvent(new Event('click'));
+        expect(h.says()[0]).toEqual([`warning: ${t('modal.newTask.noteNew')}`]);
+        expect(h.make).toHaveBeenCalledTimes(2);
+    });
+
+    it('cannot be pressed while the fields are shut', async () => {
+        const h = await making();
+        h.pane.setEnabled(false);
+        expect(h.button()?.disabled).toBe(true);
+        h.button()!.dispatchEvent(new Event('click'));
+        expect(h.make).not.toHaveBeenCalled();
+        h.pane.setEnabled(true);
+        expect(h.button()?.disabled).toBe(false);
+    });
+
+    it('keeps the focus on the button as it is drawn anew while the note is made', async () => {
+        const h = await making();
+        h.button()!.focus();
+        h.button()!.dispatchEvent(new Event('click'));
+        expect(h.button()!.ownerDocument.activeElement).toBe(h.button());
+    });
+
+    it('held by a host that says what is under the fields: offered where the host says a note is made', () => {
+        const make = vi.fn(() => new Promise<WriteAnswer>(() => { }));
+        const h = setUp({ note: { text: 'Plan', picked: null }, heading: 'Tasks' }, { says: 'host', make });
+        h.pane.render({ headings: [], issues: [{ at: 'note', tone: 'warning', text: 'a new note' }, { at: 'note', tone: 'warning', text: 'its folder' }], made: 'P/Idea.md' });
+        expect(h.el.findAll('tv-form__issue-action')).toHaveLength(1);
+        h.el.find('tv-form__issue-action')!.dispatchEvent(new Event('click'));
+        expect(make).toHaveBeenLastCalledWith('P/Idea.md');
+        h.pane.render({ headings: [], issues: [{ at: 'note', tone: 'warning', text: 'the note there' }], made: null });
+        expect(h.el.find('tv-form__issue-action')).toBeNull();
+    });
+
+    it('gone with the focus on it, puts the focus on the note field; gone with the focus elsewhere, leaves it', () => {
+        const h = setUp({ note: { text: 'Plan', picked: null }, heading: 'Tasks' }, { says: 'host', make: () => new Promise<WriteAnswer>(() => { }) });
+        const made = { headings: [], issues: [{ at: 'note' as const, tone: 'warning' as const, text: 'a new note' }], made: 'Idea.md' };
+        h.pane.render(made);
+        const button = h.el.find('tv-form__issue-action')!;
+        button.focus();
+        button.dispatchEvent(new Event('click'));
+        h.pane.render({ headings: [], issues: [{ at: 'note', tone: 'warning', text: 'the note there' }], made: null });
+        expect(h.note().ownerDocument.activeElement).toBe(h.note());
+
+        h.pane.render(made);
+        h.heading().focus();
+        h.pane.render({ headings: [], issues: [], made: null });
+        expect(h.note().ownerDocument.activeElement).toBe(h.heading());
+    });
+});
+
 describe('PlacePane held by a host that says what is under its fields', () => {
     it('draws what the host tells it, and nothing of the logic\'s own', async () => {
         const h = setUp({ note: { text: 'Plan', picked: null }, heading: 'Tasks' }, { says: 'host' });
@@ -248,7 +372,7 @@ describe('PlacePane held by a host that says what is under its fields', () => {
         expect(h.says()).toEqual([[], []]);
         expect(h.told.at(-1)).toMatchObject({ kind: 'to' });
 
-        h.pane.render({ headings: ['Later'], issues: [{ at: 'heading', tone: 'info', text: 'under the heading' }] });
+        h.pane.render({ headings: ['Later'], issues: [{ at: 'heading', tone: 'info', text: 'under the heading' }], made: null });
         expect(h.says()).toEqual([[], ['info: under the heading']]);
     });
 

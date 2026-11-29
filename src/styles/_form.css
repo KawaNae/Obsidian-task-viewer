@@ -537,6 +537,15 @@
     cursor: pointer;
 }
 
+/* One that cannot be pressed now (the form shut), or whose work is under
+   way (the note being made): the text's colour, with no underline */
+.tv-form__says .tv-form__issue-action:disabled,
+.tv-form__says .tv-form__issue-action[aria-disabled="true"] {
+    color: var(--text-muted);
+    text-decoration: none;
+    cursor: default;
+}
+
 /* Error message */
 .tv-form__error {
     color: var(--tv-text-danger);

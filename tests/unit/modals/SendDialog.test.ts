@@ -1,3 +1,4 @@
+import { DestinationText } from '../../../src/modals/noteops/DestinationText';
 import { describe, it, expect, vi } from 'vitest';
 import { TFile } from 'obsidian';
 import { t } from '../../../src/i18n';
@@ -199,6 +200,27 @@ describe('which note the send goes to, said under the note field', () => {
             { text: t('modal.destination.noteNew', note('P/Q/A.md')), tone: 'warning' },
             { text: t('modal.destination.noteFolderMade', { folder: 'P' }), tone: 'warning' },
         ]);
+    });
+});
+
+describe('the note the send makes, which the note field\'s first issue says', () => {
+    it('its path for a note not there, the note field\'s first issue saying it is made', async () => {
+        const h = await answered(facts({ path: 'P/Q/A.md', folderMade: 'P' }));
+        expect(h.state().made).toBe('P/Q/A.md');
+        expect(noteSays(h.state())[0].text).toBe(DestinationText.made({ ...facts({ path: 'P/Q/A.md', folderMade: 'P' }) } as never)[0].text);
+    });
+
+    it('kept while the fields are read again; none once they answer a note there, no note, or more than one', async () => {
+        const h = await answered(facts());
+        h.reading();
+        expect(h.state().made).toBe('Inbox/A.md');
+        h.answer(facts({ kind: 'existing', path: 'Plan.md' }));
+        expect(h.state().made).toBeNull();
+        h.answer({ kind: 'unnamed', why: { ok: false, why: 'empty', at: 'name' } });
+        expect(h.state().made).toBeNull();
+        const files = [{ path: 'a/本.md' }, { path: 'b/本.md' }] as never;
+        h.answer({ kind: 'ambiguous', name: '本', files });
+        expect(h.state().made).toBeNull();
     });
 });
 
