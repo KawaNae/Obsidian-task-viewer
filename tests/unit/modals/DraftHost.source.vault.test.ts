@@ -205,6 +205,37 @@ describe('the source on a task not written yet', () => {
         expect(r.put.at(-1)).toBeNull();
     });
 
+    it('takes back what was said under a field once the text mended in it is taken in', async () => {
+        const r = await rig({ [FILE]: NOTE }, () => IN_NOTE, { content: '会議' });
+        await r.enter();
+        r.editor().type({ children: [{ text: '- tv-color:: red', was: null }, { text: '- tv-color:: green', was: null }] });
+        r.source.back();
+        expect(r.host.put({ color: 'blue' })).toBe('dropped');
+        expect(r.put.at(-1)).not.toBeNull();
+
+        await r.enter();
+        r.editor().type({ children: [{ text: '- tv-color:: red', was: 1 }] });
+        r.source.back();
+        expect(r.state().phase).toBe('view');
+        expect(r.host.seat().row()?.lines).toEqual(['- [ ] 会議', '\t- tv-color:: red']);
+        expect(r.put.at(-1)).toBeNull();
+    });
+
+    it('says nothing of a task lost or changed outside while it is open, the note the task goes to changed too: no note holds the draft', async () => {
+        const r = await rig({ [FILE]: NOTE }, () => IN_NOTE, { content: '会議' });
+        await r.enter();
+        expect(r.state().seat).toEqual({ foot: null, busy: false, asking: false, lost: null });
+
+        r.contents.set(FILE, '## Tasks\n- [ ] 会議\n');
+        await r.session.fireVault('modify', r.session.app.vault.getAbstractFileByPath(FILE));
+        await settle();
+        r.editor().type({ parent: '- [ ] 電話' });
+        r.source.redraw();
+        expect(r.state().seat?.lost).toBeNull();
+        r.source.back();
+        expect(r.host.task().content).toBe('電話');
+    });
+
     it('does not open while a create is under way, and one being opened gives up', async () => {
         const r = await rig({ [FILE]: NOTE });
         const vault = r.session.app.vault as unknown as { process: (...args: unknown[]) => Promise<string> };

@@ -267,6 +267,16 @@ describe('back to the card', () => {
         }
     });
 
+    it('names the row in why a text that takes in the lines below its subtree does not take', async () => {
+        const h = await open(['# Tasks', '- [ ] Row', '\t```', '\tcode', '\t```', 'para', '']);
+        await h.begin();
+        await h.source.enter();
+        h.editor().type({ children: [{ text: 'text', was: null }] });
+        h.source.back();
+        expect(h.state().phase).toBe('source');
+        expect(h.lastSaid()).toBe(t('notice.notWritten', { reason: t('notice.refusedDisturbs'), subject: 'Row' }));
+    });
+
     it('a text typed back to the lines it opened on takes those lines again', async () => {
         const h = await open();
         await h.begin();
