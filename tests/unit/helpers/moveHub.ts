@@ -39,7 +39,7 @@ export class MoveHubEditor implements DraftEditor {
     parent: string;
     children: SourceDraft['children'];
     focused = 0;
-    constructor(readonly frame: SubtreeFrame, private readonly hooks: { submit(): void; edited(): void; linkSource(): string }) {
+    constructor(readonly frame: SubtreeFrame, readonly hooks: { submit(): void; edited(): void; linkSource(): string }) {
         this.parent = frame.parent;
         this.children = frame.children.map((text, i) => ({ text, was: i + 1 }));
     }

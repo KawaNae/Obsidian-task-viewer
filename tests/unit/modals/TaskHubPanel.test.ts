@@ -6,6 +6,7 @@ import type { DestinationAsk, PlaceFound, PlaceRead } from '../../../src/service
 import type { CreatePlace, CreatePlaces, PlaceFacts } from '../../../src/services/data/CreatePlaces';
 import type { NoteSeed, NoteSpot } from '../../../src/services/persistence/Notes';
 import type { SourceHost } from '../../../src/modals/hub/TaskHubSource';
+import type { DraftHost } from '../../../src/modals/hub/DraftHost';
 import type { SourceApply } from '../../../src/modals/hub/SourceApply';
 import { SubtreeFrame } from '../../../src/services/persistence/utils/SubtreeFrame';
 import type { WriteAnswer } from '../../../src/services/operations/WriteAnswer';
@@ -39,7 +40,7 @@ const { shells, forms, sources, views, panes, paneHas } = vi.hoisted(() => ({
     shells: [] as { opts: { build(body: unknown, frame: unknown): void; onClose?: () => void; beforeClose?: () => unknown; initialFocus?: () => unknown } | null; close(): void }[],
     forms: [] as { el: unknown; host: unknown; deps: Record<string, unknown>; beforeClose: ReturnType<typeof vi.fn>; focusOf: ReturnType<typeof vi.fn>; notWritten: ReturnType<typeof vi.fn>; focusPlace: ReturnType<typeof vi.fn>; dispose: ReturnType<typeof vi.fn> }[],
     sources: [] as { host: unknown; redraw: ReturnType<typeof vi.fn>; dispose: ReturnType<typeof vi.fn> }[],
-    views: [] as { slots: Record<string, unknown> }[],
+    views: [] as { slots: Record<string, unknown>; actions: Record<string, unknown> }[],
     panes: [] as { el: unknown; input: unknown; opts: { initial: unknown; host: unknown; make?: (path: string) => Promise<unknown> }; setEnabled: ReturnType<typeof vi.fn>; dispose: ReturnType<typeof vi.fn> }[],
     /** Whether the place's fields built next have a field: a place shown with none focuses nothing. */
     paneHas: { field: true },
@@ -108,7 +109,7 @@ vi.mock('../../../src/modals/hub/TaskHubSource', () => ({
 }));
 vi.mock('../../../src/modals/hub/TaskHubSourceView', () => ({
     TaskHubSourceView: class {
-        constructor(_app: unknown, readonly slots: Record<string, unknown>) { views.push(this); }
+        constructor(_app: unknown, readonly slots: Record<string, unknown>, readonly actions: Record<string, unknown>) { views.push(this); }
     },
 }));
 
@@ -285,25 +286,32 @@ describe('a hub with nothing to wait for', () => {
 });
 
 describe('the hub on a task not written yet', () => {
-    it('builds no source mode, nor its switch, and draws its card as one nothing is done on', async () => {
+    it('builds the source mode on the draft, with no row of buttons of its own, and draws its card as one nothing is done on', async () => {
         const r = rig();
         await TaskHubPanel.openDraftHub(r.app, CHILD, { content: '下書き' }, { ...r.deps, places, notePlaces });
 
-        // The card, and under it the form: no switch above the card.
-        expect(r.body.children.map(child => [...child.classes].join(' '))).toEqual(['task-hub__preview', 'task-hub__form']);
-        expect(sources).toHaveLength(0);
+        // Why the source cannot open first, above the card, then the source's place, and under them the form.
+        const [shut, card, pane] = r.body.children;
+        expect(r.body.children.map(child => [...child.classes].join(' '))).toEqual(['', 'task-hub__preview', '', 'task-hub__form']);
+        expect(sources).toHaveLength(1);
+        expect(views[0].slots).toMatchObject({ toggle: body.head!.children[1], shut, card, pane, foot: body.foot });
+        expect('foot' in views[0].actions).toBe(false);
+        const seat = (sources[0].host as SourceHost).seat();
+        expect(seat).toBe((forms[0].host as DraftHost).seat());
+        expect(seat.row()).toMatchObject({ task: { content: '下書き' }, lines: ['- [ ] 下書き'] });
         expect(forms).toHaveLength(1);
         // Drawn as it opens, and again once the place has answered.
         expect(draws(r.deps).length).toBeGreaterThan(0);
         expect(draws(r.deps).every(draw => draw.content === '下書き' && draw.rows?.(draw.task.id)?.content === '下書き')).toBe(true);
     });
 
-    it('is titled as the task it creates, above the body, the title alone on its line', async () => {
+    it('is titled as the task it creates, above the body, the source\'s switch on the title\'s line after the title', async () => {
         const r = rig();
         await TaskHubPanel.openDraftHub(r.app, PLACE, {}, { ...r.deps, places, notePlaces });
 
-        expect(body.head!.children.map(child => child.text)).toEqual([t('modal.newTask.title')]);
-        expect(body.head!.classes.has('task-hub__head')).toBe(false);
+        expect(body.head!.children.map(child => child.text)).toEqual([t('modal.newTask.title'), '']);
+        expect(body.head!.classes.has('task-hub__head')).toBe(true);
+        expect(views[0].slots.toggle).toBe(body.head!.children[1]);
         // The one dialog that creates the task: its properties and its place both.
         expect([ja.modal.newTask.title, en.modal.newTask.title]).toEqual(['新しいタスクを作成', 'Create new task']);
     });
@@ -340,7 +348,7 @@ describe('the hub on a task not written yet, its place', () => {
         const r = rig();
         await TaskHubPanel.openDraftHub(r.app, PLACE, {}, { ...r.deps, places, notePlaces });
 
-        expect(r.body.children.map(child => [...child.classes].join(' '))).toEqual(['task-hub__preview', 'task-hub__form']);
+        expect(r.body.children.map(child => [...child.classes].join(' '))).toEqual(['', 'task-hub__preview', '', 'task-hub__form']);
         expect(r.body.classes.has('task-hub__body--tabs')).toBe(true);
         expect(forms[0].el).toBe(r.body.find('task-hub__form'));
         expect(typeof handed().place).toBe('function');

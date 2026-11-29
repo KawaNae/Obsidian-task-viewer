@@ -247,6 +247,8 @@ describe('back to the card', () => {
             [NOTE, { parent: 'just a line' }, t('modal.hub.source.notTask')],
             [NOTE, { parent: '- [ ] Row\nmore' }, t('modal.hub.source.parentBreak')],
             [FENCED, { children: [{ text: 'text', was: null }] }, t('notice.refusedDisturbs')],
+            // A task's line alone, but no task right under a paragraph: a list that starts at 2 goes on the paragraph.
+            [['# Tasks', 'para', '- [ ] Row', ''], { parent: '2. [ ] Row' }, t('modal.hub.source.notTask')],
         ];
         for (const [note, change, why] of cases) {
             const h = await open(note);

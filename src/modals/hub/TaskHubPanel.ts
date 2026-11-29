@@ -9,8 +9,8 @@ import { toDisplayTask } from '../../services/display/DisplayTaskConverter';
 import { OverlayShell, type OverlayFrame } from '../../views/sharedUI/OverlayShell';
 import { leavePresses } from '../../views/sharedUI/PressCommit';
 import { TaskHubForm, type TaskHubFocusField } from './TaskHubForm';
-import { TaskHubSource } from './TaskHubSource';
-import { TaskHubSourceView } from './TaskHubSourceView';
+import { TaskHubSource, type RowSourceLink, type SourceSeat } from './TaskHubSource';
+import { TaskHubSourceView, type SourceFootActions } from './TaskHubSourceView';
 import { RowHost, type MoveOpening } from './RowHost';
 import type { MoveStart } from './RowMove';
 import { getOriginalTaskId } from '../../services/display/DisplayTaskConverter';
@@ -204,36 +204,25 @@ export class TaskHubPanel {
             if (!preview) return;
             opening = { preview, start: options.move };
         }
-        let source: TaskHubSource | null = null;
+        const source = hubSource(app, () => host.seat(), {
+            cancel: () => host.sourceApply.back(),
+            apply: () => { void host.sourceApply.apply(); },
+            discard: () => host.sourceApply.discard(),
+            keep: () => host.sourceApply.keep(),
+        });
         const host = new RowHost(
             task,
             {
                 app, plugin: deps.plugin, index: deps.index, operations: deps.operations,
                 noteOps, indentUnit: () => indentUnit(app),
             },
-            { redraw: () => source?.redraw(), hold: (held) => source?.hold(held) },
+            source.link,
             opening,
         );
-        const makeSource: SourceMaker = (slots) => {
-            const apply = host.sourceApply;
-            const view = new TaskHubSourceView(app, slots, {
-                enter: () => { void source?.enter(); },
-                back: () => source?.back(),
-                draftText: () => source?.draftText() ?? null,
-                foot: {
-                    cancel: () => apply.back(),
-                    apply: () => { void apply.apply(); },
-                    discard: () => apply.discard(),
-                    keep: () => apply.keep(),
-                },
-            });
-            source = new TaskHubSource({ seat: () => host.seat(), indentUnit: () => indentUnit(app) }, view);
-            return source;
-        };
         const makePlace: PlaceMaker = (parent) => new RowPlace(app, parent, host, !host.task().isReadOnly, (path) => deps.plugin.getCreatePlaces().openNote(path));
         const panelOptions: TaskHubPanelOptions = 'move' in options ? { focusField: 'place' } : options;
         return new TaskHubPanel(app, host, deps, panelOptions, {
-            source: makeSource, turns: TaskHubPanel.rowHubs, place: makePlace, title: t('modal.hub.title'),
+            source: source.make, turns: TaskHubPanel.rowHubs, place: makePlace, title: t('modal.hub.title'),
             beginMove: () => { void host.beginMove('defaults'); },
         }).open();
     }
@@ -241,9 +230,11 @@ export class TaskHubPanel {
     /**
      * Open the hub on a task not written yet, to be put in `place`, or in a
      * note the user chooses when `place` is null, holding `seed`'s values:
-     * its host puts what the fields hand on over the draft and writes nothing
-     * until the create (`DraftHost`). There is no row to edit the source of,
-     * nor to do anything on from its card. It opens over a hub open now,
+     * its host puts what the fields hand on into the draft's lines and writes
+     * nothing until the create (`DraftHost`). The source mode edits the
+     * draft's lines, on the host's seat (`DraftHost.seat`), with no row of
+     * buttons of its own: the form's create writes what it holds. There is
+     * nothing to do on from its card. It opens over a hub open now,
      * which stays as it was once this one closes, and it is not one of the
      * hubs on rows that open one at a time.
      *
@@ -267,13 +258,14 @@ export class TaskHubPanel {
         seed: DraftSeed,
         deps: TaskHubDeps & DraftPlaceDeps,
     ): Promise<void> {
-        const { host, fields } = draftHostOf(app, place, seed, { ...deps, settings: () => deps.plugin.settings });
+        const source = hubSource(app, () => host.seat());
+        const { host, fields } = draftHostOf(app, place, seed, { ...deps, settings: () => deps.plugin.settings, source: source.link });
         const makePlace: PlaceMaker = fields
             ? (parent) => new PlacePane(app, parent, fields)
             : (parent) => new PlaceShown(parent, () => host.shown(), { why: t('modal.newTask.childFixed') });
         const options: TaskHubPanelOptions = { focusField: place === null ? 'place' : 'name' };
         return new TaskHubPanel(app, host, deps, options, {
-            source: null, turns: null, place: makePlace, title: t('modal.newTask.title'), beginMove: null,
+            source: source.make, turns: null, place: makePlace, title: t('modal.newTask.title'), beginMove: null,
         }).open();
     }
 
@@ -468,6 +460,29 @@ class PlaceOnly implements HubForm {
     }
 }
 
+/**
+ * The hub's source mode, built once the hub is (`SourceMaker`), on the
+ * seat `seat` names, and the link the host is handed as it is made before
+ * the source is (`RowSourceLink`). A seat with a row of buttons under the
+ * editor is handed what they do (`foot`).
+ */
+function hubSource(app: App, seat: () => SourceSeat, foot?: SourceFootActions): { link: RowSourceLink; make: SourceMaker } {
+    let source: TaskHubSource | null = null;
+    return {
+        link: { redraw: () => source?.redraw(), hold: (held) => source?.hold(held) },
+        make: (slots) => {
+            const view = new TaskHubSourceView(app, slots, {
+                enter: () => { void source?.enter(); },
+                back: () => source?.back(),
+                draftText: () => source?.draftText() ?? null,
+                ...(foot && { foot }),
+            });
+            source = new TaskHubSource({ seat, indentUnit: () => indentUnit(app) }, view);
+            return source;
+        },
+    };
+}
+
 /** What the hub on a task not written yet reads and writes its place with. */
 export interface DraftPlaceDeps {
     places: CreatePlaces;
@@ -487,7 +502,7 @@ export function draftHostOf(
     app: App,
     place: CreatePlace | null,
     seed: DraftSeed,
-    deps: DraftPlaceDeps & { settings: () => TaskViewerSettings },
+    deps: DraftPlaceDeps & { settings: () => TaskViewerSettings; source?: RowSourceLink },
 ): { host: DraftHost; fields: PlacePaneOptions | null } {
     const newFolder = () => NoteName.defaultFolder(app, '');
     const opened = place ?? undefined;
@@ -497,6 +512,7 @@ export function draftHostOf(
         readPlace: (at) => deps.notePlaces.readPlaceAt({ note: deps.places.askOf(at).note, spot: at.spot }, newFolder(), seedFor),
         settings: deps.settings,
         indentUnit: () => indentUnit(app),
+        ...(deps.source && { source: deps.source }),
     });
     const initial: DestinationAsk | null = place === null
         ? { note: { text: '', picked: null }, heading: deps.settings().taskHeading }

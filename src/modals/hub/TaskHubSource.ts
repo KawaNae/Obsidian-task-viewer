@@ -23,8 +23,8 @@ import { placeFocus } from '../../views/sharedUI/FocusPlacement';
  *   that subtree is the frame every draft is read against
  *   (`SubtreeFrame.open`).
  * - The hub may hold the row for a write of its own (a move being begun, or
- *   under way): the switch to the source is not offered meanwhile, and an
- *   opening under way gives up ({@link hold}).
+ *   under way; a create under way): the switch to the source is not offered
+ *   meanwhile, and an opening under way gives up ({@link hold}).
  */
 
 /** Where the switch is: showing the card, opening the source, or in it. */
@@ -139,7 +139,7 @@ export interface SourceHost {
 export interface RowSourceLink {
     /** The row changed, after the card and the fields are told of it: the switch is drawn again from its seat's row. */
     redraw(): void;
-    /** The host holds the row for a write of its own (a move being begun, or under way), or lets it go: the source does not open meanwhile. */
+    /** The host holds the row for a write of its own (a move being begun, or under way; a create under way), or lets it go: the source does not open meanwhile. */
     hold(held: boolean): void;
 }
 
