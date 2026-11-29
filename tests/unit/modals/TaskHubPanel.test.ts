@@ -4,7 +4,7 @@ import type { PanelHost } from '../../../src/modals/hub/HubHost';
 import type { PlaceFieldsHost } from '../../../src/modals/place/PlaceFields';
 import type { DestinationAsk, PlaceFound, PlaceRead } from '../../../src/services/data/NotePlaces';
 import type { CreatePlace, CreatePlaces, PlaceFacts } from '../../../src/services/data/CreatePlaces';
-import type { NoteSeed } from '../../../src/services/persistence/Notes';
+import type { NoteSeed, NoteSpot } from '../../../src/services/persistence/Notes';
 import type { SourceHost } from '../../../src/modals/hub/TaskHubSource';
 import type { SourceApply } from '../../../src/modals/hub/SourceApply';
 import { SubtreeFrame } from '../../../src/services/persistence/utils/SubtreeFrame';
@@ -182,7 +182,10 @@ function rig(updateTask: () => Promise<WriteAnswer> = async () => ({ written: tr
 }
 
 /** The vault as the place fields name it: no note while they name none. */
-const notePlaces = { readPlace: async (_ask: DestinationAsk, _folder: string, _seedFor: (path: string) => NoteSeed): Promise<PlaceRead> => ({ kind: 'unnamed', why: { ok: false, why: 'empty', at: 'name' } }) };
+const notePlaces = {
+    readPlace: async (_ask: DestinationAsk, _folder: string, _seedFor: (path: string) => NoteSeed): Promise<PlaceRead> => ({ kind: 'unnamed', why: { ok: false, why: 'empty', at: 'name' } }),
+    readPlaceAt: async (_ask: { note: DestinationAsk['note']; spot: NoteSpot }, _folder: string, _seedFor: (path: string) => NoteSeed): Promise<PlaceRead> => FOUND,
+};
 
 /** The places a draft is put in: a daily note, answered at once. */
 const places = {
@@ -404,23 +407,24 @@ describe('the hub on a task not written yet, its place', () => {
         expect(hasFocus()).toBe(false);
     });
 
-    it('tells the form once a create refused ends where the place asked again says the task cannot go', async () => {
+    it('tells the form once a create refused ends where the place, read again as the place\'s fields read it, says the task cannot go', async () => {
         const r = rig();
-        const facts = vi.fn(places.facts);
+        const readPlaceAt = vi.fn(notePlaces.readPlaceAt);
         const create = vi.fn(async (): Promise<WriteAnswer> => ({ written: false, refused: null }));
-        await TaskHubPanel.openDraftHub(r.app, PLACE, {}, { ...r.deps, places: { ...places, facts, create } as unknown as CreatePlaces, notePlaces });
+        await TaskHubPanel.openDraftHub(r.app, PLACE, {}, { ...r.deps, places: { ...places, create } as unknown as CreatePlaces, notePlaces: { ...notePlaces, readPlaceAt } });
         const draft = (forms[0].host as PanelHost).draft()!;
-        await Promise.resolve();
-        await Promise.resolve();
+        const fields = panes[0].opts.host as PlaceFieldsHost;
+        fields.reading();
+        fields.answered({ kind: 'to', place: FOUND });
         expect(draft.canWrite()).toBe(true);
 
-        facts.mockResolvedValueOnce({
-            kind: 'note', path: '2031-01-15.md', spot: { heading: 'Tasks', level: 2, side: 'head' },
-            note: 'existing', seed: 'daily', heading: { kind: 'many', count: 2 }, ignored: false, inherits: {},
-        });
+        readPlaceAt.mockResolvedValueOnce({ ...FOUND, heading: { kind: 'many', count: 2 } });
         draft.write();
         for (let i = 0; i < 6; i++) await Promise.resolve();
 
+        // The note by its path, at the place's own spot, a note not there made as the hub's place makes it.
+        expect(readPlaceAt).toHaveBeenCalledTimes(1);
+        expect(readPlaceAt.mock.calls[0][0]).toEqual({ note: { text: '2031-01-15', picked: '2031-01-15.md' }, spot: PLACE.spot });
         expect(draft.canWrite()).toBe(false);
         expect(forms[0].notWritten).toHaveBeenCalledTimes(1);
     });
@@ -428,7 +432,7 @@ describe('the hub on a task not written yet, its place', () => {
     it('reads the place\'s fields with a new note\'s folder reckoned from no note', async () => {
         const r = rig();
         const readPlace = vi.fn(notePlaces.readPlace);
-        await TaskHubPanel.openDraftHub(r.app, null, {}, { ...r.deps, places, notePlaces: { readPlace } });
+        await TaskHubPanel.openDraftHub(r.app, null, {}, { ...r.deps, places, notePlaces: { ...notePlaces, readPlace } });
         const ask: DestinationAsk = { note: { text: 'Plan', picked: null }, heading: '' };
         await (panes[0].opts.host as PlaceFieldsHost).read(ask);
 
@@ -438,7 +442,7 @@ describe('the hub on a task not written yet, its place', () => {
     it('reads a note not there as the place the hub opened on makes it: the day\'s template in the daily note it opened on, nothing elsewhere', async () => {
         const r = rig();
         const readPlace = vi.fn(notePlaces.readPlace);
-        await TaskHubPanel.openDraftHub(r.app, PLACE, {}, { ...r.deps, places, notePlaces: { readPlace } });
+        await TaskHubPanel.openDraftHub(r.app, PLACE, {}, { ...r.deps, places, notePlaces: { ...notePlaces, readPlace } });
         await (panes[0].opts.host as PlaceFieldsHost).read({ note: { text: 'Plan', picked: null }, heading: '' });
         const seedFor = readPlace.mock.calls[0][2];
 
@@ -446,22 +450,21 @@ describe('the hub on a task not written yet, its place', () => {
         expect(seedFor('Plan.md')).toEqual({ kind: 'empty' });
     });
 
-    it('moves the draft by the place\'s fields: what they answer is read as the place it is put in', async () => {
+    it('moves the draft by the place\'s fields: what they answer is the place it is put in, read nothing more', async () => {
         const r = rig();
         const facts = vi.fn(places.facts);
-        await TaskHubPanel.openDraftHub(r.app, null, {}, { ...r.deps, places: { ...places, facts } as unknown as CreatePlaces, notePlaces });
+        const readPlaceAt = vi.fn(notePlaces.readPlaceAt);
+        await TaskHubPanel.openDraftHub(r.app, null, {}, { ...r.deps, places: { ...places, facts } as unknown as CreatePlaces, notePlaces: { ...notePlaces, readPlaceAt } });
         const host = panes[0].opts.host as PlaceFieldsHost;
         const draft = (forms[0].host as PanelHost).draft()!;
-        expect(facts).not.toHaveBeenCalled();
         expect(draft.canWrite()).toBe(false);
 
         host.reading();
         host.answered({ kind: 'to', place: FOUND });
-        await Promise.resolve();
-        await Promise.resolve();
 
-        expect(facts).toHaveBeenCalledWith(PLACE);
         expect(draft.canWrite()).toBe(true);
+        expect(facts).not.toHaveBeenCalled();
+        expect(readPlaceAt).not.toHaveBeenCalled();
     });
 
     it('lets the form, and the place with it, go as it closes', async () => {

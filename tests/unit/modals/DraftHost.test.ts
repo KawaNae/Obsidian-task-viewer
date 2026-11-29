@@ -4,7 +4,10 @@ import { Notice } from '../mocks/obsidian';
 import { DraftHost, noPlaceIssues, placeIssues, placeText } from '../../../src/modals/hub/DraftHost';
 import type { HubForm } from '../../../src/modals/hub/HubHost';
 import { CreatePlaces, type CreatePlace, type PlaceFacts } from '../../../src/services/data/CreatePlaces';
-import type { NoteDestination, NoteRead, PlaceAnswer } from '../../../src/services/data/NotePlaces';
+import type { NoteDestination, NoteRead, PlaceAnswer, PlaceFound, PlaceRead } from '../../../src/services/data/NotePlaces';
+import type { NoteSpot } from '../../../src/services/persistence/Notes';
+import type { HeadingLookup } from '../../../src/services/persistence/utils/Placement';
+import type { Inheritance } from '../../../src/services/data/Inheritance';
 import { DestinationText } from '../../../src/modals/noteops/DestinationText';
 import type { IndexRefusal } from '../../../src/services/core/RefusalClause';
 import { refusalNotice } from '../../../src/services/core/RefusalClause';
@@ -24,7 +27,8 @@ vi.mock('obsidian', async () => {
  * The host of a hub on a task not written yet. It opens on a place, or on
  * none for the user to choose, and the place fields move it: each answer
  * naming a note is a place by the place it opened on (`fromDestination`),
- * read anew unless it is the place already; an answer naming none leaves it
+ * put where the answer read it unless it is the place already, and a place
+ * in a note it opens on is the fields' first answer; an answer naming none leaves it
  * on no place, saying why, with no create, as an answer that they could not
  * be read does. A create is under way from the press until it is written
  * or not: asked while the fields or the place are being read, the fields
@@ -32,9 +36,9 @@ vi.mock('obsidian', async () => {
  * they answer where it can go, or ends unwritten, why said, where it
  * cannot. What the fields hand on is
  * put over the draft at once and written nowhere; the card and the fields
- * are drawn again once the field handing it on is done. What the place is
- * is asked once the hub has opened, again after a write refused, and only
- * the last answer is taken. A create is offered once the place has answered
+ * are drawn again once the field handing it on is done. A place under a row
+ * is asked once the hub has opened, any place again after a write refused,
+ * and only the last answer is taken. A create is offered once the place has answered
  * and the task can go there; it writes the draft's row once, with no notice,
  * shuts the fields while it is under way, closes the hub once written, and
  * says why above the create and asks the place again once refused. A close
@@ -45,7 +49,19 @@ vi.mock('obsidian', async () => {
 const PLACE: CreatePlace = { kind: 'note', note: { kind: 'daily', date: '2031-01-15' }, spot: { heading: 'Tasks', level: 2, side: 'head' } };
 const SECTION = { heading: 'Tasks', level: 2, side: 'head' as const };
 
-function daily(over: Partial<Extract<PlaceFacts, { kind: 'note' }>> = {}): PlaceFacts {
+/** What a read finds of a note and where in it: what the place fields answer, and what the place is read again as. */
+type Found = Partial<{ path: string; spot: NoteSpot; note: 'existing' | 'new'; seed: 'daily' | 'empty'; heading: HeadingLookup | null; ignored: boolean } & Inheritance>;
+
+/** The daily note there as a read finds it under its heading, a line there inheriting nothing, unless `over` says otherwise; `note: 'new'` one not there, made of `seed`. */
+function daily({ path = '2031-01-15.md', spot = SECTION, note = 'existing', seed = 'daily', ...rest }: Found = {}): PlaceFound {
+    const read = { path, to: { note: { kind: note, path }, spot }, heading: { kind: 'none' } as HeadingLookup | null, headings: [], ignored: false, inherits: {}, ...rest };
+    return note === 'new'
+        ? { kind: 'new', by: 'path', folderMade: null, namesakes: [], seed, ...read }
+        : { kind: 'existing', lines: [], ...read };
+}
+
+/** What a place in a note says, as `placeIssues` and `placeText` take it. */
+function noteFacts(over: Partial<Extract<PlaceFacts, { kind: 'note' }>> = {}): PlaceFacts {
     return { kind: 'note', path: '2031-01-15.md', spot: SECTION, note: 'existing', seed: 'daily', heading: { kind: 'none' }, ignored: false, inherits: {}, ...over };
 }
 
@@ -57,22 +73,29 @@ const settle = async () => { await Promise.resolve(); await Promise.resolve(); a
 /** The places' own reckoning of a note's path and of an answer's place: the daily notes as their settings default. */
 const REAL = new CreatePlaces({ internalPlugins: { getPluginById: () => null } } as never, {} as never, () => DEFAULT_SETTINGS, () => undefined);
 
-/** A host on a place (none: the user chooses) whose answers the test gives, a form and a panel that record what they are told. */
-function rig(seed: Parameters<typeof makeHost>[0] = {}, place: CreatePlace | null = PLACE) {
-    const answers: ((facts: PlaceFacts) => void)[] = [];
+/**
+ * A host on a place (none: the user chooses) whose answers the test gives, a
+ * form and a panel that record what they are told. Opened on a place in a
+ * note, the place fields are reading it, and the first answer is theirs;
+ * every other answer is to the last asking of the place the host made: under
+ * a row (`facts`), or read again after a refusal (`readPlace`).
+ */
+function rig(seed: ConstructorParameters<typeof DraftHost>[1] = {}, place: CreatePlace | null = PLACE) {
+    const answers: ((read: PlaceFacts | PlaceRead) => void)[] = [];
     const writes: ((answer: WriteAnswer) => void)[] = [];
     const rows: NewRow[] = [];
     const told: string[] = [];
     const places = {
         noteOf: vi.fn((at: CreatePlace) => REAL.noteOf(at)),
         fromDestination: vi.fn((to: NoteDestination, openedOn?: CreatePlace) => REAL.fromDestination(to, openedOn)),
-        facts: vi.fn((_at: CreatePlace) => new Promise<PlaceFacts>(resolve => { answers.push(resolve); })),
+        facts: vi.fn((_at: CreatePlace) => new Promise<PlaceFacts>(resolve => { answers.push(resolve as (read: PlaceFacts | PlaceRead) => void); })),
         create: vi.fn((_place: CreatePlace, row: NewRow, _opts: unknown) => {
             rows.push(row);
             return new Promise<WriteAnswer>(resolve => { writes.push(resolve); });
         }),
     };
-    const host = makeHost(seed, places, place);
+    const readPlace = vi.fn((_at: CreatePlace) => new Promise<PlaceRead>(resolve => { answers.push(resolve as (read: PlaceFacts | PlaceRead) => void); }));
+    const host = new DraftHost(place, seed, { places, readPlace, scopeKeys: () => DEFAULT_SETTINGS.scopeKeys });
     const form: HubForm & { said: (string | null)[]; place: (readonly FormIssue<never>[])[] } = {
         said: [],
         place: [],
@@ -92,43 +115,63 @@ function rig(seed: Parameters<typeof makeHost>[0] = {}, place: CreatePlace | nul
         focusPlace: vi.fn(),
     };
     const panel = { redrawPreview: vi.fn(() => { told.push('card'); }), close: vi.fn() };
+    // As the panel builds the hub: the place fields are built, and reading, before the host is attached.
+    let opening = false;
     host.bind(form);
     return {
-        host, form, panel, places, rows, told,
-        open: () => host.attach(panel),
-        answer: async (facts: PlaceFacts = daily()) => { answers.at(-1)!(facts); await settle(); },
-        answerAt: async (at: number, facts: PlaceFacts) => { answers[at](facts); await settle(); },
+        host, form, panel, places, readPlace, rows, told,
+        open: () => {
+            opening = place?.kind === 'note';
+            if (opening) host.reading();
+            host.attach(panel);
+        },
+        answer: async (read: PlaceFacts | PlaceRead = daily()) => {
+            if (opening) {
+                opening = false;
+                host.answered({ kind: 'to', place: read as PlaceFound });
+            } else {
+                answers.at(-1)!(read);
+            }
+            await settle();
+        },
+        answerAt: async (at: number, read: PlaceFacts | PlaceRead) => { answers[at](read); await settle(); },
         write: async (answer: WriteAnswer) => { writes.at(-1)!(answer); await settle(); },
     };
 }
 
-function makeHost(seed: ConstructorParameters<typeof DraftHost>[1], places: ConstructorParameters<typeof DraftHost>[2]['places'], place: CreatePlace | null) {
-    return new DraftHost(place, seed, { places, scopeKeys: () => DEFAULT_SETTINGS.scopeKeys });
-}
-
-/** The place fields' answers: a note by its path and the spot, or why they name none. */
-const to = (path: string, spot: NoteDestination['spot'] = SECTION): PlaceAnswer => ({
-    kind: 'to',
-    place: { kind: 'existing', lines: [], path, to: { note: { kind: 'existing', path }, spot }, heading: { kind: 'none' }, headings: [], ignored: false, inherits: {} },
-});
+/** The place fields' answer naming a note: the daily note there, unless `over` says otherwise. */
+const to = (over: Found = {}): PlaceAnswer => ({ kind: 'to', place: daily(over) });
 const EMPTY: PlaceAnswer = { kind: 'unnamed', why: { ok: false, why: 'empty', at: 'name' } };
 const CHARS: Extract<NoteRead, { kind: 'unnamed' }> = { kind: 'unnamed', why: { ok: false, why: 'chars', chars: '?', at: 'name' } };
 const AMBIGUOUS: Extract<NoteRead, { kind: 'ambiguous' }> = { kind: 'ambiguous', name: 'n', files: [{ path: 'a/n.md' }, { path: 'b/n.md' }] as never };
 const OTHER: CreatePlace = { kind: 'note', note: { kind: 'path', path: 'other.md' }, spot: SECTION };
 const UNREAD: PlaceAnswer = { kind: 'unread' };
+const CHILD: CreatePlace = { kind: 'childOf', taskId: 'parent' };
+const UNDER: PlaceFacts = { kind: 'childOf', parent: '親', path: 'f/n.md', under: 'Work', inherits: {} };
 /** What is said above the create while the place could not be read. */
 const UNREAD_SAID = [{ at: 'form', tone: 'error', text: t('modal.newTask.unread') }];
 
 beforeEach(() => { Notice.messages.length = 0; });
 
 describe('DraftHost', () => {
-    it('asks the place once the hub has opened, and once only', async () => {
+    it('reads nothing of a place in a note as it opens: the place fields\' first answer is the place', async () => {
         const r = rig();
+        r.open();
+        await r.answer();
+        expect(r.places.facts).not.toHaveBeenCalled();
+        expect(r.readPlace).not.toHaveBeenCalled();
+        expect(r.host.canCreate()).toBe(true);
+    });
+
+    it('asks a place under a row once the hub has opened, and once only', async () => {
+        const r = rig({}, CHILD);
         expect(r.places.facts).not.toHaveBeenCalled();
         r.open();
         expect(r.places.facts).toHaveBeenCalledTimes(1);
-        await r.answer();
+        expect(r.places.facts).toHaveBeenLastCalledWith(CHILD);
+        await r.answer(UNDER);
         expect(r.places.facts).toHaveBeenCalledTimes(1);
+        expect(r.host.canCreate()).toBe(true);
     });
 
     it('offers no create until the place has answered, and then says where the task goes', async () => {
@@ -145,10 +188,10 @@ describe('DraftHost', () => {
     });
 
     it('offers no create where the task has no one place: the heading twice, the row gone', async () => {
-        for (const facts of [daily({ heading: { kind: 'many', count: 2 } }), { kind: 'gone', inherits: {} } as PlaceFacts]) {
-            const r = rig();
+        for (const [place, read] of [[PLACE, daily({ heading: { kind: 'many', count: 2 } })], [CHILD, { kind: 'gone', inherits: {} }]] as const) {
+            const r = rig({}, place);
             r.open();
-            await r.answer(facts);
+            await r.answer(read);
             expect(r.host.canCreate()).toBe(false);
             expect(r.form.place.at(-1)?.[0].tone).toBe('error');
             r.host.create();
@@ -168,6 +211,7 @@ describe('DraftHost', () => {
         const r = rig({ startTime: '10:00' });
         r.open();
         void r.host.put({ content: '打った名前' });
+        await settle();
         await r.answer(daily({ inherits: { startDate: '2031-01-10', color: 'red' }, inheritedFrom: { color: 'file' } as never }));
 
         expect(r.host.task()).toMatchObject({ content: '打った名前', startTime: '10:00', file: '2031-01-15.md' });
@@ -180,16 +224,17 @@ describe('DraftHost', () => {
         const r = rig();
         r.open();
         await r.answer();
-        // Refused, and moved before the place answers again: asked twice more.
+        // Refused, and moved before the place answers again: the fields' answer is taken at once.
         r.host.create();
         await r.write({ written: false, refused: REFUSED });
-        r.host.answered(to('other.md'));
-        expect(r.places.facts).toHaveBeenCalledTimes(3);
-
-        await r.answerAt(2, daily({ path: 'other.md', inherits: { color: 'blue' } }));
-        // The second asking's answer comes late: not taken over the third's.
-        await r.answerAt(1, daily({ inherits: { color: 'red' } }));
+        expect(r.readPlace).toHaveBeenCalledTimes(1);
+        r.host.answered(to({ path: 'other.md', inherits: { color: 'blue' } }));
         expect(r.host.task().cascadeContext).toEqual({ color: 'blue' });
+
+        // The asking again after the refusal answers late: not taken over the fields' answer.
+        await r.answerAt(0, daily({ inherits: { color: 'red' } }));
+        expect(r.host.task().cascadeContext).toEqual({ color: 'blue' });
+        expect(r.host.task().file).toBe('other.md');
     });
 
     it('puts what is handed on over the draft at once, writes nothing, and draws it once the field is done', async () => {
@@ -276,7 +321,8 @@ describe('DraftHost', () => {
         expect(r.form.said).toEqual([null, refusalText(REFUSED)]);
         expect(Notice.messages).toEqual([]);
         expect(r.host.shut()).toBeNull();
-        expect(r.places.facts).toHaveBeenCalledTimes(2);
+        expect(r.readPlace).toHaveBeenCalledTimes(1);
+        expect(r.readPlace).toHaveBeenLastCalledWith(PLACE);
         await r.answer();
         expect(r.host.canCreate()).toBe(true);
 
@@ -345,6 +391,7 @@ describe('DraftHost moved by the place fields', () => {
         await settle();
 
         expect(r.places.facts).not.toHaveBeenCalled();
+        expect(r.readPlace).not.toHaveBeenCalled();
         expect(r.form.place.at(-1)).toEqual([{ at: 'form', tone: 'info', text: t('modal.newTask.noNote') }]);
         expect(r.host.canCreate()).toBe(false);
         expect(r.host.task().file).toBe('');
@@ -352,19 +399,19 @@ describe('DraftHost moved by the place fields', () => {
         expect(r.places.create).not.toHaveBeenCalled();
     });
 
-    it('moves the draft to the note an answer names, reads it anew, and creates there', async () => {
+    it('moves the draft to the note an answer names, as the answer read it, reading nothing more, and creates there', async () => {
         const r = rig({ startTime: '10:00' });
         r.open();
         await r.answer();
+        r.told.length = 0;
 
-        r.host.answered(to('other.md'));
+        r.host.answered(to({ path: 'other.md', inherits: { color: 'red' } }));
         expect(r.places.fromDestination).toHaveBeenLastCalledWith({ note: { kind: 'existing', path: 'other.md' }, spot: SECTION }, PLACE);
-        expect(r.places.facts).toHaveBeenCalledTimes(2);
-        expect(r.places.facts).toHaveBeenLastCalledWith(OTHER);
-        await r.answer(daily({ path: 'other.md', inherits: { color: 'red' } }));
+        expect(r.readPlace).not.toHaveBeenCalled();
 
         expect(r.host.task()).toMatchObject({ file: 'other.md', startTime: '10:00', cascadeContext: { color: 'red' } });
-        expect(r.form.place.at(-1)).toEqual(placeIssues(daily({ path: 'other.md' })));
+        expect(r.form.place.at(-1)).toEqual([{ at: 'form', tone: 'info', text: t('modal.newTask.toMade', { note: 'other.md', heading: 'Tasks' }) }]);
+        expect(r.told).toEqual(['form', 'draft:true:false', 'card']);
         r.host.create();
         expect(r.places.create.mock.calls[0][0]).toEqual(OTHER);
     });
@@ -373,30 +420,44 @@ describe('DraftHost moved by the place fields', () => {
         const r = rig();
         r.open();
         await r.answer();
-        r.host.answered(to('other.md'));
-        await r.answer(daily({ path: 'other.md' }));
-        r.host.answered(to('2031-01-15.md', 'end'));
+        r.host.answered(to({ path: 'other.md' }));
+        r.host.answered(to({ spot: 'end', heading: null }));
 
-        expect(r.places.fromDestination.mock.calls.map(([, openedOn]) => openedOn)).toEqual([PLACE, PLACE]);
-        expect(r.places.facts).toHaveBeenLastCalledWith({ ...PLACE, spot: 'end' });
-        await r.answer(daily({ spot: 'end', heading: null }));
+        expect(r.places.fromDestination.mock.calls.map(([, openedOn]) => openedOn)).toEqual([PLACE, PLACE, PLACE]);
         r.host.create();
         expect(r.places.create.mock.calls[0][0]).toEqual({ ...PLACE, spot: 'end' });
     });
 
-    it('reads nothing anew for an answer naming the place it is in', async () => {
+    it('takes nothing of an answer naming the place it is in, read already', async () => {
+        const r = rig();
+        r.open();
+        await r.answer(daily({ inherits: { color: 'red' } }));
+        const said = r.form.place.length;
+        r.told.length = 0;
+        r.host.answered(to({ inherits: { color: 'blue' } }));
+
+        expect(r.host.task().cascadeContext).toEqual({ color: 'red' });
+        expect(r.form.place).toHaveLength(said);
+        expect(r.told).toEqual(['draft:true:false']);
+
+        r.host.answered(to({ path: 'other.md', inherits: { color: 'green' } }));
+        r.host.answered(to({ path: 'other.md', inherits: { color: 'blue' } }));
+        expect(r.host.task().cascadeContext).toEqual({ color: 'green' });
+        expect(r.readPlace).not.toHaveBeenCalled();
+    });
+
+    it('waits for the place it is in while it is read again, taking nothing of the fields\' answer naming it', async () => {
         const r = rig();
         r.open();
         await r.answer();
-        r.host.answered(to('2031-01-15.md'));
-        expect(r.places.facts).toHaveBeenCalledTimes(1);
+        r.host.create();
+        await r.write({ written: false, refused: REFUSED });
+        r.host.reading();
+        r.host.answered(to({ inherits: { color: 'blue' } }));
+        expect(r.host.task().cascadeContext).toBeUndefined();
 
-        r.host.answered(to('other.md'));
-        r.host.answered(to('other.md'));
-        expect(r.places.facts).toHaveBeenCalledTimes(2);
-        await r.answer(daily({ path: 'other.md' }));
-        r.host.answered(to('other.md'));
-        expect(r.places.facts).toHaveBeenCalledTimes(2);
+        await r.answer(daily({ inherits: { color: 'red' } }));
+        expect(r.host.task().cascadeContext).toEqual({ color: 'red' });
     });
 
     it('takes back why a create was refused once it moves', async () => {
@@ -407,7 +468,7 @@ describe('DraftHost moved by the place fields', () => {
         await r.write({ written: false, refused: REFUSED });
         expect(r.form.said.at(-1)).toBe(refusalText(REFUSED));
 
-        r.host.answered(to('other.md'));
+        r.host.answered(to({ path: 'other.md' }));
         expect(r.form.said.at(-1)).toBeNull();
     });
 
@@ -426,7 +487,6 @@ describe('DraftHost moved by the place fields', () => {
             expect(r.form.place.at(-1)).toEqual(issues);
             expect(r.host.canCreate()).toBe(false);
             expect(r.host.task().file).toBe('');
-            expect(r.places.facts).toHaveBeenCalledTimes(1);
             expect(r.told).toEqual(['form', 'draft:false:false', 'card']);
         }
     });
@@ -448,31 +508,26 @@ describe('DraftHost moved by the place fields', () => {
     it('takes no answer to an asking made before it moved to no place', async () => {
         const r = rig();
         r.open();
+        await r.answer();
+        r.host.create();
+        await r.write({ written: false, refused: REFUSED });
         r.host.answered(EMPTY);
         await r.answer();
         expect(r.host.canCreate()).toBe(false);
         expect(r.host.task().file).toBe('');
     });
 
-    it('offers no create where the place it moved to could not be read, saying so, and keeps nothing of the place left', async () => {
-        const r = rig({}, null);
-        r.open();
-        r.host.answered(to('2031-01-15.md'));
-        await r.answer();
-        expect(r.host.task().file).toBe('2031-01-15.md');
+    it('offers no create where a place under a row could not be read, saying so', async () => {
+        const r = rig({}, CHILD);
         r.places.facts.mockImplementationOnce(() => Promise.reject(new Error('unreadable')));
-        r.host.answered(to('other.md'));
+        r.open();
         await settle();
 
         expect(r.host.canCreate()).toBe(false);
         expect(r.form.place.at(-1)).toEqual(UNREAD_SAID);
-        expect(r.host.task().file).toBe('');
         expect(r.told.slice(-3)).toEqual(['form', 'draft:false:false', 'card']);
         r.host.create();
         expect(r.places.create).not.toHaveBeenCalled();
-        // Answered again, it is read again.
-        r.host.answered(to('other.md'));
-        expect(r.places.facts).toHaveBeenCalledTimes(3);
     });
 
     it('keeps the create offered while the fields are read, and a create asked then is under way from the press: the fields shut, read as creating', async () => {
@@ -492,11 +547,7 @@ describe('DraftHost moved by the place fields', () => {
         expect(await r.host.put({ content: '後から' })).toBe(false);
         r.host.create();
 
-        r.host.answered(to('other.md'));
-        expect(r.host.creating()).toBe(true);
-        expect(r.places.create).not.toHaveBeenCalled();
-        await r.answer(daily({ path: 'other.md' }));
-
+        r.host.answered(to({ path: 'other.md' }));
         expect(r.form.write).toHaveBeenCalledTimes(1);
         expect(r.places.create).toHaveBeenCalledTimes(1);
         expect(r.places.create.mock.calls[0][0]).toEqual(OTHER);
@@ -513,7 +564,7 @@ describe('DraftHost moved by the place fields', () => {
         const closing = r.host.closing();
         expect(closing).toBeInstanceOf(Promise);
 
-        r.host.answered(to('2031-01-15.md'));
+        r.host.answered(to());
         await r.write({ written: true });
         expect(await closing).toBe('close');
     });
@@ -539,7 +590,7 @@ describe('DraftHost moved by the place fields', () => {
         // The form's second look finds a date the place's inherits now break: it asks no create.
         vi.mocked(r.form.write).mockImplementationOnce(() => { r.told.push(`form create:${r.host.shut() !== null}`); });
         r.told.length = 0;
-        r.host.answered(to('2031-01-15.md'));
+        r.host.answered(to());
 
         expect(r.form.write).toHaveBeenCalledTimes(1);
         expect(r.places.create).not.toHaveBeenCalled();
@@ -555,7 +606,7 @@ describe('DraftHost moved by the place fields', () => {
         await r.answer();
         r.host.reading();
         r.host.create();
-        r.host.answered(to('2031-01-15.md'));
+        r.host.answered(to());
         expect(r.places.create).toHaveBeenCalledTimes(1);
         expect(r.places.create.mock.calls[0][0]).toEqual(PLACE);
     });
@@ -566,8 +617,7 @@ describe('DraftHost moved by the place fields', () => {
         await r.answer();
         r.host.reading();
         r.host.create();
-        r.host.answered(to('other.md'));
-        await r.answer(daily({ path: 'other.md', heading: { kind: 'many', count: 2 } }));
+        r.host.answered(to({ path: 'other.md', heading: { kind: 'many', count: 2 } }));
 
         expect(r.places.create).not.toHaveBeenCalled();
         expect(r.form.write).not.toHaveBeenCalled();
@@ -589,8 +639,8 @@ describe('DraftHost moved by the place fields', () => {
         expect(r.host.shut()).toBeNull();
         expect(r.form.place.at(-1)).toEqual(noPlaceIssues(EMPTY as Extract<PlaceAnswer, { kind: 'unnamed' }>));
         r.host.reading();
-        r.host.answered(to('other.md'));
-        await r.answer(daily({ path: 'other.md' }));
+        r.host.answered(to({ path: 'other.md' }));
+        expect(r.host.canCreate()).toBe(true);
         expect(r.places.create).not.toHaveBeenCalled();
     });
 
@@ -609,26 +659,11 @@ describe('DraftHost moved by the place fields', () => {
         expect(r.form.place.at(-1)).toEqual(UNREAD_SAID);
         expect(r.host.task().file).toBe('');
 
-        // Typed again, they are read again.
+        // Typed again, the place they answer is taken.
         r.host.reading();
-        r.host.answered(to('2031-01-15.md'));
-        expect(r.places.facts).toHaveBeenCalledTimes(2);
-    });
-
-    it('ends a create that waited for the place it moved to unwritten once that place could not be read', async () => {
-        const r = rig();
-        r.open();
-        await r.answer();
-        r.host.reading();
-        r.host.create();
-        r.places.facts.mockImplementationOnce(() => Promise.reject(new Error('unreadable')));
-        r.host.answered(to('other.md'));
-        await settle();
-
-        expect(r.places.create).not.toHaveBeenCalled();
-        expect(r.host.creating()).toBe(false);
-        expect(r.host.shut()).toBeNull();
-        expect(r.form.place.at(-1)).toEqual(UNREAD_SAID);
+        r.host.answered(to());
+        expect(r.host.canCreate()).toBe(true);
+        expect(r.host.task().file).toBe('2031-01-15.md');
     });
 
     it('keeps the place as last read, the create offered, where asking it again after a refusal fails', async () => {
@@ -636,7 +671,7 @@ describe('DraftHost moved by the place fields', () => {
         r.open();
         await r.answer();
         r.host.create();
-        r.places.facts.mockImplementationOnce(() => Promise.reject(new Error('unreadable')));
+        r.readPlace.mockImplementationOnce(() => Promise.reject(new Error('unreadable')));
         const said = r.form.place.length;
         await r.write({ written: false, refused: REFUSED });
 
@@ -647,13 +682,27 @@ describe('DraftHost moved by the place fields', () => {
         expect(r.told.slice(-2)).toEqual(['draft:true:false', 'unwritten:true:true']);
     });
 
+    it('keeps the place as last read, the create offered, where asking it again after a refusal names no one note', async () => {
+        const r = rig();
+        r.open();
+        await r.answer();
+        r.host.create();
+        const said = r.form.place.length;
+        await r.write({ written: false, refused: REFUSED });
+        await r.answer(AMBIGUOUS);
+
+        expect(r.host.canCreate()).toBe(true);
+        expect(r.form.place).toHaveLength(said);
+        expect(r.host.task().file).toBe('2031-01-15.md');
+    });
+
     it('ends a create that waited for the place asked again after a refusal unwritten once that asking fails, saying so above it', async () => {
         const r = rig();
         r.open();
         await r.answer();
         r.host.create();
         let fail = (_e: Error) => { };
-        r.places.facts.mockImplementationOnce(() => new Promise<PlaceFacts>((_resolve, reject) => { fail = reject; }));
+        r.readPlace.mockImplementationOnce(() => new Promise<PlaceRead>((_resolve, reject) => { fail = reject; }));
         await r.write({ written: false, refused: REFUSED });
         r.host.create();
         expect(r.host.creating()).toBe(true);
@@ -671,17 +720,16 @@ describe('DraftHost moved by the place fields', () => {
         expect(r.form.place).toHaveLength(said);
     });
 
-    it('offers no create while the place it comes back to from no place is read', async () => {
+    it('offers the create at once where it comes back from no place to a place the answer read', async () => {
         const r = rig();
         r.open();
         await r.answer();
         r.host.answered(EMPTY);
-        r.host.answered(to('2031-01-15.md'));
-
-        expect(r.places.facts).toHaveBeenCalledTimes(2);
         expect(r.host.canCreate()).toBe(false);
-        await r.answer();
+        r.host.answered(to({ inherits: { color: 'red' } }));
+
         expect(r.host.canCreate()).toBe(true);
+        expect(r.host.task().cascadeContext).toEqual({ color: 'red' });
     });
 
     it('writes nothing for a create that waited once the hub has closed', async () => {
@@ -691,7 +739,7 @@ describe('DraftHost moved by the place fields', () => {
         r.host.reading();
         r.host.create();
         r.host.dispose();
-        r.host.answered(to('2031-01-15.md'));
+        r.host.answered(to());
         expect(r.places.create).not.toHaveBeenCalled();
         expect(r.host.creating()).toBe(false);
     });
@@ -702,8 +750,8 @@ describe('DraftHost moved by the place fields', () => {
         await r.answer();
         r.host.create();
         r.host.reading();
-        r.host.answered(to('other.md'));
-        expect(r.places.fromDestination).not.toHaveBeenCalled();
+        r.host.answered(to({ path: 'other.md' }));
+        expect(r.places.fromDestination).toHaveBeenCalledTimes(1);
         await r.write({ written: false, refused: REFUSED });
         await r.answer();
         r.host.create();
@@ -714,27 +762,27 @@ describe('DraftHost moved by the place fields', () => {
         closed.open();
         await closed.answer();
         closed.host.dispose();
-        closed.host.answered(to('other.md'));
-        expect(closed.places.fromDestination).not.toHaveBeenCalled();
-        expect(closed.places.facts).toHaveBeenCalledTimes(1);
+        closed.host.answered(to({ path: 'other.md' }));
+        expect(closed.places.fromDestination).toHaveBeenCalledTimes(1);
+        expect(closed.host.task().file).toBe('2031-01-15.md');
     });
 
     it('says it was given something while it is moved from the place it opened on, and not once moved back', async () => {
         const r = rig();
         r.open();
         await r.answer();
-        r.host.answered(to('other.md'));
+        r.host.answered(to({ path: 'other.md' }));
         expect(r.host.changed()).toBe(true);
         r.host.answered(EMPTY);
         expect(r.host.changed()).toBe(true);
-        r.host.answered(to('2031-01-15.md'));
+        r.host.answered(to());
         expect(r.host.changed()).toBe(false);
 
         const none = rig({}, null);
         none.open();
         none.host.answered(EMPTY);
         expect(none.host.changed()).toBe(false);
-        none.host.answered(to('other.md'));
+        none.host.answered(to({ path: 'other.md' }));
         expect(none.host.changed()).toBe(true);
         none.host.answered(CHARS);
         expect(none.host.changed()).toBe(false);
@@ -742,9 +790,6 @@ describe('DraftHost moved by the place fields', () => {
 });
 
 describe('DraftHost under a row', () => {
-    const CHILD: CreatePlace = { kind: 'childOf', taskId: 'parent' };
-    const UNDER: PlaceFacts = { kind: 'childOf', parent: '親', path: 'f/n.md', under: 'Work', inherits: {} };
-
     it('shows nothing of the place until it is read, and then the parent\'s note, the heading it stands under, and the parent', async () => {
         const r = rig({}, CHILD);
         r.open();
@@ -784,8 +829,6 @@ describe('DraftHost under a row', () => {
 describe('DraftHost, a create ending unwritten', () => {
     /** What the form was told of a create ended unwritten, as it was told: whether the fields were open, and whether a create could be asked. */
     const ends = (r: ReturnType<typeof rig>) => r.told.filter(one => one.startsWith('unwritten:'));
-    const CHILD: CreatePlace = { kind: 'childOf', taskId: 'parent' };
-    const UNDER: PlaceFacts = { kind: 'childOf', parent: '親', path: 'f/n.md', under: 'Work', inherits: {} };
 
     it('tells the form once, the fields open and the place read, where a create that waited cannot go: the heading twice', async () => {
         const r = rig();
@@ -793,9 +836,7 @@ describe('DraftHost, a create ending unwritten', () => {
         await r.answer();
         r.host.reading();
         r.host.create();
-        r.host.answered(to('other.md'));
-        expect(ends(r)).toEqual([]);
-        await r.answer(daily({ path: 'other.md', heading: { kind: 'many', count: 2 } }));
+        r.host.answered(to({ path: 'other.md', heading: { kind: 'many', count: 2 } }));
 
         expect(ends(r)).toEqual(['unwritten:true:false']);
         // Told last: after the fields opened and the create was drawn.
@@ -815,19 +856,6 @@ describe('DraftHost, a create ending unwritten', () => {
         }
     });
 
-    it('tells the form once where a create that waited for the place it moved to ends as that place could not be read', async () => {
-        const r = rig();
-        r.open();
-        await r.answer();
-        r.host.reading();
-        r.host.create();
-        r.places.facts.mockImplementationOnce(() => Promise.reject(new Error('unreadable')));
-        r.host.answered(to('other.md'));
-        await settle();
-
-        expect(ends(r)).toEqual(['unwritten:true:false']);
-    });
-
     it('tells the form nothing where a create that waited is asked of the form again and the form finds a field to fix', async () => {
         const r = rig();
         r.open();
@@ -835,7 +863,7 @@ describe('DraftHost, a create ending unwritten', () => {
         r.host.reading();
         r.host.create();
         vi.mocked(r.form.write).mockImplementationOnce(() => { });
-        r.host.answered(to('2031-01-15.md'));
+        r.host.answered(to());
 
         expect(r.host.creating()).toBe(false);
         expect(r.form.notWritten).not.toHaveBeenCalled();
@@ -870,7 +898,7 @@ describe('DraftHost, a create ending unwritten', () => {
         r.open();
         await r.answer();
         r.host.create();
-        r.places.facts.mockImplementationOnce(() => Promise.reject(new Error('unreadable')));
+        r.readPlace.mockImplementationOnce(() => Promise.reject(new Error('unreadable')));
         await r.write({ written: false, refused: REFUSED });
 
         expect(ends(r)).toEqual(['unwritten:true:true']);
@@ -886,7 +914,7 @@ describe('DraftHost, a create ending unwritten', () => {
         await r.answer();
         expect(ends(r)).toEqual([]);
 
-        r.host.answered(to('2031-01-15.md'));
+        r.host.answered(to());
         expect(ends(r)).toEqual(['unwritten:true:true']);
     });
 
@@ -949,8 +977,7 @@ describe('DraftHost, a create ending unwritten', () => {
         const r = rig();
         r.open();
         await r.answer();
-        r.host.answered(to('other.md'));
-        await r.answer(daily({ path: 'other.md', heading: { kind: 'many', count: 2 } }));
+        r.host.answered(to({ path: 'other.md', heading: { kind: 'many', count: 2 } }));
         r.host.answered(EMPTY);
 
         expect(r.form.notWritten).not.toHaveBeenCalled();
@@ -968,7 +995,7 @@ describe('noPlaceIssues', () => {
 
 describe('placeIssues', () => {
     it('says where the line goes, and warns of a note the views do not read', () => {
-        expect(placeIssues(daily({ ignored: true }))).toEqual([
+        expect(placeIssues(noteFacts({ ignored: true }))).toEqual([
             { at: 'form', tone: 'info', text: t('modal.newTask.toMade', { note: '2031-01-15.md', heading: 'Tasks' }) },
             { at: 'form', tone: 'warning', text: t('modal.newTask.ignored', { note: '2031-01-15.md' }) },
         ]);
@@ -978,18 +1005,18 @@ describe('placeIssues', () => {
 describe('placeText', () => {
     it('says each place by where the line goes', () => {
         const vars = { note: '2031-01-15.md', heading: 'Tasks' };
-        expect(placeText(daily({ note: 'new', heading: { kind: 'one', heading: {} as never } }))).toEqual({ text: t('modal.newTask.toNew', vars), tone: 'info' });
-        expect(placeText(daily({ heading: { kind: 'one', heading: {} as never } }))).toEqual({ text: t('modal.newTask.toHead', vars), tone: 'info' });
-        expect(placeText(daily({ heading: { kind: 'one', heading: {} as never }, spot: { ...SECTION, side: 'end' } }))).toEqual({ text: t('modal.newTask.toEnd', vars), tone: 'info' });
-        expect(placeText(daily())).toEqual({ text: t('modal.newTask.toMade', vars), tone: 'info' });
-        expect(placeText(daily({ heading: { kind: 'many', count: 2 } }))).toEqual({ text: t('modal.newTask.headings', { ...vars, count: '2' }), tone: 'error' });
+        expect(placeText(noteFacts({ note: 'new', heading: { kind: 'one', heading: {} as never } }))).toEqual({ text: t('modal.newTask.toNew', vars), tone: 'info' });
+        expect(placeText(noteFacts({ heading: { kind: 'one', heading: {} as never } }))).toEqual({ text: t('modal.newTask.toHead', vars), tone: 'info' });
+        expect(placeText(noteFacts({ heading: { kind: 'one', heading: {} as never }, spot: { ...SECTION, side: 'end' } }))).toEqual({ text: t('modal.newTask.toEnd', vars), tone: 'info' });
+        expect(placeText(noteFacts())).toEqual({ text: t('modal.newTask.toMade', vars), tone: 'info' });
+        expect(placeText(noteFacts({ heading: { kind: 'many', count: 2 } }))).toEqual({ text: t('modal.newTask.headings', { ...vars, count: '2' }), tone: 'error' });
         expect(placeText({ kind: 'childOf', parent: '親', path: 'n.md', under: null, inherits: {} })).toEqual({ text: t('modal.newTask.toChild', { parent: '親' }), tone: 'info' });
         expect(placeText({ kind: 'gone', inherits: {} })).toEqual({ text: t('modal.newTask.gone'), tone: 'error' });
     });
 
     it('says the end of a note, and a note made for the line: empty as a warning, as the day\'s daily note as any place', () => {
         const note = { note: 'n.md' };
-        const at = (over: Partial<Extract<PlaceFacts, { kind: 'note' }>>) => placeText(daily({ path: 'n.md', seed: 'empty', ...over }));
+        const at = (over: Partial<Extract<PlaceFacts, { kind: 'note' }>>) => placeText(noteFacts({ path: 'n.md', seed: 'empty', ...over }));
         expect(at({ spot: 'end', heading: null })).toEqual({ text: t('modal.newTask.toNoteEnd', note), tone: 'info' });
         expect(at({ spot: 'end', heading: null, note: 'new' })).toEqual({ text: t('modal.newTask.toNewNoteEnd', note), tone: 'warning' });
         expect(at({ spot: 'end', heading: null, note: 'new', seed: 'daily' })).toEqual({ text: t('modal.newTask.toNewEnd', note), tone: 'info' });

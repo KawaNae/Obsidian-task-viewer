@@ -1,12 +1,11 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import realMoment from 'moment';
-import { TFile } from 'obsidian';
-import { DraftHost } from '../../../src/modals/hub/DraftHost';
+import type { TFile } from 'obsidian';
 import type { HubForm } from '../../../src/modals/hub/HubHost';
 import { PlaceFields, type PlaceViewState } from '../../../src/modals/place/PlaceFields';
+import { draftHostOf } from '../../../src/modals/hub/TaskHubPanel';
 import { CreatePlaces, type CreatePlace } from '../../../src/services/data/CreatePlaces';
-import { NoteName } from '../../../src/services/data/NoteName';
-import { NotePlaces, type DestinationAsk } from '../../../src/services/data/NotePlaces';
+import { NotePlaces } from '../../../src/services/data/NotePlaces';
 import type { IndexRefusal } from '../../../src/services/core/RefusalClause';
 import type { FormIssue } from '../../../src/modals/form/FormIssue';
 import { refusalText, type WriteAnswer } from '../../../src/services/operations/WriteAnswer';
@@ -20,8 +19,8 @@ vi.mock('obsidian', async () => {
 });
 
 /**
- * The hub on a task not written yet as its entry wires it: its place fields
- * (`PlaceFields`) read the vault and tell its host (`DraftHost`), which
+ * The hub on a task not written yet as its entry wires it (`draftHostOf`):
+ * its place fields (`PlaceFields`) read the vault and tell its host (`DraftHost`), which
  * moves the draft and writes it, over one vault whose reads the test may
  * hold. What the form is told, and in which order, is what the user sees:
  * the create offered as it was while the fields are read, a create pressed
@@ -62,22 +61,23 @@ async function rig(files: Record<string, string>, place: (p: CreatePlaces) => Cr
         failing--;
         return Promise.reject(new Error('unreadable'));
     };
-    vault.read = (file) => (hold ? new Promise<void>(go => { held.push(go); }).then(() => reading(file)) : reading(file));
+    let reads = 0;
+    vault.read = (file) => {
+        reads++;
+        return hold ? new Promise<void>(go => { held.push(go); }).then(() => reading(file)) : reading(file);
+    };
 
     const places = new CreatePlaces(session.app, session.ops, () => DEFAULT_SETTINGS, (id) => session.index.getTask(id));
     const notePlaces = new NotePlaces(session.app, () => DEFAULT_SETTINGS);
     const refusals: WriteAnswer[] = [];
-    const creates = {
-        facts: places.facts.bind(places),
-        noteOf: places.noteOf.bind(places),
-        fromDestination: places.fromDestination.bind(places),
+    // The places, their writes refused as the test says first.
+    const creates: CreatePlaces = Object.assign(Object.create(places) as CreatePlaces, {
         create: (...args: Parameters<CreatePlaces['create']>) => {
             const refused = refusals.shift();
             return refused ? Promise.resolve(refused) : places.create(...args);
         },
-    };
-    const opened = place(places);
-    const host = new DraftHost(opened, {}, { places: creates, scopeKeys: () => DEFAULT_SETTINGS.scopeKeys });
+    });
+    const { host, fields: opens } = draftHostOf(session.app, place(places), {}, { places: creates, notePlaces, settings: () => DEFAULT_SETTINGS });
 
     const told: string[] = [];
     const form: HubForm & { said: (string | null)[]; place: (readonly FormIssue<never>[])[] } = {
@@ -100,14 +100,7 @@ async function rig(files: Record<string, string>, place: (p: CreatePlaces) => Cr
 
     // As the panel builds the hub: the fields first, the form bound, then the host attached.
     const states: PlaceViewState[] = [];
-    const initial: DestinationAsk = opened === null
-        ? { note: typed(''), heading: DEFAULT_SETTINGS.taskHeading }
-        : places.askOf(opened as Extract<CreatePlace, { kind: 'note' }>);
-    const fields = new PlaceFields(initial, {
-        read: (ask) => notePlaces.readPlace(ask, NoteName.defaultFolder(session.app, ''), path => places.seedAt(path, opened ?? undefined)),
-        reading: () => host.reading(),
-        answered: (answer) => host.answered(answer),
-    }, { render: (state) => { states.push(state); } });
+    const fields = new PlaceFields(opens!.initial, opens!.host, { render: (state) => { states.push(state); } });
     host.bind(form);
     host.attach(panel);
 
@@ -123,6 +116,7 @@ async function rig(files: Record<string, string>, place: (p: CreatePlaces) => Cr
         contents, host, form, panel, told, fields, refusals,
         holdReads: () => { hold = true; },
         failReads: (count: number) => { failing = count; },
+        reads: () => reads,
         release: async () => { await release(); hold = false; await release(); },
         type: (note: string, heading = 'Tasks') => fields.fieldsChanged({ note: typed(note), heading }),
         under: () => states.at(-1) ?? { headings: [], issues: [] },
@@ -158,6 +152,15 @@ describe('the hub on a task not written yet, its place fields read over a vault'
         expect(r.told).toEqual(['form', 'draft:true:false', 'card']);
         expect(r.host.task()).toMatchObject({ file: 'other.md', cascadeContext: { color: 'blue' } });
         expect(r.form.place.at(-1)).toEqual([{ at: 'form', tone: 'info', text: t('modal.newTask.toHead', { note: 'other.md', heading: 'Tasks' }) }]);
+    });
+
+    it('reads the note once as the fields open on it, and once each time they are typed in', async () => {
+        const r = await rig(VAULT, p => p.dailyNote(DAY));
+        await r.release();
+        expect(r.reads()).toBe(1);
+        r.type('other');
+        await r.release();
+        expect(r.reads()).toBe(2);
     });
 
     it('a create pressed while the fields are read waits for them, the fields shut, and creates where they answer', async () => {

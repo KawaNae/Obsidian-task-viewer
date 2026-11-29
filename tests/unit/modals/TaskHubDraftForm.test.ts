@@ -113,7 +113,7 @@ async function setUp(seed: DraftSeed = {}, opts: { hold?: boolean; facts?: Place
     const app = { keymap: { pushScope: () => { }, popScope: () => { } } } as never;
     const plugin = { settings: DEFAULT_SETTINGS, menuPresenter: { present } } as never;
     const index = { getTasks: () => [], getTask: () => undefined, onChange: () => () => { } } as never;
-    const host = new DraftHost(PLACE, seed, { places, scopeKeys: () => DEFAULT_SETTINGS.scopeKeys });
+    const host = new DraftHost(PLACE, seed, { places, readPlace: () => { throw new Error('a place under a row is not read as the place fields read it'); }, scopeKeys: () => DEFAULT_SETTINGS.scopeKeys });
     const closes: CloseAnswer[] = [];
     // Where the task goes, as an entry builds it: a group of one field at the
     // end of what it is given, and the element it was given.

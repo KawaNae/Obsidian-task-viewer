@@ -134,20 +134,27 @@ export class NotePlaces {
      * names the note's end.
      */
     async readFields(ask: DestinationAsk, newFolder: string): Promise<NoteRead> {
-        const heading = ask.heading.trim();
-        const spot: NoteSpot = heading === '' ? 'end' : Destination.sectionNamed(heading, this.getSettings());
-        return this.read({ note: ask.note, spot }, newFolder);
+        return this.read(this.placeAsk(ask), newFolder);
     }
 
     /**
      * What the destination fields name (see {@link PlaceRead}), read once:
      * the note as {@link readFields} reads it, and what a line put where the
-     * fields say inherits there (`inheritanceAt`). A note not there is read
-     * as the lines `seedFor` its path says it is made of (`Notes.seedOf`),
-     * which is what the write that makes it makes it of.
+     * fields say inherits there, as {@link readPlaceAt} reads them.
      */
-    async readPlace(ask: DestinationAsk, newFolder: string, seedFor: (path: string) => NoteSeed): Promise<PlaceRead> {
-        const read = await this.readFields(ask, newFolder);
+    readPlace(ask: DestinationAsk, newFolder: string, seedFor: (path: string) => NoteSeed): Promise<PlaceRead> {
+        return this.readPlaceAt(this.placeAsk(ask), newFolder, seedFor);
+    }
+
+    /**
+     * What `ask` names (see {@link PlaceRead}), read once: the note as
+     * {@link read} reads it, and what a line put where `ask` says inherits
+     * there (`inheritanceAt`). A note not there is read as the lines
+     * `seedFor` its path says it is made of (`Notes.seedOf`), which is what
+     * the write that makes it makes it of.
+     */
+    async readPlaceAt(ask: PlaceAsk, newFolder: string, seedFor: (path: string) => NoteSeed): Promise<PlaceRead> {
+        const read = await this.read(ask, newFolder);
         if (read.kind === 'unnamed' || read.kind === 'ambiguous') return read;
         const settings = this.getSettings();
         const { spot } = read.to;
@@ -155,6 +162,12 @@ export class NotePlaces {
         const seed = seedFor(read.path);
         const { lines } = splitLines(await seedOf(this.app, seed));
         return { ...read, ...spotIn(lines, spot, settings), seed: seed.kind, ...inheritanceAt(lines, spot, settings, read.path) };
+    }
+
+    /** The destination the fields name: the heading typed names its section, at the settings' level and side; none, the note's end. */
+    private placeAsk(ask: DestinationAsk): PlaceAsk {
+        const heading = ask.heading.trim();
+        return { note: ask.note, spot: heading === '' ? 'end' : Destination.sectionNamed(heading, this.getSettings()) };
     }
 
     /**
