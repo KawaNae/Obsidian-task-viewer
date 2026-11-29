@@ -29,7 +29,7 @@ function stand(body: FocusEl, el: FocusEl, at: { offset: number; height: number 
     });
 }
 
-function setUp(card: { offset: number; height: number }, pane: { offset: number; height: number }) {
+function setUp(card: { offset: number; height: number }, pane: { offset: number; height: number }, withFoot = true) {
     const doc = new FocusDoc();
     const root = doc.root();
     const head = root.createDiv();
@@ -49,7 +49,7 @@ function setUp(card: { offset: number; height: number }, pane: { offset: number;
     stand(body, paneEl, pane);
     const actions: SourceViewActions = {
         enter: vi.fn(), back: vi.fn(), draftText: () => null,
-        cancel: vi.fn(), apply: vi.fn(), discard: vi.fn(), keep: vi.fn(),
+        ...(withFoot && { foot: { cancel: vi.fn(), apply: vi.fn(), discard: vi.fn(), keep: vi.fn() } }),
     };
     const view = new TaskHubSourceView({} as never, {
         toggle: asEl(toggle), shut: asEl(shut), card: asEl(cardEl), pane: asEl(paneEl), foot: asEl(foot), body: asEl(body),
@@ -61,7 +61,7 @@ function setUp(card: { offset: number; height: number }, pane: { offset: number;
     const shown = (el: FocusEl) => el.style.display !== 'none';
     const viewButton = toggle.findAll('task-hub__mode-button')[0];
     view.render(state(false));
-    return { view, body, card: cardEl, pane: paneEl, state, shown, actions, viewButton };
+    return { view, body, card: cardEl, pane: paneEl, foot, state, shown, actions, viewButton, seat };
 }
 
 describe('the card and the source swapped by the switch on the title\'s line', () => {
@@ -119,5 +119,26 @@ describe('the card and the source swapped by the switch on the title\'s line', (
         expect(s.actions.back).toHaveBeenCalledTimes(1);
         expect(s.shown(s.pane)).toBe(true);
         expect(s.body.scrollTop).toBe(120);
+    });
+});
+
+describe('the row of controls under the editor', () => {
+    it('stands in the overlay\'s foot, shown while the seat has a row, the lost row offering a discard as the seat says', () => {
+        const s = setUp({ offset: 120, height: 200 }, { offset: 120, height: 150 });
+        const row = s.foot.findAll('task-hub__source-actions');
+        expect(row).toHaveLength(1);
+        s.view.render(s.state(true, { seat: { ...s.seat, foot: { act: true }, lost: { why: 'gone', discard: true } } }));
+        expect(row[0].hidden).toBe(false);
+        expect(s.pane.findAll('mod-warning')).toHaveLength(1);
+        s.view.render(s.state(true));
+        expect(row[0].hidden).toBe(true);
+    });
+
+    it('is not there, nor a discard on the lost row, where no seat of the hub has one', () => {
+        const s = setUp({ offset: 120, height: 200 }, { offset: 120, height: 150 }, false);
+        s.view.render(s.state(true, { seat: { ...s.seat, lost: { why: 'gone', discard: false } } }));
+        s.view.asked();
+        expect(s.foot.findAll('task-hub__source-actions')).toHaveLength(0);
+        expect(s.pane.findAll('mod-warning')).toHaveLength(0);
     });
 });

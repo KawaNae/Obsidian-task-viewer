@@ -10,9 +10,9 @@ import type { SourceSurface, SourceViewState } from './TaskHubSource';
 import type { SourceSlots } from './TaskHubPanel';
 
 /**
- * What the view's controls do: the switch's (`TaskHubSource`), and those of
- * the seat whose row of buttons and lost row's discard the view draws
- * (`SourceApply`), shown only while the seat's answer says so (`SeatView`).
+ * What the view's controls do: the switch's (`TaskHubSource`), and, where
+ * the hub has a seat with a row of buttons (`SourceApply`), that seat's
+ * ({@link SourceFootActions}).
  */
 export interface SourceViewActions {
     enter(): void;
@@ -20,7 +20,17 @@ export interface SourceViewActions {
     back(): void;
     /** The draft as the file's lines, to copy; null when none is open. */
     draftText(): string | null;
-    /** The seat's row: cancel, apply, and the answers of its question. */
+    /** The seat with a row of buttons; left out where no seat of the hub has one, and none is drawn. */
+    foot?: SourceFootActions;
+}
+
+/**
+ * What the row of buttons under the editor and the lost row's discard do,
+ * of the seat that has them, shown only while the seat's answer says so
+ * (`SeatView.foot`, `SeatView.lost`).
+ */
+export interface SourceFootActions {
+    /** Cancel, apply, and the answers of the seat's question. */
     cancel(): void;
     apply(): void;
     discard(): void;
@@ -56,7 +66,8 @@ export interface SourceViewActions {
  * asks whether to throw the draft away as every form's row does, shown while
  * the seat has a row (`SeatView.foot`). It stands in the overlay's foot
  * (`OverlayFrame`), after the form's row, which shows on a row only while it
- * asks.
+ * asks. A hub whose seats have no row of buttons (`SourceViewActions.foot`
+ * left out) has no row of controls, nor a discard on the lost row.
  */
 export class TaskHubSourceView implements SourceSurface {
     private readonly viewBtn: HTMLButtonElement;
@@ -69,10 +80,10 @@ export class TaskHubSourceView implements SourceSurface {
     private readonly issues: IssueBoard<never>;
     private readonly lostEl: HTMLElement;
     private readonly lostWhy: HTMLElement;
-    private readonly lostDiscardBtn: HTMLButtonElement;
-    /** Where the row of controls stands, in the overlay's foot: hidden while the card shows. */
-    private readonly actionsHost: HTMLElement;
-    private readonly actions: FormActions;
+    /** The lost row's discard; none without a seat with a row of buttons. */
+    private readonly lostDiscardBtn: HTMLButtonElement | null = null;
+    /** The row of controls, and where it stands, in the overlay's foot (hidden while the card shows); none without a seat with a row of buttons. */
+    private readonly foot: { host: HTMLElement; actions: FormActions } | null = null;
 
     private readonly card: HTMLElement;
     /** The overlay's body, which scrolls: the card and the source's place stand in it. */
@@ -118,15 +129,20 @@ export class TaskHubSourceView implements SourceSurface {
                 () => new Notice(t('modal.hub.source.copyFailed')),
             );
         });
+        const seat = actions.foot;
+        if (!seat) return;
         this.lostDiscardBtn = this.lostEl.createEl('button', { cls: 'mod-warning', text: t('modal.draft.discard'), attr: { type: 'button' } });
-        this.lostDiscardBtn.addEventListener('click', () => actions.discard());
+        this.lostDiscardBtn.addEventListener('click', () => seat.discard());
 
-        this.actionsHost = foot.createDiv({ cls: 'task-hub__source-actions' });
-        this.actions = new FormActions(this.actionsHost, {
-            cancel: { run: () => actions.cancel() },
-            actions: [{ label: t('modal.hub.source.apply'), busyLabel: t('modal.hub.source.applying'), tone: 'cta', run: () => actions.apply() }],
-            ask: { discardLabel: t('modal.draft.discard'), keepLabel: t('modal.draft.keep'), discard: () => actions.discard(), keep: () => actions.keep() },
-        });
+        const host = foot.createDiv({ cls: 'task-hub__source-actions' });
+        this.foot = {
+            host,
+            actions: new FormActions(host, {
+                cancel: { run: () => seat.cancel() },
+                actions: [{ label: t('modal.hub.source.apply'), busyLabel: t('modal.hub.source.applying'), tone: 'cta', run: () => seat.apply() }],
+                ask: { discardLabel: t('modal.draft.discard'), keepLabel: t('modal.draft.keep'), discard: () => seat.discard(), keep: () => seat.keep() },
+            }),
+        };
     }
 
     openEditor(frame: SubtreeFrame, hooks: EditorOnHooks): DraftEditor {
@@ -153,17 +169,8 @@ export class TaskHubSourceView implements SourceSurface {
         this.pane.toggleClass('tv-source-drafts--asking', asking);
         this.lostEl.toggle(seat?.lost != null);
         this.lostWhy.setText(seat?.lost?.why ?? '');
-        this.lostDiscardBtn.toggle(seat?.lost?.discard ?? false);
-        this.actions.render({
-            busy,
-            ctaEnabled: open && !busy,
-            ask: asking ? t('modal.draft.discardAsk') : null,
-        });
-        this.actions.cancelButton.disabled = !asking && (!open || busy);
-        // Asked, the apply stays offered: applying withdraws the question.
-        this.actions.showAct(seat?.foot?.act ?? false);
-        // Hidden by its attribute, which the overlay's foot reads to show or not (`OverlayFrame`).
-        this.actionsHost.hidden = !seat?.foot;
+        this.lostDiscardBtn?.toggle(seat?.lost?.discard ?? false);
+        this.renderFoot(state, open, busy, asking);
 
         if (open !== this.sourceShown) {
             this.sourceShown = open;
@@ -171,9 +178,26 @@ export class TaskHubSourceView implements SourceSurface {
         }
     }
 
+    /** The row of controls, as the seat's answer says (`SeatView.foot`); nothing without one. */
+    private renderFoot(state: SourceViewState, open: boolean, busy: boolean, asking: boolean): void {
+        if (!this.foot) return;
+        const { host, actions } = this.foot;
+        const seat = state.seat;
+        actions.render({
+            busy,
+            ctaEnabled: open && !busy,
+            ask: asking ? t('modal.draft.discardAsk') : null,
+        });
+        actions.cancelButton.disabled = !asking && (!open || busy);
+        // Asked, the apply stays offered: applying withdraws the question.
+        actions.showAct(seat?.foot?.act ?? false);
+        // Hidden by its attribute, which the overlay's foot reads to show or not (`OverlayFrame`).
+        host.hidden = !seat?.foot;
+    }
+
     /** Asked, first or again: back takes the focus, where cancel was. */
     asked(): void {
-        this.actions.focusKeep();
+        this.foot?.actions.focusKeep();
     }
 }
 

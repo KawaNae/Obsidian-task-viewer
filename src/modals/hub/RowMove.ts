@@ -11,15 +11,13 @@ import { withPlace, type DraftAt } from '../../services/data/TaskDraft';
 import type { SubtreeReplacement } from '../../services/persistence/TaskOps';
 import { splitLines } from '../../services/persistence/FileLines';
 import type { NoteSpot, NoteValue } from '../../services/persistence/Notes';
-import { refusalText } from '../../services/operations/WriteAnswer';
 import { logWarn } from '../../log/log';
-import { SubtreeFrame } from '../../services/persistence/utils/SubtreeFrame';
 import type { FormIssue } from '../form/FormIssue';
 import { SendDialog, initialAsk, type RowStand, type SendHost, type SendSurface, type SendViewState } from '../noteops/SendDialog';
 import type { PlaceFieldsHost } from '../place/PlaceFields';
 import type { HubDraft, HubShut } from './HubHost';
 import { MovePlans, type MoveChoice, type MoveKey, type MovePlace, type MovePlan, type MoveShown, type MoveStep } from './MovePlan';
-import { MoveSource } from './MoveSource';
+import { DraftSource, draftRefusal } from './DraftSource';
 
 /**
  * What the fields of where the row goes open with: where it stands now (its
@@ -91,7 +89,7 @@ export interface MoveDeps {
  * draft as the row's replacement). It is the hub's write while it lasts
  * (`HubDraft`: [Move]), and the send's host (`SendHost`). The source mode
  * shows the draft as text meanwhile, on the move's seat (`seat`,
- * `MoveSource`): what is typed there goes into the draft, not a note.
+ * `DraftSource`): what is typed there goes into the draft, not a note.
  *
  * - It opens on `preview`, a row the disk holds as the index's copy reads
  *   it (`NoteOps.previewSend`): the draft opens as that row, and the send
@@ -148,7 +146,7 @@ export class RowMove implements HubDraft, SendHost, SendSurface, PlaceFieldsHost
     /** The fields of where the row goes as it opened. */
     readonly initial: DestinationAsk;
     /** The source's seat while the move lasts: the draft as text. */
-    readonly seat: MoveSource;
+    readonly seat: DraftSource;
     private readonly draft: RowDraft;
     /** The plan of the move: which keys the place makes a difference to, and each one's choice and value. */
     private plan: MovePlan;
@@ -210,7 +208,7 @@ export class RowMove implements HubDraft, SendHost, SendSurface, PlaceFieldsHost
             : initialAsk(preview);
         this.ask = this.initial;
         const host = deps.host;
-        this.seat = new MoveSource(this.draft, {
+        this.seat = new DraftSource(this.draft, {
             sending: () => this.sending,
             stale: () => this.stale !== null,
             // Where the move writes the text: a link spelt from there
@@ -309,23 +307,18 @@ export class RowMove implements HubDraft, SendHost, SendSurface, PlaceFieldsHost
     }
 
     /**
-     * Why a change was not taken into the draft, as a write refused for it
-     * is said. A property's lines are told by where they stand under the
-     * row: the draft's lines are on no disk, and the row's line in the note
-     * is not where they would be found. They are mended in the source, or,
-     * where the source does not open on the draft, in the editor once the
+     * Why a change was not taken into the draft, as the source's seat says
+     * it (`draftRefusal`), of the row as the disk holds it. A property's
+     * lines the source does not open on are mended in the editor once the
      * move is thrown away.
      */
     private refusalOf(refused: RowDraftRefusal): string {
-        if (refused.kind === 'not-task') return t('modal.hub.source.notTask');
-        if (refused.kind === 'property') {
-            const opens = SubtreeFrame.open(this.draft.subtree(), this.deps.unit).open;
-            return t(opens ? 'modal.hub.move.refusedProperty' : 'modal.hub.move.refusedPropertyShut', {
-                key: refused.key,
-                line: String(refused.line - this.row.line),
-            });
-        }
-        return refusalText({ file: this.row.file, reason: refused, subject: this.row.content });
+        return draftRefusal(this.draft, refused, {
+            file: this.row.file,
+            subject: this.row.content,
+            unit: this.deps.unit,
+            shut: (vars) => t('modal.hub.move.refusedPropertyShut', vars),
+        });
     }
 
     /**
@@ -336,7 +329,7 @@ export class RowMove implements HubDraft, SendHost, SendSurface, PlaceFieldsHost
      */
     shut(): HubShut | null {
         if (this.sending) return { reach: 'form', why: t('modal.hub.move.formShut') };
-        if (this.seat.isOpen()) return { reach: 'fields', why: t('modal.hub.move.sourceShut') };
+        if (this.seat.isOpen()) return { reach: 'fields', why: t('modal.hub.source.fieldsShut') };
         return null;
     }
 

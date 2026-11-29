@@ -220,10 +220,12 @@ export class TaskHubPanel {
                 enter: () => { void source?.enter(); },
                 back: () => source?.back(),
                 draftText: () => source?.draftText() ?? null,
-                cancel: () => apply.back(),
-                apply: () => { void apply.apply(); },
-                discard: () => apply.discard(),
-                keep: () => apply.keep(),
+                foot: {
+                    cancel: () => apply.back(),
+                    apply: () => { void apply.apply(); },
+                    discard: () => apply.discard(),
+                    keep: () => apply.keep(),
+                },
             });
             source = new TaskHubSource({ seat: () => host.seat(), indentUnit: () => indentUnit(app) }, view);
             return source;

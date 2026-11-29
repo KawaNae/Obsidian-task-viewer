@@ -14,7 +14,7 @@ import type { FormIssue } from '../../../src/modals/form/FormIssue';
 import { movePlaceOf } from '../helpers/movePlace';
 
 /**
- * The source mode while the hub moves a row (`MoveSource`, the move's seat):
+ * The source mode while the hub moves a row (`DraftSource`, the move's seat):
  * the real host, move, draft and send over a vault, the real switch
  * (`TaskHubSource`) on an editor the test types in, and a form that records
  * what it was told. The text is the move's draft: it opens on it, goes back
@@ -143,7 +143,7 @@ describe('opening the source in a move', () => {
         expect(h.form.putTyped).toHaveBeenCalled();
         expect(h.state().phase).toBe('source');
         expect(h.editor().frame.base).toEqual(['- [ ] Renamed @2026-11-26', '    - [ ] a', '    - [ ] b']);
-        expect(h.host.shut()).toEqual({ reach: 'fields', why: t('modal.hub.move.sourceShut') });
+        expect(h.host.shut()).toEqual({ reach: 'fields', why: t('modal.hub.source.fieldsShut') });
         expect(h.told.at(-1)).toBe('shut');
     });
 
@@ -435,7 +435,7 @@ describe('a field\'s change refused over a property in a move', () => {
         const h = await open(['# Tasks', '- [ ] Row', '\t- tv-color:: red', '\t- tv-color:: green', '# Done', '']);
         await h.begin();
         expect(await h.host.put({ color: 'blue' })).toBe('dropped');
-        expect(h.put.at(-1)).toBe(t('modal.hub.move.refusedProperty', { key: 'tv-color', line: '1' }));
+        expect(h.put.at(-1)).toBe(t('modal.hub.source.refusedProperty', { key: 'tv-color', line: '1' }));
 
         const g = await open(['# Tasks', '- [ ] Row', '  going on', '\t- tv-color:: red', '\t- tv-color:: green', '# Done', '']);
         await g.begin();

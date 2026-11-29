@@ -169,7 +169,7 @@ describe('the source opened while the hub moves a row', () => {
                 children: '- [ ] 子a\n- [ ] 子b',
                 message: null,
                 focused: 'parent',
-                shut: [tr('modal.hub.move.sourceShut')],
+                shut: [tr('modal.hub.source.fieldsShut')],
                 name: true,
                 place: [true, true],
                 foot: ['tv-form__buttons'],
@@ -515,7 +515,7 @@ describe('the source of a hub the card\'s menu opened in a move', () => {
         expect(seen).toEqual({
             opened: {
                 open: true, parent: '- [ ] 動かす行', children: '- [ ] 子a\n- [ ] 子b', message: null, focused: 'parent',
-                shut: [tr('modal.hub.move.sourceShut')], name: true, place: [true, true],
+                shut: [tr('modal.hub.source.fieldsShut')], name: true, place: [true, true],
                 buttons: [tr('modal.cancel'), tr('modal.send.send')],
             },
             card: true,
