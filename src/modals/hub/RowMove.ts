@@ -170,7 +170,11 @@ export class RowMove implements HubDraft, SendHost, SendSurface, PlaceFieldsHost
     private judgedTaken = true;
     /** The hub closed, or the move was thrown away: an answer that comes after comes to nothing. */
     private disposed = false;
-    /** A place was answered while the source was open, and the draft not filled for it: it is read again as the source goes back. */
+    /**
+     * The last place answered came while the source was open, and the draft
+     * was not filled for it: no move is asked until it is read again, as the
+     * source goes back, and filled for.
+     */
     private unfilled = false;
 
     constructor(private readonly preview: SendPreview, start: MoveStart, private readonly deps: MoveDeps) {
@@ -307,7 +311,9 @@ export class RowMove implements HubDraft, SendHost, SendSurface, PlaceFieldsHost
      * is of the draft filled; then the card and the fields draw it. An
      * answer naming no one place leaves the draft where it was. A fill that
      * throws is told the send as a place not read: no move is asked to a
-     * place the draft is not filled for.
+     * place the draft is not filled for. Nor is one to a place the draft
+     * waits to be filled for until the source goes back: the send is not
+     * told, and stays waiting for the answer, what the last said kept.
      */
     answered(answer: PlaceAnswer): void {
         if (this.disposed) return;
@@ -316,7 +322,9 @@ export class RowMove implements HubDraft, SendHost, SendSurface, PlaceFieldsHost
             this.dialog.answered(answer);
             return;
         }
-        if (!this.fill(answer.place, place)) {
+        const filled = this.fill(answer.place, place);
+        if (filled === 'waits') return;
+        if (filled === 'failed') {
             this.dialog.answered({ kind: 'unread' });
             return;
         }
@@ -326,13 +334,14 @@ export class RowMove implements HubDraft, SendHost, SendSurface, PlaceFieldsHost
 
     /**
      * Fill the draft for `place`, the note `found` names, and then the draft
-     * as the move alone has it: whether the draft was. A fill the draft
-     * refuses (a property's lines it finds wrong) is said, and the draft is
-     * shown there all the same. One that throws leaves the draft, the plan,
-     * where the draft is shown and the draft as the move alone has it as
-     * they were, and is written to the log.
+     * as the move alone has it: whether the draft was filled, waits to be
+     * until the source goes back, or failed. A fill the draft refuses (a
+     * property's lines it finds wrong) is said, and the draft is shown there
+     * all the same. One that throws leaves the draft, the plan, where the
+     * draft is shown and the draft as the move alone has it as they were,
+     * and is written to the log.
      */
-    private fill(found: PlaceFound, place: MovePlace): boolean {
+    private fill(found: PlaceFound, place: MovePlace): 'filled' | 'waits' | 'failed' {
         try {
             const step = MovePlans.moved(this.plan, this.draft.task(), place);
             // The source's drafts are taken in on the mark it opened on, which a fill would end. The fields are
@@ -340,18 +349,19 @@ export class RowMove implements HubDraft, SendHost, SendSurface, PlaceFieldsHost
             // it is read again once the source has gone back, and filled for then.
             if (step.updates && this.seat.isOpen()) {
                 this.unfilled = true;
-                return true;
+                return 'waits';
             }
             const refused = step.updates ? this.draft.apply(step.updates) : null;
             this.plan = MovePlans.drafted(step.plan, this.draft.task());
             this.at = { file: found.path, ...(place.kind === 'note' ? place.inheritance : standing(this.row)) };
+            this.unfilled = false;
             if (refused) this.deps.host.refuse(this.refusalOf(refused));
         } catch (e) {
             logWarn(`[RowMove] the draft could not be filled for ${found.path}: ${e instanceof Error ? e.message : String(e)}`);
-            return false;
+            return 'failed';
         }
         this.fillUntouched(place);
-        return true;
+        return 'filled';
     }
 
     /**
