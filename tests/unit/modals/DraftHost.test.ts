@@ -7,7 +7,7 @@ import { CreatePlaces, type CreatePlace, type PlaceFacts } from '../../../src/se
 import type { NoteDestination, NoteRead, PlaceAnswer, PlaceFound, PlaceRead } from '../../../src/services/data/NotePlaces';
 import type { NoteSpot } from '../../../src/services/persistence/Notes';
 import type { HeadingLookup } from '../../../src/services/persistence/utils/Placement';
-import type { Inheritance } from '../../../src/services/data/Inheritance';
+import { inheritanceAt, type Inheritance } from '../../../src/services/data/Inheritance';
 import { DestinationText } from '../../../src/modals/noteops/DestinationText';
 import type { IndexRefusal } from '../../../src/services/core/RefusalClause';
 import { refusalNotice } from '../../../src/services/core/RefusalClause';
@@ -59,6 +59,10 @@ function daily({ path = '2031-01-15.md', spot = SECTION, note = 'existing', seed
         ? { kind: 'new', by: 'path', folderMade: null, namesakes: [], seed, ...read }
         : { kind: 'existing', lines: [], ...read };
 }
+
+/** What a line under Tasks inherits of a note whose frontmatter gives `fields`, as the reader says it. */
+const fromFrontmatter = (fields: string[]): Inheritance =>
+    inheritanceAt(['---', ...fields, '---', '## Tasks', ''], SECTION, DEFAULT_SETTINGS, '2031-01-15.md');
 
 const REFUSED: IndexRefusal = { file: '2031-01-15.md', reason: { kind: 'changed' }, subject: '2031-01-15.md' };
 
@@ -207,11 +211,13 @@ describe('DraftHost', () => {
         r.open();
         void r.host.put({ content: '打った名前' });
         await settle();
-        await r.answer(daily({ inherits: { startDate: '2031-01-10', color: 'red' }, inheritedFrom: { color: 'file' } as never }));
+        const inheritance = fromFrontmatter(['tv-start: 2031-01-10', 'tv-color: red']);
+        await r.answer(daily(inheritance));
 
         expect(r.host.task()).toMatchObject({ content: '打った名前', startTime: '10:00', file: '2031-01-15.md' });
         expect(r.host.task().cascadeContext).toEqual({ startDate: '2031-01-10', color: 'red' });
-        expect(r.host.task().inheritedFrom).toEqual({ color: 'file' });
+        expect(r.host.task().inheritedFrom).toEqual(inheritance.inheritedFrom);
+        expect(r.host.task().inheritedFrom?.fields.color).toMatchObject({ kind: 'frontmatter' });
         expect(r.told.slice(-3)).toEqual(['form', 'draft:true:false', 'card']);
     });
 
@@ -490,7 +496,7 @@ describe('DraftHost moved by the place fields', () => {
         for (const answer of [EMPTY, CHARS, AMBIGUOUS, UNREAD]) {
             const r = rig({ startTime: '10:00' });
             r.open();
-            await r.answer(daily({ inherits: { color: 'red' }, inheritedFrom: { color: 'file' } as never }));
+            await r.answer(daily(fromFrontmatter(['tv-color: red'])));
             expect(r.host.task().cascadeContext).toEqual({ color: 'red' });
             r.host.answered(answer);
 

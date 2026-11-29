@@ -28,7 +28,7 @@ export interface PlaceAsk {
 
 /**
  * A destination as its fields hold it (`DestinationField`), read by
- * {@link NotePlaces.readFields}: the note field as typed, and the heading
+ * {@link NotePlaces.readPlace}: the note field as typed, and the heading
  * field's text.
  */
 export interface DestinationAsk {
@@ -127,20 +127,11 @@ export class NotePlaces {
     ) { }
 
     /**
-     * What the destination fields name (see {@link NoteRead}), as
-     * {@link read} reads it. The heading field is read here, for every form
-     * that holds the fields: a heading typed names its section, at the
-     * settings' level and side (`Destination.sectionNamed`); none typed
-     * names the note's end.
-     */
-    async readFields(ask: DestinationAsk, newFolder: string): Promise<NoteRead> {
-        return this.read(this.placeAsk(ask), newFolder);
-    }
-
-    /**
-     * What the destination fields name (see {@link PlaceRead}), read once:
-     * the note as {@link readFields} reads it, and what a line put where the
-     * fields say inherits there, as {@link readPlaceAt} reads them.
+     * What the destination fields name (see {@link PlaceRead}), read once,
+     * as {@link readPlaceAt} reads it. The heading field is read here, for
+     * every form that holds the fields: a heading typed names its section,
+     * at the settings' level and side (`Destination.sectionNamed`); none
+     * typed names the note's end.
      */
     readPlace(ask: DestinationAsk, newFolder: string, seedFor: (path: string) => NoteSeed): Promise<PlaceRead> {
         return this.readPlaceAt(this.placeAsk(ask), newFolder, seedFor);

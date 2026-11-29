@@ -1,4 +1,5 @@
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
+import realMoment from 'moment';
 import { TFolder } from 'obsidian';
 import { Notice } from '../mocks/obsidian';
 import { openLiveVault, type VaultSession } from '../helpers/vaultSession';
@@ -8,6 +9,12 @@ import { t } from '../../../src/i18n';
 import { refusalClause, refusalNotice } from '../../../src/services/core/RefusalClause';
 import type { DestinationFacts, SendPreview } from '../../../src/services/data/NoteOps';
 import { NotePlaces, type DestinationAsk, type NoteDestination } from '../../../src/services/data/NotePlaces';
+
+// A daily note's template is expanded for its day.
+vi.mock('obsidian', async () => {
+    const actual = await vi.importActual<typeof import('../mocks/obsidian')>('../mocks/obsidian');
+    return { ...actual, moment: realMoment };
+});
 
 /**
  * The send operation as the UI asks for it (`NoteOps`): what its dialog
@@ -130,6 +137,28 @@ describe('previewSend: candidates and links', () => {
             { anchor: 'a', from: FILE, line: 4 },
             { anchor: 'c', from: 'other.md', line: 0 },
         ]);
+    });
+});
+
+describe('readDestination', () => {
+    it('reads a note not there as the empty note the send makes, a daily note\'s template aside: none of its headings, nothing inherited', async () => {
+        const DAY = '2031-01-15';
+        const note = await open(['- [ ] A', ''], { 'Templates/Daily.md': ['# {{title}}', '## Tasks', '- tv-color:: red', ''] });
+        newNotesIn(note, '');
+        // The daily notes as the core plugin's options name them.
+        (note.session.app as unknown as { internalPlugins: unknown }).internalPlugins = {
+            getPluginById: (id: string) => (id === 'daily-notes' ? { instance: { options: { format: 'YYYY-MM-DD', folder: '', template: 'Templates/Daily' } } } : null),
+        };
+        const preview = (await note.ops.previewSend([note.idOf('A')]))!;
+        const ask = { note: typed(DAY), heading: 'Tasks' };
+
+        const read = await note.ops.readDestination(preview, ask);
+        expect(read).toMatchObject({ kind: 'new', path: `${DAY}.md`, seed: 'empty', heading: { kind: 'none' }, headings: [], inherits: {} });
+        expect(read.kind === 'new' && read.inheritedFrom).toBeUndefined();
+
+        // The same fields read as the day's daily note made of its template: what the send does not make.
+        const daily = await new NotePlaces(note.session.app, () => DEFAULT_SETTINGS).readPlace(ask, '', () => ({ kind: 'daily', date: DAY }));
+        expect(daily).toMatchObject({ kind: 'new', seed: 'daily', headings: [DAY, 'Tasks'], inherits: { color: 'red' } });
     });
 });
 
