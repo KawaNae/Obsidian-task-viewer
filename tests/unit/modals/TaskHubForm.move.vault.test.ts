@@ -891,3 +891,72 @@ describe('the row of every key of a move, above [Move]', () => {
         expect([allRadio(h, 'current').disabled, allRadio(h, 'destination').disabled]).toEqual([false, false]);
     });
 });
+
+describe('a fill or a choice the draft refuses', () => {
+    const sides = (h: Hub, key: string) => h.root.findAll('task-hub__move-row')
+        .find(line => line.findAll('task-hub__move-radio').some(radio => radio.dataset.press === `move:${key}:current`))!
+        .findAll('task-hub__move-side').map(side => [side.classes.has('is-chosen'), side.find('task-hub__move-value')!.text]);
+    const radio = (h: Hub, key: string, side: 'current' | 'destination') => h.root.findAll('task-hub__move-radio')
+        .find(one => one.dataset.press === `move:${key}:${side}`)!;
+    /** Whether what is said above the tabs tells of the lines of the property `key`. */
+    const refusedOf = (h: Hub, key: string) => h.formSays().some(text => text.includes(`"${key}"`));
+
+    it('a fill refused leaves the draft, its rows and where it is shown as they were, and asks no move; mended in the source, the place is read again and filled for', async () => {
+        // The child holds the key written twice, which a write of it to the child is refused for.
+        const h = await open(['# Tasks', '- tv-color:: red', '- team:: core', '- [ ] Row', '    - [ ] Kid', '        - team:: a', '        - team:: b', '# Done', '- tv-color:: blue', '- team:: z', '']);
+        await h.begin();
+        const before = h.host.task();
+        await h.toDone();
+        expect(refusedOf(h, 'team')).toBe(true);
+        expect(h.host.task()).toEqual(before);
+        expect(h.root.findAll('task-hub__move-row')).toEqual([]);
+        expect(h.host.draft()!.canWrite()).toBe(false);
+        expect(h.act().disabled).toBe(true);
+
+        await h.source.enter();
+        h.editor().type({ children: [{ text: '- [ ] Kid', was: 1 }, { text: '    - team:: a', was: 2 }] });
+        h.source.back();
+        await settle();
+        await settle();
+        expect(sides(h, 'color')).toEqual([[true, 'red'], [false, 'blue']]);
+        expect(sides(h, 'prop:team')).toEqual([[true, 'core'], [false, 'z']]);
+        expect(h.host.task()).toMatchObject({ color: 'red', cascadeContext: { color: 'blue' } });
+        expect(h.act().disabled).toBe(false);
+        h.click(h.act());
+        await tick(20);
+        expect(h.closed()).toBe(true);
+        expect(h.lines()).toEqual([
+            '# Tasks', '- tv-color:: red', '- team:: core', '# Done', '- tv-color:: blue', '- team:: z',
+            '- [ ] Row', '    - tv-color:: red', '    - team:: core', '    - [ ] Kid', '        - team:: a', '        - tv-color:: red', '',
+        ]);
+    });
+
+    it('a choice refused leaves the plan as it was before it, the radio buttons drawn back to what the draft holds', async () => {
+        const h = await open(['# Tasks', '- tv-color:: red', '- team:: core', '- [ ] Row', '    - [ ] Kid', '# Done', '- tv-color:: blue', '- team:: z', '']);
+        await h.begin();
+        await h.toDone();
+        radio(h, 'prop:team', 'destination').click();
+        expect(sides(h, 'prop:team')).toEqual([[false, 'core'], [true, 'z']]);
+        // The child is given the key twice in the source: "current" writing it there is refused.
+        await h.source.enter();
+        const kidLines = [{ text: '- tv-color:: red', was: 1 }, { text: '- [ ] Kid', was: 2 }, { text: '    - tv-color:: red', was: 3 }];
+        h.editor().type({ children: [...kidLines, { text: '    - team:: p', was: null }, { text: '    - team:: q', was: null }] });
+        h.source.back();
+        await settle();
+        const lines = h.host.task().subtreeLines;
+        radio(h, 'prop:team', 'current').click();
+        expect(refusedOf(h, 'team')).toBe(true);
+        expect(h.host.task().subtreeLines).toEqual(lines);
+        expect(sides(h, 'prop:team')).toEqual([[false, 'core'], [true, 'z']]);
+        expect([radio(h, 'prop:team', 'current').checked, radio(h, 'prop:team', 'destination').checked]).toEqual([false, true]);
+
+        await h.source.enter();
+        h.editor().type({ children: [...kidLines, { text: '    - team:: p', was: 4 }] });
+        h.source.back();
+        await settle();
+        radio(h, 'prop:team', 'current').click();
+        expect(refusedOf(h, 'team')).toBe(false);
+        expect(sides(h, 'prop:team')).toEqual([[true, 'core'], [false, 'z']]);
+        expect(h.host.task().subtreeLines).toEqual(['- [ ] Row', '    - tv-color:: red', '    - team:: core', '    - [ ] Kid', '        - tv-color:: red', '        - team:: p']);
+    });
+});
