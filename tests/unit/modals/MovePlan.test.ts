@@ -65,7 +65,7 @@ function section(heading: string) {
 
 /** What a line put under `heading` of `lines` (the end for none) inherits there. */
 function placeIn(lines: readonly string[], heading?: string): MovePlace {
-    return { kind: 'note', inheritance: inheritanceAt(lines, heading ? section(heading) : 'end', S, 'there.md') };
+    return { inheritance: inheritanceAt(lines, heading ? section(heading) : 'end', S, 'there.md') };
 }
 
 /**
@@ -216,7 +216,7 @@ describe('which keys are rows, and what the draft is filled with', () => {
             const m = rig(lines, 'Row');
             expect(m.moved(placeIn(same, heading))).toBeNull();
             // Neither side changes anything: either is the side of every key.
-            expect(m.shown()).toEqual({ rows: [], added: [], newNote: false, allChosen: { current: true, destination: true } });
+            expect(m.shown()).toEqual({ rows: [], added: [], allChosen: { current: true, destination: true } });
         }
     });
 
@@ -246,13 +246,6 @@ describe('which keys are rows, and what the draft is filled with', () => {
         ]);
         expect(m.children()).toEqual(['- tv-color:: red', '- tv-linestyle:: dotted', '- tv-mask:: m1', '- tags:: #lost #shared', '- team:: a']);
         expect(m.task().startDate).toBe('2026-11-01');
-    });
-
-    it('a new note has no rows and fills nothing', () => {
-        const m = rig(HERE, 'Row');
-        expect(m.moved({ kind: 'newNote' })).toBeNull();
-        expect(m.shown()).toEqual({ rows: [], added: [], newNote: true, allChosen: { current: false, destination: false } });
-        expect(m.draft.subtree()).toEqual(m.saved.subtreeLines);
     });
 
     it('where the row stands, no key is a row', () => {
@@ -309,7 +302,7 @@ describe('the place changes', () => {
         m.moved(there);
         m.typed(TaskUpdateBuilder.customProperties(m.task(), { ...m.task().properties, team: { key: 'team', value: { type: 'text', text: 'c', spelling: 'c' } } }));
         m.choose('prop:team', 'destination');
-        m.moved({ kind: 'newNote' });
+        m.moved(placeIn(HERE, 'Here'));
         m.moved(there);
         expect(m.row('prop:team')).toMatchObject({ choice: 'destination', current: { kind: 'value', value: { text: 'c' } } });
         m.choose('prop:team', 'current');
@@ -324,10 +317,10 @@ describe('the place changes', () => {
         expect(m.task().color).toBe('green');
     });
 
-    it('a new note takes out what the rows were filled with', () => {
+    it('a place that gives what the row had from above takes out what the rows were filled with', () => {
         const m = rig(HERE, 'Row');
         m.moved(placeIn(THERE, 'There'));
-        m.moved({ kind: 'newNote' });
+        m.moved(placeIn(HERE, 'Here'));
         expect(m.draft.subtree()).toEqual(m.saved.subtreeLines);
     });
 });
@@ -496,7 +489,7 @@ describe('"destination" chosen and a field emptied, of each kind of key', () => 
     function emptying(task: Task, key: Key): Partial<Task> | null {
         if (key.startsWith('prop:')) {
             const folded = key.slice('prop:'.length);
-            const there = withPlace(task, { file: task.file, ...(to as Extract<MovePlace, { kind: 'note' }>).inheritance });
+            const there = withPlace(task, { file: task.file, ...to.inheritance });
             const row = PropertyRows.of({ task: there, findings: [], locked: () => false }).find(one => one.folded === folded)!;
             const props = { ...task.properties };
             delete props[folded];
@@ -725,10 +718,10 @@ describe('the rows below the row', () => {
         expect(m.named('Kid').color).toBeUndefined();
     });
 
-    it('to a new note are filled with nothing, and lose what they were', () => {
+    it('to a place that gives what they had from above are filled with nothing, and lose what they were', () => {
         const m = rig(TREE, 'Row');
         m.moved(placeIn(THERE, 'There'));
-        m.moved({ kind: 'newNote' });
+        m.moved(placeIn(TREE, 'Here'));
         expect(m.draft.subtree()).toEqual(m.saved.subtreeLines);
     });
 });
@@ -770,12 +763,12 @@ describe('the place the fields answer', () => {
     const existing: PlaceFound = { ...base, kind: 'existing', lines: THERE };
 
     it('a place in a note is what a line put there inherits', () => {
-        expect(MovePlans.placeOf({ kind: 'to', place: existing })).toEqual({ kind: 'note', inheritance: { inherits: { color: 'blue' }, inheritedFrom: undefined } });
+        expect(MovePlans.placeOf({ kind: 'to', place: existing })).toEqual({ inheritance: { inherits: { color: 'blue' }, inheritedFrom: undefined } });
     });
 
-    it('a note not there yet is a new note', () => {
+    it('a note not there yet is what a line put there inherits too, as the answer says', () => {
         const made: PlaceFound = { ...base, kind: 'new', by: 'name', folderMade: null, namesakes: [], seed: 'empty' };
-        expect(MovePlans.placeOf({ kind: 'to', place: made })).toEqual({ kind: 'newNote' });
+        expect(MovePlans.placeOf({ kind: 'to', place: made })).toEqual({ inheritance: { inherits: { color: 'blue' }, inheritedFrom: undefined } });
     });
 
     it('no one place is none: the plan stays where it last went', () => {

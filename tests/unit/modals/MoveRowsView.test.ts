@@ -43,7 +43,7 @@ function form(fields: readonly HubField[] = ['startDate', 'dueDate', 'color', 't
 }
 
 function shown(rows: MoveRow[], added: string[] = []): MoveShown {
-    return { rows, added, newNote: false, allChosen: { current: false, destination: false } };
+    return { rows, added, allChosen: { current: false, destination: false } };
 }
 
 const COLOR: MoveRow = {

@@ -4,6 +4,7 @@ import { t } from '../../../src/i18n';
 import { SendDialog, initialAsk, type SendHost, type SendOptions, type SendViewState } from '../../../src/modals/noteops/SendDialog';
 import type { SubtreeReplacement } from '../../../src/services/persistence/TaskOps';
 import type { InheritedValue } from '../../../src/services/data/InheritedValues';
+import type { NoteSpot, NoteValue } from '../../../src/services/persistence/Notes';
 import type {
     DestinationFacts, NoteFacts, SendingLines, SendPreview, SendRequest, SendResult,
 } from '../../../src/services/data/NoteOps';
@@ -22,16 +23,10 @@ import { makeTask } from '../helpers/makeTask';
 const SUBTREE = ['- [ ] A', '    - [ ] a'];
 const SECTION = { heading: 'Tasks', level: 2, side: 'head' as const };
 
-/** A value the rows inherit: a frontmatter key by default, a line above the first heading when `to` says so. */
-function value(key: string, opts: Partial<InheritedValue> = {}): InheritedValue {
+/** A value written into a note: a frontmatter key by default, a line above the first heading when `to` says so. */
+function value(key: string, opts: Partial<NoteValue> = {}): NoteValue {
     const to = opts.to ?? 'frontmatter';
-    return {
-        key,
-        to,
-        lines: to === 'frontmatter' ? [`${key}: v`] : [`- ${key}:: v`],
-        from: [to === 'frontmatter' ? { kind: 'frontmatter', line: null } : { kind: 'section', line: 0, heading: null }],
-        ...opts,
-    };
+    return { key, to, lines: to === 'frontmatter' ? [`${key}: v`] : [`- ${key}:: v`], ...opts };
 }
 
 function previewOf(opts: { subtree?: string[]; candidates?: InheritedValue[]; links?: SendPreview['links']; defaults?: SendPreview['defaults'] } = {}): SendPreview {
@@ -75,7 +70,7 @@ function facts(overrides: Partial<CommonFacts> & (
 /** A note the fields' answer names: what the rows meet there is the host's to say (`SendHost.facts`). */
 const FOUND = { kind: 'existing', path: 'X.md' } as unknown as PlaceFound;
 
-function setUp(opts: { preview?: SendPreview; results?: SendResult[]; timers?: (sending: SendingLines) => string | null; options?: SendOptions } = {}) {
+function setUp(opts: { preview?: SendPreview; values?: NoteValue[]; results?: SendResult[]; timers?: (sending: SendingLines) => string | null; options?: SendOptions } = {}) {
     const preview = opts.preview ?? previewOf();
     const states: SendViewState[] = [];
     /** What the rows meet in the note the next answer names; an error to throw where working it out fails. */
@@ -84,6 +79,8 @@ function setUp(opts: { preview?: SendPreview; results?: SendResult[]; timers?: (
     const results = [...(opts.results ?? [])];
     const send = vi.fn(async (_req: SendRequest): Promise<SendResult> => results.shift() ?? { kind: 'done', note: new TFile() });
     const close = vi.fn();
+    /** Where in a new note the host was asked the values it is written for. */
+    const valuesAsked: NoteSpot[] = [];
     /** Each row's draft as the host holds it: none for any at first. */
     let drafts: (SubtreeReplacement | null)[] | null = preview.rows.map(() => null);
     const host: SendHost = {
@@ -97,13 +94,17 @@ function setUp(opts: { preview?: SendPreview; results?: SendResult[]; timers?: (
         send,
         drafts: () => drafts,
         draftsTaken: () => true,
+        newNoteValues: (spot) => {
+            valuesAsked.push(spot);
+            return opts.values ?? [];
+        },
         close,
     };
     const dialog = new SendDialog(preview, host, {
         render: (state) => { states.push(state); },
     }, opts.options);
     return {
-        dialog, send, close, readAgain,
+        dialog, send, close, readAgain, valuesAsked,
         /** Send as the send button does. */
         sendNow: () => dialog.send(),
         /** The host holds `next` now, and tells the dialog. */
@@ -256,23 +257,24 @@ describe('where in the note the send puts the rows, said under the heading', () 
 describe('the values written into the note', () => {
     const candidates = [value('tv-color'), value('aliases', { to: 'root' }), value('時給', { to: 'root' })];
 
-    it('a note the send makes: every value the rows inherit, each where it says', async () => {
-        const h = await answered(facts(), { preview: previewOf({ candidates }) });
+    it('a note the send makes: the values the host has it written, for where in it the rows go', async () => {
+        const h = await answered(facts(), { values: candidates });
         expect(h.dialog.request()?.values).toEqual(candidates);
+        expect(h.valuesAsked[h.valuesAsked.length - 1]).toEqual(SECTION);
     });
 
     it('a note there is: none, what the rows inherit being the drafts\' to keep', async () => {
-        const h = await answered(facts({ kind: 'existing', path: 'Plan.md' }), { preview: previewOf({ candidates }) });
+        const h = await answered(facts({ kind: 'existing', path: 'Plan.md' }), { values: candidates });
         expect(h.dialog.request()?.values).toEqual([]);
     });
 
     it('the rows\' own note: none', async () => {
-        const h = await answered(facts({ kind: 'same', path: 'note.md' }), { preview: previewOf({ candidates }) });
+        const h = await answered(facts({ kind: 'same', path: 'note.md' }), { values: candidates });
         expect(h.dialog.request()?.values).toEqual([]);
     });
 
     it('as the last answer says: a note there is after a new one sends none', async () => {
-        const h = await answered(facts(), { preview: previewOf({ candidates }) });
+        const h = await answered(facts(), { values: candidates });
         h.reading();
         await h.answer(facts({ kind: 'existing', path: 'Plan.md' }));
         expect(h.dialog.request()?.values).toEqual([]);
@@ -485,7 +487,7 @@ describe('what the send tells', () => {
 describe('a send', () => {
     it('asks for the row as opened, its draft, where the fields name, and, to a note it makes, the values the rows inherit', async () => {
         const f = facts();
-        const h = await answered(f, { preview: previewOf({ candidates: [value('project')] }) });
+        const h = await answered(f, { values: [value('project')] });
         h.hold([draftOf('- [ ] A2')]);
 
         await h.sendNow();
@@ -593,6 +595,7 @@ describe('drafts its host holds', () => {
             send,
             drafts: () => drafts,
             draftsTaken: () => taken,
+            newNoteValues: () => [],
             close: () => { },
         }, { render: (state) => { states.push(state); } });
         dialog.answered({ kind: 'to', place: FOUND });

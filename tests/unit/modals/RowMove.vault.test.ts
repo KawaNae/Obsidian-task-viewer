@@ -362,7 +362,7 @@ describe('the draft filled with the values the row has now, for where the fields
         expect(m.file('Plan.md')).toEqual(['---', 'tv-ignore: true', '---', '# Tasks', '- [ ] Row', '    - tv-color:: red', '']);
     });
 
-    it('to a new note: nothing filled, the row shown as it inherits where it stands, in that note, and every value it inherits written into the note', async () => {
+    it('to a new note: nothing filled, the row shown as it inherits in the note as the move makes it, and every value it inherits written into the note', async () => {
         const m = await open(['---', 'tv-color: red', '---', '- team:: a', '# Tasks', '- [ ] Row', ''], 'here');
         m.place.change({ note: { text: 'Fresh', picked: null }, heading: 'Tasks' });
         await settle();

@@ -1,13 +1,16 @@
 import { t } from '../../i18n';
 import type { Task, TaskViewerSettings } from '../../types';
 import type { TaskLookup } from '../../services/display/DisplayTaskConverter';
-import { sectionAt, type Inheritance } from '../../services/data/Inheritance';
+import { inheritanceAt, sectionAt, type Inheritance } from '../../services/data/Inheritance';
+import { inheritedAt, valuesIn, type InheritedValue } from '../../services/data/InheritedValues';
 import { NoteName } from '../../services/data/NoteName';
 import type { NoteOps, SendPreview, SendResult } from '../../services/data/NoteOps';
 import type { DestinationAsk, PlaceAnswer, PlaceFound } from '../../services/data/NotePlaces';
 import { RowDraft, type RowDraftRefusal } from '../../services/data/RowDraft';
 import { withPlace, type DraftAt } from '../../services/data/TaskDraft';
 import type { SubtreeReplacement } from '../../services/persistence/TaskOps';
+import { splitLines } from '../../services/persistence/FileLines';
+import type { NoteSpot, NoteValue } from '../../services/persistence/Notes';
 import { refusalText } from '../../services/operations/WriteAnswer';
 import { logWarn } from '../../log/log';
 import { SubtreeFrame } from '../../services/persistence/utils/SubtreeFrame';
@@ -102,9 +105,12 @@ export interface MoveDeps {
  *   its children and theirs had, which inherit nothing of the row. While the fields name
  *   no one place (no note, more than one, a heading written more than
  *   once, a note not read, or being read), the draft is shown, and filled,
- *   as at the last place they named. A new note fills nothing: every value
- *   the row inherits is written into it (`SendDialog`), and the draft is
- *   shown as it inherits where it stands, in that note.
+ *   as at the last place they named. Into a new note, the values the row
+ *   inherits where it stands are written, each in its layer
+ *   (`InheritedValues.valuesIn`, {@link newNoteValues}): what a line put
+ *   there inherits is read of the note as the move makes it of them, so the
+ *   draft is shown as it inherits it there, the same values from that
+ *   note's lines, and nothing is filled.
  * - A move to where the row stands is not asked (`SendOptions.stands`): its
  *   note, under the heading it stands under.
  * - Once the index's row is no longer the one it opened on (changed from
@@ -156,6 +162,8 @@ export class RowMove implements HubDraft, SendHost, SendSurface, PlaceFieldsHost
     private readonly untouched: { draft: RowDraft; plan: MovePlan };
     private readonly dialog: SendDialog;
     private readonly row: Task;
+    /** The values the row inherits where it stands, each in the layer it came from: written into a new note it goes to. */
+    private readonly carried: readonly InheritedValue[];
     private ask: DestinationAsk;
     /** The send's state as last drawn, for a view that comes later. */
     private shown: SendViewState | null = null;
@@ -182,6 +190,7 @@ export class RowMove implements HubDraft, SendHost, SendSurface, PlaceFieldsHost
     constructor(private readonly preview: SendPreview, start: MoveStart, private readonly deps: MoveDeps) {
         const snapshot = preview.rows[0];
         this.row = snapshot.task;
+        this.carried = inheritedAt(snapshot.lines, this.row.line, deps.settings);
         this.draft = RowDraft.of(snapshot, deps.settings, deps.unit);
         this.plan = MovePlans.start(this.draft.byLine());
         this.untouched = { draft: RowDraft.of(snapshot, deps.settings, deps.unit), plan: this.plan };
@@ -349,7 +358,7 @@ export class RowMove implements HubDraft, SendHost, SendSurface, PlaceFieldsHost
      */
     answered(answer: PlaceAnswer): void {
         if (this.disposed) return;
-        const place = MovePlans.placeOf(answer);
+        const place = MovePlans.placeOf(answer.kind === 'to' ? { kind: 'to', place: this.madeOf(answer.place) } : answer);
         if (!place || answer.kind !== 'to') {
             this.dialog.answered(answer);
             return;
@@ -391,7 +400,7 @@ export class RowMove implements HubDraft, SendHost, SendSurface, PlaceFieldsHost
                 return 'failed';
             }
             this.plan = taken.plan;
-            this.at = { file: found.path, ...(place.kind === 'note' ? place.inheritance : standing(this.row)) };
+            this.at = { file: found.path, ...place.inheritance };
             this.unfilled = false;
         } catch (e) {
             logWarn(`[RowMove] the draft could not be filled for ${found.path}: ${e instanceof Error ? e.message : String(e)}`);
@@ -415,6 +424,20 @@ export class RowMove implements HubDraft, SendHost, SendSurface, PlaceFieldsHost
         } catch (e) {
             logWarn(`[RowMove] the draft as the move alone has it could not be filled: ${e instanceof Error ? e.message : String(e)}`);
         }
+    }
+
+    /**
+     * `found`, a new note read as the empty note a send makes of it
+     * (`NoteOps.readDestination`), with what a line put there inherits read
+     * of the note as the move makes it instead, the values of
+     * {@link newNoteValues} written into it (`Inheritance.inheritanceAt`); a
+     * note there is as it is.
+     */
+    private madeOf(found: PlaceFound): PlaceFound {
+        if (found.kind !== 'new') return found;
+        const { inheritedFrom: _from, ...place } = found;
+        const spot = found.to.spot;
+        return { ...place, ...inheritanceAt(splitLines('').lines, spot, this.deps.settings, found.path, this.newNoteValues(spot)) };
     }
 
     /** Enter in a field of where the row goes. */
@@ -488,6 +511,11 @@ export class RowMove implements HubDraft, SendHost, SendSurface, PlaceFieldsHost
     /** Read again by the fields the hub's place holds; none while it holds none. */
     readAgain(): void {
         this.view?.readAgain();
+    }
+
+    /** The values the row inherits where it stands, as a new note it goes to at `spot` is written them (`valuesIn`). */
+    newNoteValues(spot: NoteSpot): readonly NoteValue[] {
+        return valuesIn(this.carried, spot, this.deps.settings);
     }
 
     timers(sending: Parameters<SendHost['timers']>[0]): string | null {

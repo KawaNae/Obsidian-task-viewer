@@ -7,7 +7,8 @@ import { Outline } from '../parsing/utils/Outline';
 import type { PropertyLine } from '../parsing/utils/PropertyLines';
 import { TagExtractor } from '../parsing/utils/TagExtractor';
 import { FrontmatterLineEditor } from '../persistence/utils/FrontmatterLineEditor';
-import type { NoteValue } from '../persistence/writers/SendWriter';
+import type { NoteSpot, NoteValue } from '../persistence/Notes';
+import { PropertyKey } from '../parsing/utils/PropertyKey';
 
 /**
  * A value a line of a note inherits, said in the layer it came from, as a
@@ -68,6 +69,50 @@ export interface InheritedValue extends NoteValue {
  * the index does not read (`tv-ignore`) has no rows, and answers none.
  */
 export function inheritedAt(lines: readonly string[], row: number, settings: TaskViewerSettings): InheritedValue[] {
+    return valuesAt(lines, row, settings, layerOf);
+}
+
+/**
+ * The values `values` (as {@link inheritedAt} answers them) written into a
+ * note the rows go to at `spot`, each in the layer it is written to there.
+ * Under a heading, each goes to its own layer. At the note's end, under no
+ * heading, the root is the layer nearest the rows: the root's values and
+ * the section's are written there as one layer, as the values the two
+ * resolve to (`FileParsePipeline.resolveSections`), put together as the
+ * lines of more than one heading are ({@link inheritedAt}): of a key both
+ * say, the section's, a date of the root's and a time of the section's as
+ * one line, and the tags of both. A built-in of a key the section says
+ * that they resolve to no value is written only where the frontmatter's
+ * values say its key, for it to hide there: with nothing to hide, no value
+ * of it and none are alike. A custom
+ * property's no value is written, a key there with no value not being the
+ * key not there.
+ */
+export function valuesIn(values: readonly InheritedValue[], spot: NoteSpot, settings: TaskViewerSettings): NoteValue[] {
+    const said = (one: NoteValue): NoteValue => ({ key: one.key, to: one.to, lines: one.lines });
+    if (spot !== 'end' || !values.some(one => one.to === 'section')) return values.map(said);
+    const top = values.filter(one => one.to === 'frontmatter');
+    const of = (layer: NoteValue['to']) => values.filter(one => one.to === layer).flatMap(one => one.lines);
+    const lines = [...of('root'), '# _', ...of('section'), '- [ ] _'];
+    const keys = settings.scopeKeys;
+    const builtIns = [keys.start, keys.end, keys.due, keys.color, keys.linestyle, keys.mask];
+    const is = (key: string) => (one: NoteValue) => PropertyKey.same(one.key, key);
+    // Of the keys the section says, the two put together: the root's alone go as they are.
+    const hidesNothing = (one: NoteValue) => one.lines.length === 1 && one.lines[0] === `- ${one.key}::`
+        && builtIns.some(key => PropertyKey.same(key, one.key))
+        && values.some(other => other.to === 'section' && is(one.key)(other))
+        && !top.some(is(one.key));
+    const below = valuesAt(lines, lines.length - 1, settings, () => 'root').filter(one => !hidesNothing(one));
+    return [...top, ...below].map(said);
+}
+
+/** {@link inheritedAt}, each value said in the layer `layerOf` puts the line that won it in. */
+function valuesAt(
+    lines: readonly string[],
+    row: number,
+    settings: TaskViewerSettings,
+    layerOf: (from: ValueSource) => NoteValue['to'],
+): InheritedValue[] {
     const read = FileParsePipeline.resolveSections(lines, settings);
     if (!read) return [];
     const section = NoteSections.at(read.root, row);

@@ -70,14 +70,16 @@ import { PropertyRows, type PropertyRow } from './fields/PropertyRows';
  * out is as "destination". A key's choice and values are kept while it is
  * no row, for when it is one again.
  *
- * A new note (`newNote`) has no rows and fills nothing: what the rows
- * inherit is sent there another way.
+ * A new note is a place as any other: what a line put there inherits is
+ * read of the note as the move makes it, the values the row inherits where
+ * it stands written into it (`InheritedValues.valuesIn`), so the place
+ * gives what the row had from above, and no key is a row.
  */
 
-/** Where the row goes, as the plan takes it: a place in a note there, and what a line put there inherits; or a new note. */
-export type MovePlace =
-    | { readonly kind: 'note'; readonly inheritance: Inheritance }
-    | { readonly kind: 'newNote' };
+/** Where the row goes, as the plan takes it: what a line put there inherits. */
+export interface MovePlace {
+    readonly inheritance: Inheritance;
+}
 
 /**
  * The rows of the subtree moved, by where each stands in the subtree as the
@@ -126,7 +128,7 @@ export type MoveRow =
 
 /**
  * What the move shows of the row's keys: their rows, the tags the place
- * adds, whether it goes to a new note (no rows), and, for each side, whether
+ * adds, and, for each side, whether
  * it is the side of every key: choosing it of every key (`chooseAll`)
  * changes nothing in the draft. Neither may be: a tag taken out by its ×
  * is put back by "current", a key set otherwise by "destination".
@@ -134,7 +136,6 @@ export type MoveRow =
 export interface MoveShown {
     readonly rows: readonly MoveRow[];
     readonly added: readonly string[];
-    readonly newNote: boolean;
     readonly allChosen: Readonly<Record<MoveChoice, boolean>>;
 }
 
@@ -192,7 +193,7 @@ export const MovePlans = {
         const row = rowOf(saved);
         return {
             saved,
-            place: { kind: 'note', inheritance: { inherits: row.cascadeContext ?? {}, inheritedFrom: row.inheritedFrom } },
+            place: { inheritance: { inherits: row.cascadeContext ?? {}, inheritedFrom: row.inheritedFrom } },
             choices: new Map(),
             kept: new Map(),
             seen: saved,
@@ -208,20 +209,18 @@ export const MovePlans = {
         if (answer.kind !== 'to') return null;
         const { place } = answer;
         if (place.to.spot !== 'end' && place.heading?.kind === 'many') return null;
-        if (place.kind === 'new') return { kind: 'newNote' };
-        return { kind: 'note', inheritance: { inherits: place.inherits, inheritedFrom: place.inheritedFrom } };
+        return { inheritance: { inherits: place.inherits, inheritedFrom: place.inheritedFrom } };
     },
 
     /** The row's rows at the plan's place, as the draft's rows `draft` hold the keys. */
     shown(plan: MovePlan, draft: MoveRows): MoveShown {
-        if (plan.place.kind === 'newNote') return { rows: [], added: [], newNote: true, allChosen: { current: false, destination: false } };
         const row = rowOf(draft);
         const rows = [...outcomes(rowOf(plan.saved), plan.place).values()].flatMap(out => shownOf(plan, row, out) ?? []);
         const allChosen = {
             current: MovePlans.chooseAll(plan, draft, 'current').updates === null,
             destination: MovePlans.chooseAll(plan, draft, 'destination').updates === null,
         };
-        return { rows, added: addedTags(rowOf(plan.saved), plan.place.inheritance, row), newNote: false, allChosen };
+        return { rows, added: addedTags(rowOf(plan.saved), plan.place.inheritance, row), allChosen };
     },
 
     /**
@@ -430,7 +429,6 @@ function subtreeOutcomes(saved: MoveRows, place: MovePlace): Outcomes {
 /** The keys that are rows of `saved` where `place` is, in the order the rows stand: dates, styles, custom properties, tags. */
 function outcomes(saved: Task, place: MovePlace): Map<MoveKey, Outcome> {
     const found = new Map<MoveKey, Outcome>();
-    if (place.kind === 'newNote') return found;
     const there = withPlace(saved, { file: saved.file, ...place.inheritance });
     for (const key of DATES) {
         const field: DateFieldKey = key === 'due' ? 'dueDate' : key;
