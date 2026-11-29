@@ -4,11 +4,11 @@ import { refusalClause } from '../../services/core/RefusalClause';
 import { SubtreeFrame } from '../../services/persistence/utils/SubtreeFrame';
 import type { OpenSource, SeatRow, SeatView, SourceOpening, SourceSeat } from './TaskHubSource';
 
-/** What the source's seat on a draft asks of the hub's write that holds the draft (`RowMove`). */
+/** What the source's seat on a draft asks of the hub's write that holds the draft (`RowMove`, `DraftHost`). */
 export interface DraftSourceHost {
     /** Whether the write is under way: the source neither opens nor goes back meanwhile. */
     sending(): boolean;
-    /** Whether the row is no longer the one the draft opened on (changed outside, or lost): nothing is written. */
+    /** Whether the row is no longer the one the draft opened on (changed outside, or lost): nothing is written. Never, of a row no note holds yet. */
     stale(): boolean;
     /** The note a link typed in the source is spelt from, asked at each completion. */
     linkSource(): string;
@@ -68,7 +68,8 @@ interface Open {
 /**
  * The source's seat on a draft the hub holds (`RowDraft`): the text is the
  * draft, a way of showing it, and writes nothing. The hub's write writes
- * the draft (a move's [Move], with where the row goes, at once).
+ * the draft (a move's [Move], with where the row goes, at once; a create's
+ * [Create], every line new).
  *
  * - The source opens on the draft as it is now, once what is typed in the
  *   fields is put in (`DraftSourceHost.putTyped`); not while a value typed
@@ -82,8 +83,9 @@ interface Open {
  *   the draft may have taken others since.
  * - The seat has no row of buttons: the hub's form holds cancel and the
  *   write (`SeatView.foot` null). The write and Mod+Enter take the text in
- *   first (`RowMove.write`); the source stays open after, so a write not
- *   made can be mended and asked again on the same mark.
+ *   first (`RowMove.write`, `DraftHost.create`); the source stays open
+ *   after, so a write not made can be mended and asked again on the same
+ *   mark.
  * - A close asks nothing here: the form asks, of the text not taken in yet
  *   too ({@link pending}).
  * - A row changed outside, or lost, keeps the text, which may be copied;

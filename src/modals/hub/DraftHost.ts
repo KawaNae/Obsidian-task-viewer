@@ -16,7 +16,8 @@ import type { ShownPlace } from '../place/PlaceShown';
 import type { TaskLookup } from '../../services/display/DisplayTaskConverter';
 import type { Written } from '../form/bindField';
 import { drawPlaced, type HubDraft, type HubForm, type HubPanel, type HubShut, type PanelHost } from './HubHost';
-import { draftRefusal } from './DraftSource';
+import { DraftSource, draftRefusal } from './DraftSource';
+import type { RowSourceLink, SourceSeat } from './TaskHubSource';
 
 export interface DraftHostDeps {
     /** What the place under a row is, the note a line there is in, the write there, and the place the place fields' answer names. */
@@ -27,6 +28,8 @@ export interface DraftHostDeps {
     settings: () => TaskViewerSettings;
     /** One level of indentation (`ObsidianConfig.indentUnit`): the draft's property lines go a level under its line. Read as the hub opens. */
     indentUnit: () => string;
+    /** The hub's source mode, told when the host holds the draft for its create; none, the hub has none. */
+    source?: RowSourceLink;
 }
 
 /**
@@ -52,7 +55,17 @@ export interface DraftHostDeps {
  * - The card and the fields show the draft where the place puts it
  *   (`withPlace`): its note, and what a line there inherits. The card draws
  *   the draft's own rows, children among them (`cardRows`).
- *
+ * - The source mode shows the draft as text, on the draft's seat (`seat`,
+ *   `DraftSource`): what is typed there goes into the draft's lines, not a
+ *   note, and the task and the lines under it are written as the source
+ *   left them. While it is open, no field takes a change (`shut`), the place
+ *   fields among them: its drafts are taken in on the mark it opened on,
+ *   which a field's change would end. An answer of the place moves nothing
+ *   of the lines, so it is taken meanwhile. The create takes the source's
+ *   text in first, and is not asked when it does not take. The source does
+ *   not open while a create is under way (`RowSourceLink.hold`); a link
+ *   typed in it is spelt from the note the task goes to, or from none while
+ *   the fields name none.
  * - What a place in a note is, and what a line there inherits, is what the
  *   place fields answer: they open on it, and read it as they open, so the
  *   hub reads nothing of it as it opens. Under a row, the place is asked of
@@ -98,11 +111,13 @@ export interface DraftHostDeps {
  *   the hub closed.
  * - Whether anything was given is whether a write now would write other
  *   lines than the draft had as it opened, or the place is another than it
- *   opened on (`samePlace`): a value given and taken back again is nothing.
+ *   opened on (`samePlace`), or the source holds a text the draft has not
+ *   taken in: a value given and taken back again is nothing.
  * - Under a row, where the place cannot be changed, the note, the heading
  *   and the parent the place last read names are shown with no field
  *   (`shown`), drawn again as the form is.
- * - There is no row whose lines could be opened (`openSource` null).
+ * - There is no row whose lines could be opened (`openSource` null): the
+ *   draft's lines are on no disk.
  */
 export class DraftHost implements PanelHost {
     /** The task as the lines a write puts in for it: a row no note holds yet. */
@@ -124,12 +139,8 @@ export class DraftHost implements PanelHost {
     private settled = 0;
     /** The place fields are being read, and their answer is yet to come. */
     private fieldsReading = false;
-    /**
-     * The create under way, from its press until it is written or found not
-     * to be: told whether it was written as it ends. It waits for the fields
-     * and the place while they are read, and writes once they are not.
-     */
-    private making: Making | null = null;
+    /** The create under way (`making`). */
+    private underWay: Making | null = null;
     /**
      * A create ended unwritten, and the form is yet to be told so
      * (`HubForm.notWritten`): it is told once nothing is being read, so it
@@ -145,6 +156,8 @@ export class DraftHost implements PanelHost {
     private closed = false;
 
     readonly openSource = null;
+    /** The source's seat on the draft: its lines as text. */
+    private readonly source: DraftSource;
     /**
      * The task not written yet, as the form sees it: always held, its write
      * the create. Throwing it away is closing the hub, which is nothing but it.
@@ -158,6 +171,7 @@ export class DraftHost implements PanelHost {
         write: () => this.create(),
         discard: null,
         changed: () => this.changed(),
+        keep: () => this.source.keep(),
     };
 
     constructor(place: CreatePlace | null, seed: DraftSeed, private readonly deps: DraftHostDeps) {
@@ -169,6 +183,46 @@ export class DraftHost implements PanelHost {
         const refused = this.change(seedChange(seed));
         if (refused !== null) logWarn(`[DraftHost] the seed's values were not taken: ${refused}`);
         this.opened = this.row.subtree();
+        this.source = new DraftSource(this.row, {
+            sending: () => this.creating(),
+            // The draft is no row of a note: nothing outside changes it.
+            stale: () => false,
+            // Where the create writes the text: a link spelt from there resolves once it is written.
+            linkSource: () => this.at.file,
+            putTyped: () => this.form?.putTyped() ?? false,
+            refusal: (refused) => this.refusalOf(refused),
+            drafted: () => {
+                this.form?.sayPut(null);
+                this.form?.refresh();
+                this.panel?.redrawPreview();
+            },
+            changed: () => {
+                this.form?.showShut();
+                this.form?.showDraft();
+            },
+            submit: () => this.form?.write(),
+            edited: () => this.form?.edited(),
+        });
+    }
+
+    /**
+     * The create under way, from its press until it is written or found not
+     * to be: told whether it was written as it ends. It waits for the fields
+     * and the place while they are read, and writes once they are not. The
+     * source is held meanwhile: it does not open on a draft being written.
+     */
+    private get making(): Making | null {
+        return this.underWay;
+    }
+
+    private set making(making: Making | null) {
+        this.underWay = making;
+        this.deps.source?.hold(making !== null);
+    }
+
+    /** The source's seat: always the draft's. */
+    seat(): SourceSeat {
+        return this.source;
     }
 
     /** The draft as its lines read, where the place puts it. */
@@ -204,10 +258,11 @@ export class DraftHost implements PanelHost {
      * refused at once, and answered so (`HubHost.put`): refused, why is said
      * under the field (`sayPut`), and the field shows the draft's value
      * again; taken, what was said is taken back. Nothing is taken while a
-     * create is under way.
+     * create is under way, nor while the source is open: its drafts are
+     * taken in on the mark it opened on.
      */
     put(updates: Partial<Task> | null): Written {
-        if (this.making) return false;
+        if (this.making || this.source.isOpen()) return false;
         if (!updates) return true;
         const refused = this.change(updates);
         if (refused !== null) {
@@ -255,9 +310,16 @@ export class DraftHost implements PanelHost {
         this.form?.refresh();
     }
 
-    /** The whole form shut while a create is under way. */
+    /**
+     * How far the fields take no edit: the whole form while a create is
+     * under way; every field while the source is open on the draft, the
+     * place's among them, the draft still asked of as the hub closes; none
+     * else.
+     */
     shut(): HubShut | null {
-        return this.making ? { reach: 'form', why: t('modal.newTask.formShut') } : null;
+        if (this.making) return { reach: 'form', why: t('modal.newTask.formShut') };
+        if (this.source.isOpen()) return { reach: 'fields', why: t('modal.hub.source.fieldsShut') };
+        return null;
     }
 
     /** Whether a create may be asked: while the fields or the place are being read, as the place last read says. */
@@ -290,16 +352,22 @@ export class DraftHost implements PanelHost {
     }
 
     changed(): boolean {
-        return !same(this.place, this.openedOn) || !sameLines(this.row.subtree(), this.opened);
+        return !same(this.place, this.openedOn) || !sameLines(this.row.subtree(), this.opened) || this.source.pending();
     }
 
     /**
-     * Begin a create, as the draft's lines in the place; nothing while a
-     * create may not be asked. It is under way from now: written at once,
-     * or, while the fields or the place are being read, once they answer.
+     * Begin a create, as the draft's lines in the place, the source's text
+     * taken in first; nothing while a create may not be asked, nor on a text
+     * that does not take (why said under the editor, the focus in it). It is
+     * under way from now: written at once, or, while the fields or the place
+     * are being read, once they answer.
      */
     create(): void {
         if (!this.canCreate()) return;
+        if (!this.source.take()) {
+            this.source.focusEditor();
+            return;
+        }
         // This create ends as it ends: the one ended before is no longer to be told.
         this.unwritten = false;
         this.making = making();
