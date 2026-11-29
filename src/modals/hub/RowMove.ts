@@ -4,14 +4,14 @@ import type { TaskLookup } from '../../services/display/DisplayTaskConverter';
 import { sectionAt } from '../../services/data/Inheritance';
 import { NoteName } from '../../services/data/NoteName';
 import type { NoteOps, SendPreview, SendResult } from '../../services/data/NoteOps';
-import type { DestinationAsk, PlaceFound } from '../../services/data/NotePlaces';
+import type { DestinationAsk, PlaceAnswer, PlaceFound } from '../../services/data/NotePlaces';
 import { RowDraft, type RowDraftRefusal } from '../../services/data/RowDraft';
 import type { SubtreeReplacement } from '../../services/persistence/TaskOps';
 import { refusalText } from '../../services/operations/WriteAnswer';
 import { SubtreeFrame } from '../../services/persistence/utils/SubtreeFrame';
 import type { FormIssue } from '../form/FormIssue';
 import { SendDialog, initialAsk, type RowStand, type SendHost, type SendSurface, type SendViewState } from '../noteops/SendDialog';
-import { PlaceFields } from '../place/PlaceFields';
+import type { PlaceFieldsHost } from '../place/PlaceFields';
 import type { HubDraft, HubShut } from './HubHost';
 import { MoveSource } from './MoveSource';
 
@@ -24,6 +24,11 @@ export type MoveStart = 'here' | 'defaults';
 
 /** What a move asks of the notes: where its fields name and what the row meets there, the open timers, and the send. */
 export type MoveOps = Pick<NoteOps, 'readDestination' | 'destinationFacts' | 'timersRefuse' | 'send'>;
+
+/** Where the row goes, as the hub's place draws it while the move lasts (`RowPlace`): the send's state, and the place fields, read again as the send asks. */
+export interface MoveView extends SendSurface {
+    readAgain(): void;
+}
 
 /** What a move tells the hub it is in. */
 export interface MoveHost {
@@ -67,8 +72,10 @@ export interface MoveDeps {
 /**
  * The hub on a row while it moves the row: what the fields change is held
  * in a draft of the row (`RowDraft`) and written to no note; where the row
- * goes is the send dialog's (`SendDialog`, its fields drawn in the hub's
- * place, `SendSurface`); the move writes both at once (`NoteOps.send`, the
+ * goes is the send dialog's (`SendDialog`), drawn in the hub's place
+ * (`MoveView`), whose fields (`PlaceFields`) tell the move what they name
+ * (`PlaceFieldsHost`: read by `NoteOps.readDestination`), which it hands
+ * on to the dialog; the move writes both at once (`NoteOps.send`, the
  * draft as the row's replacement). It is the hub's write while it lasts
  * (`HubDraft`: [Move]), and the send's host (`SendHost`). The source mode
  * shows the draft as text meanwhile, on the move's seat (`seat`,
@@ -101,7 +108,7 @@ export interface MoveDeps {
  *   and says why above the write; one made in part (the row landed and its
  *   note refused to let it go) says why and offers no move again.
  */
-export class RowMove implements HubDraft, SendHost, SendSurface {
+export class RowMove implements HubDraft, SendHost, SendSurface, PlaceFieldsHost {
     readonly label = t('modal.send.send');
     readonly busyLabel = t('modal.send.sending');
     readonly discardAsk = t('modal.hub.move.discardAsk');
@@ -115,13 +122,11 @@ export class RowMove implements HubDraft, SendHost, SendSurface {
     readonly seat: MoveSource;
     private readonly draft: RowDraft;
     private readonly dialog: SendDialog;
-    /** The fields of where the row goes, read as they change: their answers go to the dialog. */
-    private readonly fields: PlaceFields;
     private readonly row: Task;
     private ask: DestinationAsk;
     /** The send's state as last drawn, for a view that comes later. */
     private shown: SendViewState | null = null;
-    private view: SendSurface | null = null;
+    private view: MoveView | null = null;
     /** Why no move can be asked: the row changed outside, or was lost; null while it is the one opened on. */
     private stale: string | null = null;
     private sending = false;
@@ -164,11 +169,6 @@ export class RowMove implements HubDraft, SendHost, SendSurface {
             },
         });
         this.dialog = new SendDialog(preview, this, this, { stands });
-        this.fields = new PlaceFields(this.initial, {
-            read: (ask) => deps.ops.readDestination(preview, ask),
-            reading: () => this.dialog.reading(),
-            answered: (answer) => this.dialog.answered(answer),
-        }, null);
     }
 
     /** The row as the draft reads: what the card and the fields show. */
@@ -241,10 +241,20 @@ export class RowMove implements HubDraft, SendHost, SendSurface {
         return null;
     }
 
-    /** The fields of where the row goes changed. */
-    fieldsChanged(ask: DestinationAsk): void {
+    // ==================== PlaceFieldsHost ====================
+
+    /** What the fields of where the row goes name, as they hold it now: what they hold is kept, for whether there is a change to lose. */
+    read(ask: DestinationAsk): ReturnType<PlaceFieldsHost['read']> {
         this.ask = { ...ask };
-        this.fields.fieldsChanged(ask);
+        return this.deps.ops.readDestination(this.preview, ask);
+    }
+
+    reading(): void {
+        this.dialog.reading();
+    }
+
+    answered(answer: PlaceAnswer): void {
+        this.dialog.answered(answer);
     }
 
     /** The user checked or unchecked the value `key` offered. */
@@ -258,7 +268,7 @@ export class RowMove implements HubDraft, SendHost, SendSurface {
     }
 
     /** Draw where the row goes in `view` from now on, what it says now first; null, in none. */
-    show(view: SendSurface | null): void {
+    show(view: MoveView | null): void {
         this.view = view;
         if (view && this.shown) view.render(this.shown);
     }
@@ -320,8 +330,9 @@ export class RowMove implements HubDraft, SendHost, SendSurface {
         return this.deps.ops.destinationFacts(this.preview, found);
     }
 
+    /** Read again by the fields the hub's place holds; none while it holds none. */
     readAgain(): void {
-        this.fields.readAgain();
+        this.view?.readAgain();
     }
 
     timers(sending: Parameters<SendHost['timers']>[0]): string | null {
@@ -376,7 +387,6 @@ export class RowMove implements HubDraft, SendHost, SendSurface {
     /** The hub closed, or the move was thrown away: an answer that comes after comes to nothing. */
     dispose(): void {
         this.view = null;
-        this.fields.dispose();
         this.dialog.dispose();
     }
 }

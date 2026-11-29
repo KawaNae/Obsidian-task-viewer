@@ -12,6 +12,7 @@ import { SubtreeFrame } from '../../../src/services/persistence/utils/SubtreeFra
 import type { HubForm, HubPanel } from '../../../src/modals/hub/HubHost';
 import type { FormIssue } from '../../../src/modals/form/FormIssue';
 import type { Task } from '../../../src/types';
+import { movePlaceOf } from '../helpers/movePlace';
 
 /**
  * The host of a hub on a row in its two states over a vault: writing each
@@ -88,12 +89,14 @@ async function open(lines: string[] = NOTE, opts: { opening?: MoveStart; beforeA
         noteOps,
         indentUnit: () => '    ',
     }, source, opening);
+    // The form's place: the fields of where the row goes while the host is in a move.
+    const fields = movePlaceOf(host);
     const told: string[] = [];
     const put: (string | null)[] = [];
     const place: (readonly FormIssue<never>[])[] = [];
     let typed = true;
     const form: HubForm = {
-        refresh: vi.fn(() => { told.push('refresh'); }),
+        refresh: vi.fn(() => { told.push('refresh'); fields.refresh(); }),
         showShut: vi.fn(() => { const shut = host.shut(); told.push(`shut:${shut && `${shut.reach}:${shut.why}`}`); }),
         sayPut: (why) => { put.push(why); },
         sayWrite: vi.fn(),
@@ -123,6 +126,8 @@ async function open(lines: string[] = NOTE, opts: { opening?: MoveStart; beforeA
             await settle();
         },
         move: () => host.moving()!,
+        /** The fields of where the row goes, as the form's place holds them. */
+        fields: () => fields.fields(),
     };
 }
 
@@ -284,7 +289,7 @@ describe('while the row moves', () => {
     it('holds the source mode while the move is under way, and lets it go once it is not made', async () => {
         const h = await open();
         await h.begin();
-        h.move().fieldsChanged({ ...h.move().initial, heading: 'Done' });
+        h.fields().change({ ...h.move().initial, heading: 'Done' });
         await settle();
         h.source.hold.mockClear();
         vi.spyOn(h.noteOps, 'send').mockResolvedValueOnce({ kind: 'not-done', why: 'refused here' });
@@ -328,7 +333,7 @@ describe('while the row moves', () => {
         await h.begin();
         await h.host.put({ content: 'Renamed' });
         expect(h.host.draft()!.canWrite()).toBe(false);
-        h.move().fieldsChanged({ ...h.move().initial, heading: 'Done' });
+        h.fields().change({ ...h.move().initial, heading: 'Done' });
         await settle();
         expect(h.host.draft()!.canWrite()).toBe(true);
     });
@@ -337,7 +342,7 @@ describe('while the row moves', () => {
         const h = await open();
         await h.begin();
         await h.host.put({ content: 'Renamed' });
-        h.move().fieldsChanged({ ...h.move().initial, heading: 'Done' });
+        h.fields().change({ ...h.move().initial, heading: 'Done' });
         await settle();
         // Another row of the note written by the operations: told, and the row is the one opened on.
         const other = h.session.index.getTasks().find(one => one.content === 'Other')!;
@@ -368,7 +373,7 @@ describe('the move', () => {
         const h = await open();
         await h.begin();
         await h.host.put({ content: 'Renamed' });
-        h.move().fieldsChanged({ ...h.move().initial, heading: 'Done' });
+        h.fields().change({ ...h.move().initial, heading: 'Done' });
         await settle();
         h.form.write();
         expect(h.host.shut()).toEqual({ reach: 'form', why: t('modal.hub.move.formShut') });
@@ -379,7 +384,7 @@ describe('the move', () => {
     it('not made keeps the move, why said above the write', async () => {
         const h = await open();
         await h.begin();
-        h.move().fieldsChanged({ ...h.move().initial, heading: 'Done' });
+        h.fields().change({ ...h.move().initial, heading: 'Done' });
         await settle();
         vi.spyOn(h.noteOps, 'send').mockResolvedValueOnce({ kind: 'not-done', why: 'refused here' });
         h.form.write();
@@ -391,7 +396,7 @@ describe('the move', () => {
     it('under way takes no change of the fields into the draft', async () => {
         const h = await open();
         await h.begin();
-        h.move().fieldsChanged({ ...h.move().initial, heading: 'Done' });
+        h.fields().change({ ...h.move().initial, heading: 'Done' });
         await settle();
         const wait = gate();
         const send = h.noteOps.send.bind(h.noteOps);
@@ -408,7 +413,7 @@ describe('the move', () => {
         const h = await open();
         await h.begin();
         expect(h.host.closing()).toBe('close');
-        h.move().fieldsChanged({ ...h.move().initial, heading: 'Done' });
+        h.fields().change({ ...h.move().initial, heading: 'Done' });
         await settle();
         h.form.write();
         const answer = h.host.closing();
@@ -466,7 +471,7 @@ describe('the hub closed', () => {
         const wait = gate();
         const read = h.noteOps.readDestination.bind(h.noteOps);
         vi.spyOn(h.noteOps, 'readDestination').mockImplementationOnce(async (...args) => { await wait.shut; return read(...args); });
-        h.move().fieldsChanged({ ...h.move().initial, heading: 'Done' });
+        h.fields().change({ ...h.move().initial, heading: 'Done' });
         h.host.dispose();
         const said = h.place.length;
         const drawn = h.told.length;
@@ -509,7 +514,7 @@ describe('a hub opened in a move', () => {
                 await new Promise(resolve => setTimeout(resolve, 40));
             },
         });
-        h.move().fieldsChanged({ ...h.move().initial, heading: 'Done' });
+        h.fields().change({ ...h.move().initial, heading: 'Done' });
         await settle();
         expect(h.host.draft()!.canWrite()).toBe(false);
         expect(h.place.at(-1)!.map(issue => issue.text)).toContain(t('modal.hub.move.changed'));
@@ -539,7 +544,7 @@ describe('a hub opened in a move', () => {
     it('made, writes the draft and where the row goes at once, and closes the hub', async () => {
         const h = await open(NOTE, { opening: 'here' });
         await h.host.put({ content: 'Renamed' });
-        h.move().fieldsChanged({ ...h.move().initial, heading: 'Done' });
+        h.fields().change({ ...h.move().initial, heading: 'Done' });
         await settle();
         h.form.write();
         await vi.waitFor(() => expect(h.panel.close).toHaveBeenCalled());
@@ -556,14 +561,14 @@ describe('a row whose subtree the source cannot open', () => {
         expect(SubtreeFrame.open(h.row.subtreeLines!, '    ')).toMatchObject({ open: false, reason: 'shallow' });
         await h.begin();
         await h.host.put({ content: 'Renamed' });
-        h.move().fieldsChanged({ ...h.move().initial, heading: 'Done' });
+        h.fields().change({ ...h.move().initial, heading: 'Done' });
         await settle();
         h.form.write();
         await vi.waitFor(() => expect(h.panel.close).toHaveBeenCalled());
         expect(h.lines()).toEqual(['# Tasks', '# Done', '- [ ] Renamed', '  going on', '    - [ ] child', '']);
 
         const g = await open(SHALLOW, { opening: 'here' });
-        g.move().fieldsChanged({ ...g.move().initial, heading: 'Done' });
+        g.fields().change({ ...g.move().initial, heading: 'Done' });
         await settle();
         g.form.write();
         await vi.waitFor(() => expect(g.panel.close).toHaveBeenCalled());

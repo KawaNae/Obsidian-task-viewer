@@ -1,6 +1,6 @@
 /* ======================================================
    The values a send offers to write into the note (tv-send__*,
-   SendFields), as a row's hub moving the row draws them. The
+   SendCandidates), as a row's hub moving the row draws them. The
    rows they stand in are the form's shared pieces (_form.css).
    ====================================================== */
 

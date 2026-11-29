@@ -6,6 +6,7 @@ import { NoteOps, type SendingLines } from '../../../src/services/data/NoteOps';
 import { NotePlaces } from '../../../src/services/data/NotePlaces';
 import { RowHost } from '../../../src/modals/hub/RowHost';
 import { TaskHubForm } from '../../../src/modals/hub/TaskHubForm';
+import { RowPlace } from '../../../src/modals/hub/RowPlace';
 import { TaskHubSource, type SourceViewState } from '../../../src/modals/hub/TaskHubSource';
 import type { SubtreeFrame } from '../../../src/services/persistence/utils/SubtreeFrame';
 import type { DraftEditor, SourceDraft } from '../../../src/modals/form/source/SourceEditor';
@@ -15,7 +16,8 @@ import { menuSpy } from './menuSpy';
 /**
  * A hub on a row of a live vault, whole but for its DOM and its editor: the
  * real host (`RowHost`), its move (`RowMove`, `MoveSource`), the source mode
- * (`TaskHubSource`) and the form (`TaskHubForm`) on a document that follows
+ * (`TaskHubSource`) and the form (`TaskHubForm`) with the row's place
+ * (`RowPlace`) on a document that follows
  * the focus (`FocusDoc`), the index, the operations and the send real. The
  * source's editor is a stand-in typed into by the test (`MoveHubEditor`),
  * and the panel records whether the hub closed.
@@ -103,6 +105,7 @@ export async function openMoveHub(onSession: (session: VaultSession) => void, li
     const panel = { redrawPreview: vi.fn(), close: vi.fn(() => { closed = true; }) };
     const form: TaskHubForm = new TaskHubForm(asEl(root), host, {
         app: app as never, plugin: plugin as never, index: session.index as never, foot: asEl(foot),
+        place: (parent) => new RowPlace(app as never, parent, host, true),
         // The panel's close: the source asked first, then the form.
         requestClose: () => {
             const answer = source!.beforeClose() ? form.beforeClose() : 'stay';
@@ -141,7 +144,12 @@ export async function openMoveHub(onSession: (session: VaultSession) => void, li
         /** Begin a move from where the row stands, and let where its fields name answer. */
         begin: async () => { await host.beginMove('here'); await settle(); },
         /** Send the row under Done. */
-        toDone: async () => { host.moving()!.fieldsChanged({ ...host.moving()!.initial, heading: 'Done' }); await settle(); await settle(); },
+        toDone: async () => {
+            const inputs = root.find('task-hub__place')!.findAll('tv-ctrl__text-input');
+            inputs[inputs.length - 1].type('Done');
+            await settle();
+            await settle();
+        },
         /** What is said under the editor; null while nothing is. */
         sourceSays: () => {
             const issues = states[states.length - 1].issues;

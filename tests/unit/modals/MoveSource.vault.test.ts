@@ -11,6 +11,7 @@ import type { SubtreeFrame } from '../../../src/services/persistence/utils/Subtr
 import type { DraftEditor, SourceDraft } from '../../../src/modals/form/source/SourceEditor';
 import type { HubForm, HubPanel } from '../../../src/modals/hub/HubHost';
 import type { FormIssue } from '../../../src/modals/form/FormIssue';
+import { movePlaceOf } from '../helpers/movePlace';
 
 /**
  * The source mode while the hub moves a row (`MoveSource`, the move's seat):
@@ -81,6 +82,8 @@ async function open(lines: string[] = NOTE, opts: { opening?: boolean } = {}) {
         noteOps,
         indentUnit: () => '    ',
     }, link, opening);
+    // The form's place: the fields of where the row goes while the host is in a move.
+    const fields = movePlaceOf(host);
     const states: SourceViewState[] = [];
     const editors: FakeEditor[] = [];
     source = new TaskHubSource({ seat: () => host.seat(), indentUnit: () => '    ' }, {
@@ -93,7 +96,7 @@ async function open(lines: string[] = NOTE, opts: { opening?: boolean } = {}) {
     const place: (readonly FormIssue<never>[])[] = [];
     const told: string[] = [];
     const form: HubForm = {
-        refresh: vi.fn(() => { told.push('refresh'); }),
+        refresh: vi.fn(() => { told.push('refresh'); fields.refresh(); }),
         showShut: vi.fn(() => { told.push('shut'); }),
         sayPut: (why) => { put.push(why); },
         sayWrite: vi.fn(),
@@ -121,7 +124,9 @@ async function open(lines: string[] = NOTE, opts: { opening?: boolean } = {}) {
         move,
         begin: async () => { await host.beginMove('here'); await settle(); },
         /** Where the row goes: the note's other heading, a move that can be asked. */
-        toDone: async () => { move().fieldsChanged({ ...move().initial, heading: 'Done' }); await settle(); },
+        toDone: async () => { fields.fields().change({ ...move().initial, heading: 'Done' }); await settle(); },
+        /** The fields of where the row goes, as the form's place holds them. */
+        fields: () => fields.fields(),
         lastSaid: () => {
             const said = states[states.length - 1].issues;
             return said.length === 0 ? null : said[0].text;
@@ -414,12 +419,12 @@ describe('a link typed in the source', () => {
         await h.source.enter();
         const linkSource = () => h.editor().hooks.linkSource();
         expect(linkSource()).toBe(FILE);
-        h.move().fieldsChanged({ note: { text: 'Elsewhere', picked: null }, heading: '' });
+        h.fields().change({ note: { text: 'Elsewhere', picked: null }, heading: '' });
         // Being read: the row's note.
         expect(linkSource()).toBe(FILE);
         await settle();
         expect(linkSource()).toBe('Elsewhere.md');
-        h.move().fieldsChanged({ note: { text: '', picked: null }, heading: '' });
+        h.fields().change({ note: { text: '', picked: null }, heading: '' });
         await settle();
         expect(linkSource()).toBe(FILE);
     });
