@@ -472,10 +472,11 @@ describe('"destination" chosen and a field emptied, of each kind of key', () => 
         return side(FieldStates.ofDate(task, key === 'due' ? 'dueDate' : key as DateFieldKey).own);
     }
 
-    /** Each key as [the draft's own, the row's kind, its current side, its destination's, its choice]. */
+    /** Each key as [the draft's own, the row's kind, its current side, its destination's, its choice]; [the draft's own, null] for a key that is no row. */
     function table(m: ReturnType<typeof rig>) {
         return Object.fromEntries(KEYS.map(key => {
-            const row = m.row(key) as Exclude<MoveRow, { type: 'tag' }>;
+            const row = m.row(key) as Exclude<MoveRow, { type: 'tag' }> | undefined;
+            if (!row) return [key, [own(m.task(), key), null]];
             return [key, [own(m.task(), key), row.kind, side(row.current), side(row.destination), row.choice]];
         }));
     }
@@ -532,22 +533,22 @@ describe('"destination" chosen and a field emptied, of each kind of key', () => 
     };
     const EMPTIED = {
         startDate: ['none', 'fact', 'none', '2026-12-01', 'destination'],
-        startTime: ['none', 'fact', 'none', 'none', 'destination'],
+        // The place gives none: emptied, either side leaves the key with no value, and it is no row.
+        startTime: ['none', null],
         endDate: ['none', 'fact', 'none', '2026-12-20', 'destination'],
-        due: ['none', 'fact', 'none', 'none', 'destination'],
+        due: ['none', null],
         color: ['none', 'choice', 'noValue', 'blue', 'destination'],
-        linestyle: ['none', 'choice', 'noValue', 'none', 'destination'],
+        linestyle: ['none', null],
         mask: ['none', 'choice', 'noValue', 'm2', 'destination'],
         'prop:team': ['none', 'choice', 'noValue', 'b', 'destination'],
         // The place gives no crew: emptied, the field keeps the key with no value.
         'prop:crew': ['noValue', 'choice', 'noValue', 'none', 'current'],
         'prop:area': ['none', 'choice', 'noValue', 'x', 'destination'],
     };
-    /** After emptying, "current" written: no value of each key that may say it; nothing of a date. */
+    /** After emptying, "current" written: no value of each key that may say it and that the place gives a value of; nothing of a date. */
     const EMPTIED_CURRENT = {
         ...EMPTIED,
         color: ['noValue', 'choice', 'noValue', 'blue', 'current'],
-        linestyle: ['noValue', 'choice', 'noValue', 'none', 'current'],
         mask: ['noValue', 'choice', 'noValue', 'm2', 'current'],
         'prop:team': ['noValue', 'choice', 'noValue', 'b', 'current'],
         'prop:area': ['noValue', 'choice', 'noValue', 'x', 'current'],
@@ -590,12 +591,12 @@ describe('"destination" chosen and a field emptied, of each kind of key', () => 
         expect(m.task().properties.crew.value.type).toBe('null');
     });
 
-    it('"current" after emptying writes no value, and nothing of a date', () => {
+    it('"current" after emptying writes no value, and nothing of a date, nor of a style the place gives nothing of', () => {
         const m = opened();
         emptyAll(m);
         for (const key of KEYS) m.choose(key, 'current');
         expect(table(m)).toEqual(EMPTIED_CURRENT);
-        expect([...m.children()].sort()).toEqual(['- area::', '- crew::', '- team::', '- tv-color::', '- tv-linestyle::', '- tv-mask::']);
+        expect([...m.children()].sort()).toEqual(['- area::', '- crew::', '- team::', '- tv-color::', '- tv-mask::']);
     });
 
     it('"current" for every row after emptying writes the same', () => {
@@ -603,6 +604,18 @@ describe('"destination" chosen and a field emptied, of each kind of key', () => 
         emptyAll(m);
         m.chooseAll('current');
         expect(table(m)).toEqual(EMPTIED_CURRENT);
+        expect([...m.children()].sort()).toEqual(['- area::', '- crew::', '- team::', '- tv-color::', '- tv-mask::']);
+    });
+
+    it('a key that is no row once emptied is a row again with a value typed in its field', () => {
+        const m = opened();
+        emptyAll(m);
+        typeAll(m, ['startTime', 'due', 'linestyle']);
+        expect(table(m)).toMatchObject({
+            startTime: ['11:00', 'choice', '11:00', 'none', 'current'],
+            due: ['2026-11-06', 'choice', '2026-11-06', 'none', 'current'],
+            linestyle: ['dashed', 'choice', 'dashed', 'none', 'current'],
+        });
     });
 });
 
