@@ -131,7 +131,7 @@ afterAll(async () => {
 });
 
 describe('the source opened while the hub moves a row', () => {
-    it('shows the draft as the fields left it, the values\' fields shut and the place\'s open, [Cancel] and [Move] the only buttons, and the focus kept in the hub by the pencil', async () => {
+    it('shows the draft as the fields left it, every field shut, the place\'s among them, [Cancel] and [Move] the only buttons, and the focus kept in the hub by the pencil', async () => {
         await writeIndexedTestFile(TEST_FILE, NOTE);
         const seen = run<Record<string, unknown>>(`
             await beginMove('動かす行');
@@ -171,7 +171,7 @@ describe('the source opened while the hub moves a row', () => {
                 focused: 'parent',
                 shut: [tr('modal.hub.move.sourceShut')],
                 name: true,
-                place: [false, false],
+                place: [true, true],
                 foot: ['tv-form__buttons'],
                 buttons: [tr('modal.cancel'), tr('modal.send.send')],
                 oneLine: true,
@@ -500,7 +500,7 @@ describe('the source opened while the hub moves a row a timer runs on', () => {
 });
 
 describe('the source of a hub the card\'s menu opened in a move', () => {
-    it('opens on the draft from the start, the values\' fields shut, and goes back to the card with the text taken in', async () => {
+    it('opens on the draft from the start, every field shut, and goes back to the card with the text taken in', async () => {
         await writeIndexedTestFile(TEST_FILE, NOTE);
         expect(openDialog(TEST_FILE, '動かす行').open).toBe(true);
         const seen = run<Record<string, unknown>>(`
@@ -515,7 +515,7 @@ describe('the source of a hub the card\'s menu opened in a move', () => {
         expect(seen).toEqual({
             opened: {
                 open: true, parent: '- [ ] 動かす行', children: '- [ ] 子a\n- [ ] 子b', message: null, focused: 'parent',
-                shut: [tr('modal.hub.move.sourceShut')], name: true, place: [false, false],
+                shut: [tr('modal.hub.move.sourceShut')], name: true, place: [true, true],
                 buttons: [tr('modal.cancel'), tr('modal.send.send')],
             },
             card: true,

@@ -13,7 +13,7 @@ import type { FormIssue, Tone } from '../form/FormIssue';
 import { DestinationText } from '../noteops/DestinationText';
 import type { ShownPlace } from '../place/PlaceShown';
 import type { TaskLookup } from '../../services/display/DisplayTaskConverter';
-import type { HubDraft, HubForm, HubPanel, HubShut, PanelHost } from './HubHost';
+import { drawPlaced, type HubDraft, type HubForm, type HubPanel, type HubShut, type PanelHost } from './HubHost';
 
 export interface DraftHostDeps {
     /** What the place under a row is, the note a line there is in, the write there, and the place the place fields' answer names. */
@@ -393,9 +393,7 @@ export class DraftHost implements PanelHost {
         this.at = { file: '', inherits: {} };
         this.value = withPlace(this.value, this.at);
         this.form?.sayPlace(issues);
-        this.form?.refresh();
-        this.form?.showDraft();
-        this.panel?.redrawPreview();
+        drawPlaced(this.form, this.panel);
     }
 
     /** The hub closed: no answer is taken any more, a create waiting for one ends unwritten (one being written ends with the write's answer), and a refusal that comes after is told by a notice. */
@@ -456,9 +454,7 @@ export class DraftHost implements PanelHost {
         this.at = { file: this.deps.places.noteOf(place) ?? this.at.file, inherits, ...(inheritedFrom && { inheritedFrom }) };
         this.value = withPlace(this.value, this.at);
         this.form?.sayPlace(placeIssues(known));
-        this.form?.refresh();
-        this.form?.showDraft();
-        this.panel?.redrawPreview();
+        drawPlaced(this.form, this.panel);
         this.readDone();
     }
 }

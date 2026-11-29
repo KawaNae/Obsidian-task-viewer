@@ -267,12 +267,11 @@ describe('the values offered to write into the note', () => {
         expect(h.dialog.request()?.values).toEqual([candidates[0], candidates[2]]);
     });
 
-    it('a key the note has already: not to be chosen, saying why, and not sent', async () => {
+    it('none for a note there is, and none sent: what the rows inherit is the drafts\' to keep', async () => {
         const h = await answered(facts({ kind: 'existing', path: 'Plan.md', present: ['tv-color'] }), { preview: previewOf({ candidates }) });
 
-        expect(h.state().candidates?.[0]).toMatchObject({ key: 'tv-color', checked: false, shut: t('modal.send.present', { note: 'Plan.md' }) });
-        h.dialog.check('aliases', false);
-        expect(h.dialog.request()?.values.map(one => one.key)).toEqual(['時給']);
+        expect(h.state().candidates).toBeNull();
+        expect(h.dialog.request()?.values).toEqual([]);
     });
 
     it('none for the rows\' own note, and none sent', async () => {
@@ -291,12 +290,12 @@ describe('the values offered to write into the note', () => {
 
         h.reading();
         expect(h.state().candidates).toBeNull();
-        await h.answer(facts({ kind: 'existing', path: 'Plan.md' }));
+        await h.answer(facts());
         expect(h.state().candidates?.map(one => one.key)).toEqual(['tv-color', 'aliases', '時給']);
 
         h.reading();
         expect(h.state().candidates?.map(one => one.key)).toEqual(['tv-color', 'aliases', '時給']);
-        await h.answer(facts({ kind: 'same', path: 'note.md' }));
+        await h.answer(facts({ kind: 'existing', path: 'Plan.md' }));
         expect(h.state().candidates).toBeNull();
         // Each drawing since the first: the values came once and went once.
         expect(h.drawnStates().map(state => state.candidates !== null)).toEqual([false, false, false, true, true, false]);
@@ -320,6 +319,8 @@ describe('the values offered to write into the note', () => {
         h.dialog.check('aliases', true);
         h.reading();
         await h.answer(facts({ kind: 'existing', path: 'Plan.md' }));
+        h.reading();
+        await h.answer(facts({ path: 'Inbox/B.md' }));
 
         expect(h.state().candidates?.map(one => [one.key, one.checked])).toEqual([['tv-color', false], ['aliases', true], ['時給', true]]);
     });
@@ -581,7 +582,7 @@ describe('what the send tells', () => {
 
 describe('a send', () => {
     it('asks for the row as opened, its draft, where the fields name, and the values checked', async () => {
-        const f = facts({ kind: 'existing', path: 'Plan.md' });
+        const f = facts();
         const h = await answered(f, { preview: previewOf({ candidates: [value('project')] }) });
         h.hold([draftOf('- [ ] A2')]);
 

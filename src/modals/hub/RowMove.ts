@@ -1,18 +1,21 @@
 import { t } from '../../i18n';
 import type { Task, TaskViewerSettings } from '../../types';
 import type { TaskLookup } from '../../services/display/DisplayTaskConverter';
-import { sectionAt } from '../../services/data/Inheritance';
+import { sectionAt, type Inheritance } from '../../services/data/Inheritance';
 import { NoteName } from '../../services/data/NoteName';
 import type { NoteOps, SendPreview, SendResult } from '../../services/data/NoteOps';
 import type { DestinationAsk, PlaceAnswer, PlaceFound } from '../../services/data/NotePlaces';
 import { RowDraft, type RowDraftRefusal } from '../../services/data/RowDraft';
+import { withPlace, type DraftAt } from '../../services/data/TaskDraft';
 import type { SubtreeReplacement } from '../../services/persistence/TaskOps';
 import { refusalText } from '../../services/operations/WriteAnswer';
+import { logWarn } from '../../log/log';
 import { SubtreeFrame } from '../../services/persistence/utils/SubtreeFrame';
 import type { FormIssue } from '../form/FormIssue';
 import { SendDialog, initialAsk, type RowStand, type SendHost, type SendSurface, type SendViewState } from '../noteops/SendDialog';
 import type { PlaceFieldsHost } from '../place/PlaceFields';
 import type { HubDraft, HubShut } from './HubHost';
+import { MovePlans, type MovePlace, type MovePlan } from './MovePlan';
 import { MoveSource } from './MoveSource';
 
 /**
@@ -42,6 +45,12 @@ export interface MoveHost {
     refuse(why: string | null): void;
     /** The draft changed: the card and the fields draw it. */
     drafted(): void;
+    /**
+     * The draft was put where the fields name, its values filled as they
+     * are now: the fields take it again, the row of buttons is drawn, and
+     * the card, as a task to make put in a place is drawn (`drawPlaced`).
+     */
+    placed(): void;
     /** The move started or stopped being under way: the fields are shut while it is. */
     underWay(): void;
     /** Whether a move may be asked, or is under way, may have changed: the row of buttons draws it again. */
@@ -84,6 +93,17 @@ export interface MoveDeps {
  * - It opens on `preview`, a row the disk holds as the index's copy reads
  *   it (`NoteOps.previewSend`): the draft opens as that row, and the send
  *   goes from it (`SendRow.base`).
+ * - A move is a new task made with its fields filled with the values the
+ *   row has now. The card and the fields show the draft where the fields
+ *   name (`withPlace`): what it inherits there, in that note. Each place
+ *   they answer fills the draft as the plan of the move says (`MovePlan`):
+ *   a value the row had from where it stands and the place does not give
+ *   is written as the row's own, so the row keeps it. While the fields name
+ *   no one place (no note, more than one, a heading written more than
+ *   once, a note not read, or being read), the draft is shown, and filled,
+ *   as at the last place they named. A new note fills nothing: the values
+ *   offered are written into it (`SendDialog`), and the draft is shown as
+ *   it inherits where it stands, in that note.
  * - A move to where the row stands is not asked (`SendOptions.stands`): its
  *   note, under the heading it stands under.
  * - Once the index's row is no longer the one it opened on (changed from
@@ -91,13 +111,15 @@ export interface MoveDeps {
  *   be refused, and the draft is the user's work. Cancel is the way out.
  *   Whether it changed is read from the index's row each time it is told
  *   ({@link follow}), not from being told.
- * - While the source is open, the fields of the row's values take no change
- *   (`shut`): the source's drafts are taken in on the mark it opened on,
- *   which a field's change would end. [Move] takes the source's text in
- *   first, and is not asked when it does not take.
- * - Throwing it away (cancel) asks of what it would lose where the draft,
- *   or where it goes, is not what it opened with, or the source holds what
- *   the draft has not taken in (`changed`); thrown away, the source closes.
+ * - While the source is open, no field takes a change (`shut`), where the
+ *   row goes among them: the source's drafts are taken in on the mark it
+ *   opened on, which a field's change, or a fill for another place, would
+ *   end. [Move] takes the source's text in first, and is not asked when it
+ *   does not take.
+ * - Throwing it away (cancel) asks of what it would lose where the draft
+ *   is not what the move alone would have filled it with, or where it goes
+ *   is not what it opened with, or the source holds what the draft has not
+ *   taken in (`changed`); thrown away, the source closes.
  *   It is not thrown away while the move is under way: cancel then is a
  *   close, which waits for it (`HubDraft.writing`).
  * - While the source holds a text the draft has not taken in, a move is
@@ -121,6 +143,16 @@ export class RowMove implements HubDraft, SendHost, SendSurface, PlaceFieldsHost
     /** The source's seat while the move lasts: the draft as text. */
     readonly seat: MoveSource;
     private readonly draft: RowDraft;
+    /** The plan of the move: which keys the place makes a difference to, and each one's choice and value. */
+    private plan: MovePlan;
+    /** Where the draft is shown: the note the fields last named one place in, and what a line put there inherits. */
+    private at: DraftAt;
+    /**
+     * The draft as the move alone would have it: the row as it opened,
+     * filled for each place answered as the draft is, with nothing the user
+     * changed. What {@link changed} compares the draft with.
+     */
+    private readonly untouched: { draft: RowDraft; plan: MovePlan };
     private readonly dialog: SendDialog;
     private readonly row: Task;
     private ask: DestinationAsk;
@@ -136,11 +168,18 @@ export class RowMove implements HubDraft, SendHost, SendSurface, PlaceFieldsHost
     private made = false;
     /** Whether the send was last drawn with the source's text all taken into the draft (`draftsTaken`). */
     private judgedTaken = true;
+    /** The hub closed, or the move was thrown away: an answer that comes after comes to nothing. */
+    private disposed = false;
+    /** A place was answered while the source was open, and the draft not filled for it: it is read again as the source goes back. */
+    private unfilled = false;
 
     constructor(private readonly preview: SendPreview, start: MoveStart, private readonly deps: MoveDeps) {
         const snapshot = preview.rows[0];
         this.row = snapshot.task;
         this.draft = RowDraft.of(snapshot, deps.settings, deps.unit);
+        this.plan = MovePlans.start(this.row);
+        this.untouched = { draft: RowDraft.of(snapshot, deps.settings, deps.unit), plan: this.plan };
+        this.at = { file: this.row.file, ...standing(this.row) };
         const stands: RowStand = {
             note: this.row.file,
             heading: sectionAt(snapshot.lines, this.row.line, deps.settings)?.heading?.text ?? null,
@@ -160,7 +199,13 @@ export class RowMove implements HubDraft, SendHost, SendSurface, PlaceFieldsHost
             putTyped: () => host.putTyped(),
             refusal: (refused) => this.refusalOf(refused),
             drafted: () => this.drafted(),
-            changed: () => host.sourceChanged(),
+            changed: () => {
+                host.sourceChanged();
+                if (this.unfilled && !this.seat.isOpen()) {
+                    this.unfilled = false;
+                    this.readAgain();
+                }
+            },
             submit: () => host.submit(),
             edited: () => {
                 host.edited();
@@ -171,18 +216,20 @@ export class RowMove implements HubDraft, SendHost, SendSurface, PlaceFieldsHost
         this.dialog = new SendDialog(preview, this, this, { stands });
     }
 
-    /** The row as the draft reads: what the card and the fields show. */
+    /** The row as the draft reads, where the fields last named one place: what the card and the fields show. */
     task(): Task {
-        return this.draft.task();
+        return withPlace(this.draft.task(), this.at);
     }
 
     /**
-     * The rows of the draft as it reads now, by name: the row, and the rows
-     * of its subtree (`RowDraft.descendants`), whose names are those the
-     * row's children name. The card draws its children from these.
+     * The rows of the draft as it reads now, by name, where the fields last
+     * named one place: the row, and the rows of its subtree
+     * (`RowDraft.descendants`), whose names are those the row's children
+     * name, each inheriting as the row does there. The card draws its
+     * children from these.
      */
     cardRows(): TaskLookup {
-        const rows = new Map([this.draft.task(), ...this.draft.descendants()].map(row => [row.id, row]));
+        const rows = new Map([this.draft.task(), ...this.draft.descendants()].map(row => [row.id, withPlace(row, this.at)]));
         return (id) => rows.get(id);
     }
 
@@ -202,8 +249,9 @@ export class RowMove implements HubDraft, SendHost, SendSurface, PlaceFieldsHost
         return true;
     }
 
-    /** The draft changed: the last refusal is taken back, and the card, the fields and where the row goes read it. */
+    /** The draft changed: the plan reads it, the last refusal is taken back, and the card, the fields and where the row goes read it. */
     private drafted(): void {
+        this.plan = MovePlans.drafted(this.plan, this.draft.task());
         this.deps.host.refuse(null);
         this.deps.host.drafted();
         this.dialog.draftsChanged();
@@ -230,14 +278,14 @@ export class RowMove implements HubDraft, SendHost, SendSurface, PlaceFieldsHost
     }
 
     /**
-     * How far the fields take no edit: all of them while the move is under
-     * way; only those of the row's values while the source is open on the
-     * draft, where the row goes and the values to write into the note still
-     * taking edits; none else.
+     * How far the fields take no edit: the whole form while the move is
+     * under way; every field while the source is open on the draft, where
+     * the row goes among them, the move still asked of as it is thrown away;
+     * none else.
      */
     shut(): HubShut | null {
         if (this.sending) return { reach: 'form', why: t('modal.hub.move.formShut') };
-        if (this.seat.isOpen()) return { reach: 'values', why: t('modal.hub.move.sourceShut') };
+        if (this.seat.isOpen()) return { reach: 'fields', why: t('modal.hub.move.sourceShut') };
         return null;
     }
 
@@ -253,8 +301,57 @@ export class RowMove implements HubDraft, SendHost, SendSurface, PlaceFieldsHost
         this.dialog.reading();
     }
 
+    /**
+     * The fields' answer: the draft is put in the place it names, filled for
+     * it, before the send is told, so that what the send asks of the draft
+     * is of the draft filled; then the card and the fields draw it. An
+     * answer naming no one place leaves the draft where it was. A fill that
+     * throws is told the send as a place not read: no move is asked to a
+     * place the draft is not filled for.
+     */
     answered(answer: PlaceAnswer): void {
+        if (this.disposed) return;
+        const place = MovePlans.placeOf(answer);
+        if (!place || answer.kind !== 'to') {
+            this.dialog.answered(answer);
+            return;
+        }
+        if (!this.fill(answer.place, place)) {
+            this.dialog.answered({ kind: 'unread' });
+            return;
+        }
         this.dialog.answered(answer);
+        this.deps.host.placed();
+    }
+
+    /**
+     * Fill the draft, and the draft as the move alone has it, for `place`,
+     * the note `found` names: whether they were. A fill the draft refuses
+     * (a property's lines it finds wrong) is said, and the draft is shown
+     * there all the same. One that throws leaves the plan and where the
+     * draft is shown as they were, and is written to the log.
+     */
+    private fill(found: PlaceFound, place: MovePlace): boolean {
+        try {
+            const step = MovePlans.moved(this.plan, this.draft.task(), place);
+            // The source's drafts are taken in on the mark it opened on, which a fill would end. The fields are
+            // shut meanwhile, but a place is read again after a move not made, and may give otherwise now:
+            // it is read again once the source has gone back, and filled for then.
+            if (step.updates && this.seat.isOpen()) {
+                this.unfilled = true;
+                return true;
+            }
+            const untouched = filled(this.untouched.draft, this.untouched.plan, place);
+            const refused = step.updates ? this.draft.apply(step.updates) : null;
+            this.untouched.plan = untouched;
+            this.plan = MovePlans.drafted(step.plan, this.draft.task());
+            this.at = { file: found.path, ...(place.kind === 'note' ? place.inheritance : standing(this.row)) };
+            if (refused) this.deps.host.refuse(this.refusalOf(refused));
+            return true;
+        } catch (e) {
+            logWarn(`[RowMove] the draft could not be filled for ${found.path}: ${e instanceof Error ? e.message : String(e)}`);
+            return false;
+        }
     }
 
     /** The user checked or unchecked the value `key` offered. */
@@ -316,7 +413,7 @@ export class RowMove implements HubDraft, SendHost, SendSurface, PlaceFieldsHost
     }
 
     changed(): boolean {
-        return this.draft.replacement() !== null || !sameAsk(this.ask, this.initial) || this.seat.pending();
+        return !sameLines(this.draft.subtree(), this.untouched.draft.subtree()) || !sameAsk(this.ask, this.initial) || this.seat.pending();
     }
 
     /** Kept, as asked: the source's editor takes the focus while it is open. */
@@ -386,9 +483,22 @@ export class RowMove implements HubDraft, SendHost, SendSurface, PlaceFieldsHost
 
     /** The hub closed, or the move was thrown away: an answer that comes after comes to nothing. */
     dispose(): void {
+        this.disposed = true;
         this.view = null;
         this.dialog.dispose();
     }
+}
+
+/** What a line where `row` stands inherits, as it was read there. */
+function standing(row: Task): Inheritance {
+    return { inherits: row.cascadeContext ?? {}, ...(row.inheritedFrom && { inheritedFrom: row.inheritedFrom }) };
+}
+
+/** `draft`, planned by `plan`, filled for `place`: the plan after, as the draft reads then. */
+function filled(draft: RowDraft, plan: MovePlan, place: MovePlace): MovePlan {
+    const step = MovePlans.moved(plan, draft.task(), place);
+    if (step.updates) draft.apply(step.updates);
+    return MovePlans.drafted(step.plan, draft.task());
 }
 
 function sameLines(a: readonly string[] | undefined, b: readonly string[] | undefined): boolean {

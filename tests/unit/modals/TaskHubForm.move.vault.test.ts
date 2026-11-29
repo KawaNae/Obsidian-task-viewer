@@ -4,6 +4,7 @@ import { MOVE_HUB_NOTE, openMoveHub, stubMoveHubGlobals, settle, tick } from '..
 import { t } from '../../../src/i18n';
 import type { SendResult } from '../../../src/services/data/NoteOps';
 import type { FocusEl } from '../helpers/focusDom';
+import { valuesOf } from '../helpers/properties';
 
 /**
  * The hub's form on a row the hub moves, with the source open on the move's
@@ -559,5 +560,111 @@ describe('a move\'s property converted from its row\'s menu', () => {
         ]);
         expect(h.lines()).toEqual(LISTS);
         expect(focused(h)).not.toBe(h.field('property:l'));
+    });
+});
+
+describe('the fields, the card and the source of a move, filled for where the fields name', () => {
+    const RED = ['---', 'tv-color: red', '---', '# Tasks', '- [ ] Row', '    - [ ] a', '# Done', ''];
+    const BLUE = ['---', 'tv-color: blue', '---', '# Tasks', ''];
+    /** Type the note `Plan` in the note field, and let where it names answer. */
+    const toPlan = async (h: Hub) => {
+        h.placeInputs()[0].type('Plan');
+        await settle();
+        await settle();
+    };
+    /** The value field of the custom property `key`. */
+    const valueOf = (h: Hub, key: string) => rowOf(h, key)!.find('task-hub__value')!;
+
+    it('shows the row where it goes: a value it had and the note does not give as its own, in the card and the source too', async () => {
+        const h = await open(RED, { files: { 'Plan.md': BLUE } });
+        await h.begin();
+        expect(h.field('color').value).toBe('');
+        expect(h.field('color').placeholder).toBe('red');
+        await toPlan(h);
+        expect(h.field('color').value).toBe('red');
+        expect(h.host.task()).toMatchObject({ file: 'Plan.md', color: 'red', cascadeContext: { color: 'blue' } });
+        await h.source.enter();
+        expect(h.editor().children.map(line => line.text)).toEqual(['- tv-color:: red', '- [ ] a']);
+    });
+
+    it('draws the place answered as a task to make does: the fields take the row, the row of buttons, then the card', async () => {
+        const h = await open(RED, { files: { 'Plan.md': BLUE } });
+        await h.begin();
+        const order: string[] = [];
+        vi.spyOn(h.form, 'refresh').mockImplementation(function (this: unknown) { order.push('refresh'); });
+        const showDraft = h.form.showDraft.bind(h.form);
+        vi.spyOn(h.form, 'showDraft').mockImplementation(() => { order.push('draft'); showDraft(); });
+        h.panel.redrawPreview.mockImplementation(() => { order.push('card'); });
+        await toPlan(h);
+        expect(order.slice(-3)).toEqual(['refresh', 'draft', 'card']);
+    });
+
+    it('shuts where the row goes while the source is open, and opens it as the source goes back', async () => {
+        const h = await open(RED, { files: { 'Plan.md': BLUE } });
+        await h.begin();
+        expect(h.placeInputs().map(input => input.disabled)).toEqual([false, false]);
+        await h.source.enter();
+        expect(h.placeInputs().map(input => input.disabled)).toEqual([true, true]);
+        h.source.back();
+        expect(h.placeInputs().map(input => input.disabled)).toEqual([false, false]);
+    });
+
+    it('a property filled emptied where the place gives another value: its own line taken out, the place\'s value shown inherited', async () => {
+        const h = await open(['# Tasks', '- team:: b', '- [ ] Row', '# Done', '- team:: a', ''], {});
+        await h.begin();
+        await h.toDone();
+        expect(valuesOf(h.host.task().properties)).toEqual({ team: { type: 'text', text: 'b', spelling: 'b' } });
+        const field = valueOf(h, 'team');
+        field.focus();
+        field.type('');
+        field.enter();
+        await settle();
+        expect(valuesOf(h.host.task().properties)).toEqual({});
+        expect([valueOf(h, 'team').value, valueOf(h, 'team').placeholder]).toEqual(['', 'a']);
+        expect(h.host.task().cascadeContext?.properties).toBeDefined();
+    });
+
+    it('a property filled emptied where the place gives none: written as no value, the field saying so', async () => {
+        const h = await open(['# Tasks', '- team:: b', '- [ ] Row', '# Done', ''], {});
+        await h.begin();
+        await h.toDone();
+        const field = valueOf(h, 'team');
+        field.focus();
+        field.type('');
+        field.enter();
+        await settle();
+        expect(valuesOf(h.host.task().properties)).toEqual({ team: { type: 'null', spelling: '' } });
+        expect(valueOf(h, 'team').placeholder).toBe(t('modal.hub.noValue'));
+        h.click(h.act());
+        await tick(20);
+        expect(h.lines()).toEqual(['# Tasks', '- team:: b', '# Done', '- [ ] Row', '    - team::', '']);
+    });
+});
+
+describe('a place answered while the source is open', () => {
+    it('fills nothing while it is open, the source\'s mark kept, and is read again and filled for as the source goes back', async () => {
+        const h = await open(['---', 'tv-color: red', '---', '# Tasks', '- [ ] Row', '# Done', ''], { files: { 'Plan.md': ['---', 'tv-color: blue', '---', '# Tasks', ''] } });
+        await h.begin();
+        h.placeInputs()[0].type('Plan');
+        await settle();
+        await settle();
+        expect(h.host.task()).toMatchObject({ file: 'Plan.md', color: 'red' });
+        await h.source.enter();
+        // The note changed under the move, and is read again as after a move not made: it gives red now.
+        h.contents.set('Plan.md', ['---', 'tv-color: red', '---', '# Tasks', ''].join('\n'));
+        const move = h.move()!;
+        move.readAgain();
+        await settle();
+        await settle();
+        expect(h.host.task().color).toBe('red');
+        expect(h.editor().children.map(line => line.text)).toEqual(['- tv-color:: red']);
+        h.editor().type({ children: [{ text: '- tv-color:: red', was: 1 }, { text: '- [ ] a', was: null }] });
+        h.source.back();
+        await settle();
+        await settle();
+        expect(h.state().phase).not.toBe('source');
+        expect(h.host.task().subtreeLines).toEqual(['- [ ] Row', '    - [ ] a']);
+        expect(h.host.task().color).toBeUndefined();
+        expect(h.host.task().cascadeContext).toMatchObject({ color: 'red' });
     });
 });

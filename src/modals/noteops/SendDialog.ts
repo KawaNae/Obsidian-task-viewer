@@ -42,8 +42,10 @@ import { DestinationText } from './DestinationText';
  *   check the user changed stays as they left it whichever note the fields
  *   name. Each says where it is written (`CandidateView.to`): a built-in
  *   into the frontmatter, a custom property on a line above the first
- *   heading. A key the note says already is not written (`NoteFacts.present`),
- *   and is offered as such. The rows' own note is offered none.
+ *   heading. They are offered, and written, for a note the send makes
+ *   only: a note there is, the rows' own among them, is offered none, as
+ *   what the rows inherit and the note does not give is written to the
+ *   rows themselves (the host's drafts).
  * - The open timers are asked whether they let the send be made
  *   (`SendHost.timers`) whenever the dialog shows it, with the drafts as
  *   they are: a send that would leave a timer without its lines is not
@@ -318,8 +320,8 @@ export class SendDialog {
     /**
      * What a send asks now (see {@link SendRequest}): each row as the dialog
      * opened it, with its draft where the host holds one; where the fields
-     * name, as last answered; and the values checked the note has none of,
-     * none for the rows' own note. Null while the fields name no one note,
+     * name, as last answered; and, to a note the send makes, the values
+     * checked the note has none of. Null while the fields name no one note,
      * or a draft cannot be written.
      */
     request(): SendRequest | null {
@@ -333,7 +335,7 @@ export class SendDialog {
         return {
             rows,
             to: facts.to,
-            values: facts.kind === 'same' ? [] : this.preview.candidates.filter(one => this.isChecked(one) && !facts.present.includes(one.key)),
+            values: facts.kind === 'new' ? this.preview.candidates.filter(one => this.isChecked(one) && !facts.present.includes(one.key)) : [],
         };
     }
 
@@ -361,9 +363,9 @@ export class SendDialog {
     }
 
     /**
-     * The values offered, as the last answer (`facts`) says: none for the
-     * rows' own note, and all of them, none said present, while the fields
-     * name no one note. None before the first answer: a dialog opened on
+     * The values offered, as the last answer (`facts`) says: none for a
+     * note there is, the rows' own among them, and all of them, none said
+     * present, while the fields name no one note. None before the first answer: a dialog opened on
      * the rows' own note (a move from its hub) would show them only until
      * it is read. While a later asking is read the last answer still says,
      * so they do not come and go as the fields are typed in.
@@ -371,7 +373,7 @@ export class SendDialog {
     private candidatesOf(facts: DestinationFacts | null): CandidateView[] | null {
         if (facts === null || this.preview.candidates.length === 0) return null;
         const present = oneNote(facts);
-        if (present?.kind === 'same') return null;
+        if (present && present.kind !== 'new') return null;
         return this.preview.candidates.map((one): CandidateView => {
             const has = present?.present.includes(one.key) ?? false;
             return {

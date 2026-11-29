@@ -1147,7 +1147,7 @@ describe('a hub whose host comes to hold something not written yet and lets it g
  * on the name. With the whole form shut, the place's fields are shut too, and
  * nothing is asked.
  */
-describe('a hub whose host shuts the row\'s values only', () => {
+describe('a hub whose host shuts its fields only', () => {
     function setUpShut(opts: { changed?: boolean; keep?: () => boolean } = {}) {
         const doc = new FocusDoc();
         Object.assign(doc, { createElement: () => ({ getContext: () => null }) });
@@ -1208,13 +1208,13 @@ describe('a hub whose host shuts the row\'s values only', () => {
             press: (target: FocusEl) => target.dispatchEvent(new Event('click')),
         };
     }
-    const VALUES: HubShut = { reach: 'values', why: 'ソースで編集中' };
+    const VALUES: HubShut = { reach: 'fields', why: 'ソースで編集中' };
 
-    it('shuts the fields of the row\'s values and leaves the place\'s open, saying why; shut whole, the place\'s too', () => {
+    it('shuts every field, the place\'s among them, saying why; shut whole, the same, saying nothing', () => {
         const s = setUpShut();
         s.shutBy(VALUES);
         expect([s.el('name').disabled, s.el('start').disabled]).toEqual([true, true]);
-        expect(s.place.setEnabled).toHaveBeenLastCalledWith(true);
+        expect(s.place.setEnabled).toHaveBeenLastCalledWith(false);
         expect(s.said()).toEqual(['ソースで編集中']);
 
         s.shutBy({ reach: 'form', why: null });

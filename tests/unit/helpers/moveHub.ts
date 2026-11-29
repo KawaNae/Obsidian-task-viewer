@@ -64,11 +64,11 @@ export function stubMoveHubGlobals(): void {
 /**
  * A hub on the row of `lines` whose text starts with `rowName` (`Row`), its
  * form built and the hub attached. `onSession` is given the vault, to be let
- * go after the test. The open timers keep a send from being made as the
- * test says (`setTimers`).
+ * go after the test, with the other notes of `files`. The open timers keep a
+ * send from being made as the test says (`setTimers`).
  */
-export async function openMoveHub(onSession: (session: VaultSession) => void, lines: string[] = MOVE_HUB_NOTE, opts: { rowName?: string } = {}) {
-    const { contents, session } = await openLiveVault({ [MOVE_HUB_FILE]: lines }, onSession);
+export async function openMoveHub(onSession: (session: VaultSession) => void, lines: string[] = MOVE_HUB_NOTE, opts: { rowName?: string; files?: Record<string, string[]> } = {}) {
+    const { contents, session } = await openLiveVault({ [MOVE_HUB_FILE]: lines, ...opts.files }, onSession);
     const getSettings = () => ({ ...DEFAULT_SETTINGS });
     let timers: ((sending: SendingLines) => string | null) | null = null;
     const noteOps = new NoteOps(session.app, session.ops, getSettings, {
@@ -143,6 +143,8 @@ export async function openMoveHub(onSession: (session: VaultSession) => void, li
         menus,
         /** Begin a move from where the row stands, and let where its fields name answer. */
         begin: async () => { await host.beginMove('here'); await settle(); },
+        /** The fields of where the row goes: the note's, then the heading's. */
+        placeInputs: () => root.find('task-hub__place')!.findAll('tv-ctrl__text-input'),
         /** Send the row under Done. */
         toDone: async () => {
             const inputs = root.find('task-hub__place')!.findAll('tv-ctrl__text-input');
