@@ -16,6 +16,7 @@ import type { SubtreeReplacement } from '../persistence/TaskOps';
 import { TaskLineClassifier } from '../parsing/utils/TaskLineClassifier';
 import { logWarn } from '../../log/log';
 import { inheritedAt, type InheritedValue } from './InheritedValues';
+import type { NoteValue } from '../persistence/Notes';
 import type { Operations } from '../operations/Operations';
 import { NoteName, type NoteAsk } from './NoteName';
 import type { NotePlaces, DestinationAsk, NoteDestination, NotePlace, NoteRead, PlaceFound, PlaceRead } from './NotePlaces';
@@ -30,14 +31,15 @@ export interface SendRequest {
     rows: readonly SendRow[];
     to: NoteDestination;
     /**
-     * The values to write into the note, of those the rows inherit
-     * (`InheritedValues`), each where it says: a key of the frontmatter, a
-     * property line above the first heading, or one under the heading the
-     * rows go to; one whose key the note says already there is not written
-     * (`saidIn`). A key is given at most once in each of them. The send dialog asks every one of
-     * them of a note the send makes, and none of a note there is.
+     * The values to write into the note, each where it says: a key of the
+     * frontmatter, a property line above the first heading, or one under the
+     * heading the rows go to, none of which a send to the note's end has
+     * (`InheritedValues.valuesIn`); into a note there is, one whose key the
+     * note says already there is not written (`saidIn`). A key is given at
+     * most once in each of them. The send dialog asks those its host gives
+     * of a note the send makes, and none of a note there is.
      */
-    values: readonly InheritedValue[];
+    values: readonly NoteValue[];
 }
 
 /**
@@ -317,7 +319,7 @@ export class NoteOps {
      * a path a note has, in any case, is that note, and the rows go to it as
      * to one there is. Its name is not looked for again: the rows go where
      * the dialog said. A send its caller asked wrongly — a path no note can
-     * be made at, a key given twice — is not made, and said in the log: the
+     * be made at, a key given twice, a section's value to the note's end — is not made, and said in the log: the
      * dialog does not ask it.
      *
      * With `opts.tellRefusal` false, a send not made is not told: the caller
@@ -351,6 +353,10 @@ export class NoteOps {
         const keys = req.values.map(one => `${one.to}:${PropertyKey.fold(one.key)}`);
         if (new Set(keys).size !== keys.length) {
             logWarn(`[NoteOps] send: a key is given twice: ${req.values.map(one => `${one.to}:${one.key}`).join(', ')}`);
+            return wrongly;
+        }
+        if (spot === 'end' && req.values.some(one => one.to === 'section')) {
+            logWarn(`[NoteOps] send: a section's value is given to a note's end: ${req.values.filter(one => one.to === 'section').map(one => one.key).join(', ')}`);
             return wrongly;
         }
         const sending = await this.sendingTo(req.rows, path, create);

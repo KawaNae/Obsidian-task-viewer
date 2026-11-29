@@ -10,6 +10,7 @@ import {
     type DraftEdit, type LineDraft, type RefusalReason, type WriteChannel, type WriteChannels, type WriteMade, type WriteRefused,
 } from './FileLines';
 import { Block, Placement, type PlacedLine, type SectionLookup, type Spot } from './utils/Placement';
+import { FrontmatterLineEditor } from './utils/FrontmatterLineEditor';
 import { rowBlock, type NewRow } from './NewRow';
 import { indentUnit } from '../../utils/ObsidianConfig';
 
@@ -85,6 +86,52 @@ export function putBlock(draft: LineDraft, where: NoteSpot, block: readonly Plac
     if ('kind' in spot) return spot;
     draft.put(spot, block);
     return spot.at;
+}
+
+/**
+ * A value written into a note, said in a layer of the note: a key of its
+ * frontmatter (`frontmatter`; `lines` the key's line and what continues
+ * it), a property line of its root, above its first heading (`root`), or a
+ * property line of the section lines go to, under its heading (`section`;
+ * none of a note's end, which is under no heading). A property line's
+ * `lines` are the line and the items of its list.
+ */
+export interface NoteValue {
+    key: string;
+    to: 'frontmatter' | 'root' | 'section';
+    lines: readonly string[];
+}
+
+/**
+ * Write `values` into the lines of `draft`, a note being made, and answer
+ * where the first of the lines that go where `where` says, `head` the
+ * first of them, is to be put ({@link noteSpot}); or why they go nowhere.
+ * The one order a note is made in, whatever is put in it after: the
+ * frontmatter's keys, the root's lines at the root's head
+ * (`Placement.rootHead`), the heading of the section `where` names, made
+ * when the note has none ({@link sectionSpot}), and the section's lines at
+ * its head (`Placement.into`), so the lines put after go past them, at the
+ * section's side. Each value is written as it is: `values` say a key once
+ * in each layer, and a section's of a section only.
+ */
+export function noteWith(draft: LineDraft, values: readonly NoteValue[], where: NoteSpot, head: string): Spot | HeadingsRefused {
+    const keys = values.filter(one => one.to === 'frontmatter');
+    if (keys.length > 0) {
+        const fmEnd = FrontmatterLineEditor.ensureBlock(draft);
+        FrontmatterLineEditor.applyUpdates(draft, fmEnd, Object.fromEntries(keys.map(one => [one.key, [...one.lines]])));
+    }
+    const root = values.filter(one => one.to === 'root').flatMap(one => one.lines);
+    if (root.length > 0) draft.put(Placement.rootHead(draft.reading(), root[0]), Block.read(root));
+    const section = values.filter(one => one.to === 'section').flatMap(one => one.lines);
+    if (section.length > 0) {
+        if (where === 'end') throw new UnfollowableDraft('a section\'s values go to a note\'s end, which is under no heading');
+        const made = noteSpot(draft, where, section[0]);
+        if ('kind' in made) return made;
+        const at = Placement.into(draft.reading(), { heading: where.heading, side: 'head' }, section[0]);
+        if (at.kind !== 'spot') throw new UnfollowableDraft(`the heading '${where.heading}' just made is not one to put lines under`);
+        draft.put(at.spot, Block.read(section));
+    }
+    return noteSpot(draft, where, head);
 }
 
 /**

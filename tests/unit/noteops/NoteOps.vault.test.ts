@@ -352,8 +352,8 @@ describe('send', () => {
         const note = await open(['- [ ] A', '']);
 
         const sent = await note.ops.send({ rows: [note.row('A')], to: NEW('Projects/設計.md'), values: [
-            { key: 'tv-color', to: 'frontmatter', lines: ['tv-color: red'], from: [] },
-            { key: '時給', to: 'root', lines: ['- 時給:: 1450'], from: [] },
+            { key: 'tv-color', to: 'frontmatter', lines: ['tv-color: red'] },
+            { key: '時給', to: 'root', lines: ['- 時給:: 1450'] },
         ] });
 
         expect(sent.kind === 'done' && sent.note.path).toBe('Projects/設計.md');

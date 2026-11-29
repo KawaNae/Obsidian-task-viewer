@@ -9,7 +9,7 @@ import {
     editLines, fileGone, readInLine, splitLines, takeBack, UnfollowableDraft, withRefused,
     type LineDraft, type MarkedLine, type Refusal, type RowRef, type RowTarget, type TakeBack, type WriteChannel, type WriteChannels, type WriteSession,
 } from '../FileLines';
-import { createNote, noteSpot, type NoteSpot } from '../Notes';
+import { createNote, noteSpot, noteWith, type NoteSpot, type NoteValue } from '../Notes';
 import { replaceSubtree } from '../ReplaceSubtree';
 import { firingTrials, type CompletionFire, type FiringOutcome } from '../FiringTrials';
 import type { SubtreeReplacement } from '../TaskOps';
@@ -29,28 +29,17 @@ export interface SentRow {
     draft?: SubtreeReplacement;
 }
 
-/**
- * A value a send writes into its note, said in a layer of the note: a key
- * of its frontmatter (`frontmatter`; `lines` the key's line and what
- * continues it), a property line of its root, above its first heading
- * (`root`), or a property line of the section the rows go to, under its
- * heading (`section`; to the note's end, under no heading, it is the
- * root's). A property line's `lines` are the line and the items of its
- * list.
- */
-export interface NoteValue {
-    key: string;
-    to: 'frontmatter' | 'root' | 'section';
-    lines: readonly string[];
-}
-
 /** Where a send goes: a note, made by the send when `create` says so, and where in it, a section or the end. */
 export interface SendTo {
     path: string;
     /** No note is at `path`, and the send makes one. */
     create: boolean;
     spot: NoteSpot;
-    /** Values to write into the note, each only where the note does not say its key already ({@link saidIn}). */
+    /**
+     * Values to write into the note, each in its layer: into a note the send
+     * makes, as `Notes.noteWith` writes them; into one there is, each only
+     * where the note does not say its key already ({@link saidIn}).
+     */
     values: readonly NoteValue[];
 }
 
@@ -360,21 +349,22 @@ export class SendWriter {
     }
 
     /**
-     * Inside the note's write: add the values it does not say
-     * ({@link saidIn}), the frontmatter's keys and then the root's lines
-     * at the root's head (`Placement.rootHead`: past the property lines
-     * there, or below a label above them), put the rows `items` makes
-     * where `to.spot` says, in their order (see {@link send}), and then the
-     * section's lines at the head of the section the rows went to, past
-     * its own property lines (`Placement.into`), those of keys it says
-     * already left out. To the note's end, the section's lines are the
+     * Inside the note's write: put the rows `items` makes where `to.spot`
+     * says, in their order (see {@link send}). Into a note the send makes,
+     * the values first, as `Notes.noteWith` writes a note, and the rows
+     * where it answers. Into one there is, the values it does not say
+     * ({@link saidIn}): the frontmatter's keys and then the root's lines
+     * at the root's head (`Placement.rootHead`), and, once the rows are
+     * there, the section's lines at the head of the section they went to,
+     * past its own property lines (`Placement.into`), those of keys it says
+     * already left out; to the note's end, the section's lines are the
      * root's. Answers what the write leaves, or null when it is refused,
      * the reason said through the session.
      */
     private placeInNote(draft: LineDraft, session: WriteSession, items: readonly Item[], to: SendTo): Placed | null {
         const said = saidIn(draft.lines);
         const values = to.spot === 'end' ? to.values.map(one => one.to === 'section' ? { ...one, to: 'root' as const } : one) : to.values;
-        const missing = values.filter(one => !said(one));
+        const missing = to.create ? [] : values.filter(one => !said(one));
         const keys = missing.filter(one => one.to === 'frontmatter');
         if (keys.length > 0) {
             const fmEnd = FrontmatterLineEditor.ensureBlock(draft);
@@ -398,7 +388,7 @@ export class SendWriter {
             }
             let spot: Spot;
             if (k === 0) {
-                const first = noteSpot(draft, to.spot, head);
+                const first = to.create ? noteWith(draft, to.values, to.spot, head) : noteSpot(draft, to.spot, head);
                 if ('kind' in first) {
                     session.refuse(first);
                     return null;

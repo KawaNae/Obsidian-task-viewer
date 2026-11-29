@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { TFile } from 'obsidian';
-import { createNote, putBlock, putInNote } from '../../../src/services/persistence/Notes';
+import { createNote, noteWith, putBlock, putInNote, type NoteValue } from '../../../src/services/persistence/Notes';
 import { writeBench, FILE } from '../helpers/writeBench';
 import { draftOver } from '../../../src/services/persistence/FileLines';
 import type { Section } from '../../../src/services/persistence/Destination';
@@ -341,5 +341,36 @@ describe('Notes: a note made with lines put in it', () => {
 
         expect(b.text('a.md')).toBe('');
         expect(b.text('b.md')).toBe('- [ ] b\n');
+    });
+});
+
+describe('noteWith: the order a note is made in', () => {
+    const VALUES: NoteValue[] = [
+        { key: 'tv-color', to: 'frontmatter', lines: ['tv-color: red'] },
+        { key: 'owner', to: 'root', lines: ['- owner:: me'] },
+        { key: 'tv-start', to: 'section', lines: ['- tv-start:: 11:00'] },
+        { key: 'who', to: 'section', lines: ['- who::', '    - x'] },
+    ];
+    /** An empty note made of `values`, a row put where `noteWith` answers. */
+    function made(values: readonly NoteValue[], where: Section | 'end') {
+        const { draft } = draftOver(['']);
+        const spot = noteWith(draft, values, where, '- [ ] Row');
+        if ('kind' in spot) throw new Error(`${spot.count} headings`);
+        draft.put(spot, Block.line('- [ ] Row'));
+        return draft.lines;
+    }
+
+    it('the frontmatter, the root, the heading, the section\'s lines at its head, and then the rows, at either side', () => {
+        const lines = ['---', 'tv-color: red', '---', '- owner:: me', '', '## Tasks', '- tv-start:: 11:00', '- who::', '    - x', '- [ ] Row', ''];
+        expect(made(VALUES, section('Tasks'))).toEqual(lines);
+        expect(made(VALUES, section('Tasks', 2, 'end'))).toEqual(lines);
+    });
+
+    it('to the end: the root\'s lines above the rows, no heading made', () => {
+        expect(made(VALUES.filter(one => one.to !== 'section'), 'end')).toEqual(['---', 'tv-color: red', '---', '- owner:: me', '- [ ] Row', '']);
+    });
+
+    it('no values: where the rows go alone, as noteSpot answers', () => {
+        expect(made([], section('Tasks'))).toEqual(['## Tasks', '- [ ] Row', '']);
     });
 });

@@ -5,7 +5,7 @@ import { NoteSections } from '../parsing/tree/NoteSections';
 import { NoteTasks } from '../parsing/tree/NoteTasks';
 import type { ResolvedSources, SectionNode } from '../parsing/tree/Sections';
 import { draftOver } from '../persistence/FileLines';
-import { putBlock, type NoteSpot } from '../persistence/Notes';
+import { noteWith, type NoteSpot, type NoteValue } from '../persistence/Notes';
 import { Block } from '../persistence/utils/Placement';
 
 /** What a line put in a place inherits there: the values its section resolves to, as a row's `cascadeContext` holds them. */
@@ -28,19 +28,29 @@ const PROBE = '- [ ] _';
  * What a line put where `spot` says in the note whose lines are `lines`
  * inherits there: the resolution's answer (`FileParsePipeline.resolveSections`,
  * the reading the index makes) for the section the line lands in, the line
- * put where a write puts it (`putBlock`, the heading made when there is
- * none). `lines` are the note's, or those a note not there yet is made of.
- * Nothing where the line has no one place (more than one heading by the
- * name), nor in a note the index does not read; `path` names the note in
- * the log when where the line goes could not be read.
+ * put where a write puts it (`Notes.noteWith`, the heading made when there
+ * is none). `lines` are the note's, or those a note not there yet is made
+ * of; `values`, those a note being made is written as it is made
+ * (`noteWith`), before the line. Nothing where the line has no one place
+ * (more than one heading by the name), nor in a note the index does not
+ * read; `path` names the note in the log when where the line goes could
+ * not be read.
  */
-export function inheritanceAt(lines: readonly string[], spot: NoteSpot, settings: TaskViewerSettings, path: string): Inheritance {
+export function inheritanceAt(
+    lines: readonly string[],
+    spot: NoteSpot,
+    settings: TaskViewerSettings,
+    path: string,
+    values: readonly NoteValue[] = [],
+): Inheritance {
     const working = [...lines];
     let at: number;
     try {
-        const placed = putBlock(draftOver(working).draft, spot, Block.line(PROBE));
-        if (typeof placed !== 'number') return { inherits: {} };
-        at = placed;
+        const { draft } = draftOver(working);
+        const placed = noteWith(draft, values, spot, PROBE);
+        if ('kind' in placed) return { inherits: {} };
+        draft.put(placed, Block.line(PROBE));
+        at = placed.at;
     } catch (e) {
         logWarn(`[Inheritance] where a line goes in ${path} could not be read: ${String(e)}`);
         return { inherits: {} };

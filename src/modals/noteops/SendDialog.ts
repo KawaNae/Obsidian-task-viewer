@@ -7,6 +7,7 @@ import type { DestinationAsk, PlaceAnswer, PlaceFound } from '../../services/dat
 import { sendingOf } from '../../services/data/NoteOps';
 import type { AnchorLink } from '../../services/data/NoteRefs';
 import type { UnresolvedReference } from '../../services/flow/FlowReferences';
+import type { NoteSpot, NoteValue } from '../../services/persistence/Notes';
 import type { SubtreeReplacement } from '../../services/persistence/TaskOps';
 import type { FormIssue, Tone } from '../form/FormIssue';
 import { DestinationText } from './DestinationText';
@@ -29,11 +30,11 @@ import { DestinationText } from './DestinationText';
  *   answer is for what the fields hold now; what the last answer said stays
  *   meanwhile. A note that could not be read says so of the form, what the
  *   last answer said kept, and no send is offered until an answer comes.
- * - A note the send makes is written the values the rows inherit, all of
- *   them (`SendPreview.candidates`), each in the layer it came from: the
- *   frontmatter's into the frontmatter, a line above the first heading's
- *   above it, and a line under a heading's under the heading the rows go
- *   to.
+ * - A note the send makes is written the values the rows inherit where
+ *   they stand, as the host says (`SendHost.newNoteValues`): each in the
+ *   layer it came from, the frontmatter's into the frontmatter, a line
+ *   above the first heading's above it, and a line under a heading's under
+ *   the heading the rows go to, or, to the note's end, above it too.
  *   A note there is, the rows' own among them, is written none: what the
  *   rows inherit and the note does not give is written to the rows
  *   themselves (the host's drafts).
@@ -111,6 +112,12 @@ export interface SendHost {
     readAgain(): void;
     /** Why the open timers keep the send `sending` from being made, in one sentence; null when nothing keeps it (`NoteOps.timersRefuse`). */
     timers(sending: SendingLines): string | null;
+    /**
+     * The values a note the send makes is written, the rows going to `spot`
+     * in it: what the rows inherit where they stand, each in the layer it
+     * goes to there (`InheritedValues.valuesIn`).
+     */
+    newNoteValues(spot: NoteSpot): readonly NoteValue[];
     /** Make the send (`NoteOps.send`), a send not made shown here rather than in a notice. */
     send(req: SendRequest): Promise<SendResult>;
     /**
@@ -286,8 +293,8 @@ export class SendDialog {
     /**
      * What a send asks now (see {@link SendRequest}): each row as the dialog
      * opened it, with its draft where the host holds one; where the fields
-     * name, as last answered; and, to a note the send makes, every value
-     * the rows inherit. Null while the fields name no one note,
+     * name, as last answered; and, to a note the send makes, the values the
+     * host has it written (`SendHost.newNoteValues`). Null while the fields name no one note,
      * or a draft cannot be written.
      */
     request(): SendRequest | null {
@@ -301,7 +308,7 @@ export class SendDialog {
         return {
             rows,
             to: facts.to,
-            values: facts.kind === 'new' ? this.preview.candidates : [],
+            values: facts.kind === 'new' ? this.host.newNoteValues(facts.to.spot) : [],
         };
     }
 

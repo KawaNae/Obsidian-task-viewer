@@ -5,7 +5,7 @@ import { openLiveVault, type VaultSession } from '../helpers/vaultSession';
 import { freezeDate } from '../helpers/fakeDate';
 import type { SubtreeLine } from '../../../src/services/persistence/TaskOps';
 import type { SendRow } from '../../../src/services/operations/Operations';
-import type { NoteValue } from '../../../src/services/persistence/writers/SendWriter';
+import type { NoteValue } from '../../../src/services/persistence/Notes';
 import { NoteSections } from '../../../src/services/parsing/tree/NoteSections';
 import { Outline } from '../../../src/services/parsing/utils/Outline';
 
@@ -189,12 +189,12 @@ describe('to the end of a note', () => {
         expect(note.text('src.md')).toBe('- [[A]]\n');
     });
 
-    it('new: a value of the section is written above the first heading, as there is none', async () => {
+    it('new: the root\'s values are written above the rows, the note having no heading', async () => {
         const note = await open({ 'src.md': ['- [ ] A', ''] });
 
         await note.send([note.row('A')], {
             path: 'A.md', create: true, end: true,
-            values: [{ key: 'owner', to: 'root', lines: ['- owner:: me'] }, { key: 'tv-color', to: 'section', lines: ['- tv-color:: red'] }],
+            values: [{ key: 'owner', to: 'root', lines: ['- owner:: me'] }, { key: 'tv-color', to: 'root', lines: ['- tv-color:: red'] }],
         });
 
         expect(note.lines('A.md')).toEqual(['- owner:: me', '- tv-color:: red', '- [ ] A', '']);

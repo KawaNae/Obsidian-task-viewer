@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { inheritedAt, type InheritedValue } from '../../../src/services/data/InheritedValues';
+import { inheritedAt, valuesIn, type InheritedValue } from '../../../src/services/data/InheritedValues';
 import { FileParsePipeline } from '../../../src/services/parsing/FileParsePipeline';
 import { namesOutsideIndex } from '../../../src/services/core/RowNames';
 import {
@@ -417,5 +417,76 @@ describe('inheritedAt の受け入れ: 候補をそれぞれの書く先に書�
     it('子タスクの行を単独で送っても', () => {
         const { before, after } = send(SOURCE, rowOf(SOURCE, 'child'));
         expect(inherited(after)).toEqual(inherited(before));
+    });
+});
+
+describe('valuesIn: 新しいノートのどの層に書くか', () => {
+    const TASKS = { heading: 'Tasks', level: 2, side: 'head' as const };
+    /** The values the row `task` of `lines` inherits, as a new note it goes to at `spot` is written them. */
+    const written = (lines: string[], spot: typeof TASKS | 'end') =>
+        valuesIn(inheritedAt(lines, rowOf(lines, 'task'), DEFAULT_SETTINGS), spot, DEFAULT_SETTINGS).map(v => [v.key, v.to, v.lines]);
+
+    it('見出しを打てば、層ごとにそのまま', () => {
+        const lines = ['- tv-start:: 2026-12-01', '- tags:: #a', '# A', '- tv-start:: 11:00', '- tags:: #b', '- [ ] task'];
+        expect(written(lines, TASKS)).toEqual([
+            ['tv-start', 'root', ['- tv-start:: 2026-12-01']],
+            ['tv-start', 'section', ['- tv-start:: 11:00']],
+            ['tags', 'root', ['- tags:: #a']],
+            ['tags', 'section', ['- tags:: #b']],
+        ]);
+    });
+
+    it('見出しの欄が空: 根の red に見出しの下の blue が勝っていれば、根に blue を 1 回', () => {
+        const lines = ['- tv-color:: red', '# A', '- tv-color:: blue', '- [ ] task'];
+        expect(written(lines, 'end')).toEqual([['tv-color', 'root', ['- tv-color:: blue']]]);
+    });
+
+    it('見出しの欄が空: 根の日付と見出しの下の時刻は、根の 1 行に組む', () => {
+        const lines = ['- tv-start:: 2026-12-01', '# A', '- tv-start:: 11:00', '- [ ] task'];
+        expect(written(lines, 'end')).toEqual([['tv-start', 'root', ['- tv-start:: 2026-12-01 11:00']]]);
+    });
+
+    it('見出しの欄が空: 見出しの下の値なしは、frontmatter が言わなければ書かない', () => {
+        const lines = ['- tv-color:: red', '# A', '- tv-color::', '- [ ] task'];
+        expect(written(lines, 'end')).toEqual([]);
+        const hidden = ['---', 'tv-color: red', '---', '# A', '- tv-color::', '- tv-start::', '- [ ] task'];
+        expect(written(hidden, 'end')).toEqual([]);
+        expect(written(hidden, TASKS)).toEqual([
+            ['tv-start', 'section', ['- tv-start::']],
+            ['tv-color', 'section', ['- tv-color::']],
+        ]);
+    });
+
+    it('見出しの欄が空: frontmatter が日付を言い、見出しの下が時刻を言えば、frontmatter と根に', () => {
+        const lines = ['---', 'tv-start: "2026-12-01"', '---', '# A', '- tv-start:: 11:00', '- [ ] task'];
+        expect(written(lines, 'end')).toEqual([
+            ['tv-start', 'frontmatter', ['tv-start: "2026-12-01"']],
+            ['tv-start', 'root', ['- tv-start:: 11:00']],
+        ]);
+    });
+
+    it('見出しの欄が空: タグは 2 層の和', () => {
+        const lines = ['---', 'tags: [p]', '---', '- tags:: #a', '# A', '- tags:: #b', '- [ ] task'];
+        expect(written(lines, 'end')).toEqual([
+            ['tags', 'frontmatter', ['tags:', '  - p']],
+            ['tags', 'root', ['- tags:: #a #b']],
+        ]);
+    });
+
+    it('見出しの欄が空: カスタムは勝った値、値なしも書く', () => {
+        const lines = ['- team:: core', '- area:: lab', '# A', '- team:: web', '- area::', '- who::', '    - x', '- [ ] task'];
+        expect(written(lines, 'end')).toEqual([
+            ['team', 'root', ['- team:: web']],
+            ['area', 'root', ['- area::']],
+            ['who', 'root', ['- who::', '    - x']],
+        ]);
+    });
+
+    it('見出しの欄が空: 根だけが言う値は、値なしもそのまま', () => {
+        const lines = ['---', 'tv-color: red', '---', '- tv-color::', '# A', '- tv-mask:: ***', '- [ ] task'];
+        expect(written(lines, 'end')).toEqual([
+            ['tv-color', 'root', ['- tv-color::']],
+            ['tv-mask', 'root', ['- tv-mask:: ***']],
+        ]);
     });
 });
