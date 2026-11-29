@@ -154,7 +154,26 @@ export function scannerOf(index: TaskIndex): TaskScanner {
 export function vaultSession(contents: Map<string, string>, options: { probe?: DiskProbe; config?: Record<string, unknown> } = {}) {
     let scanner: TaskScanner | undefined;
     const noop = { on: () => ({}), offref: () => { } };
-    const vaultHandlers = new Map<string, (...args: unknown[]) => unknown>();
+    // Every listener of an event, in the order it came, each told in turn as Obsidian's `Events` tells them.
+    const listeners = new Map<string, ((...args: unknown[]) => unknown)[]>();
+    const listen = (name: string, fn: (...args: unknown[]) => unknown) => {
+        listeners.set(name, [...(listeners.get(name) ?? []), fn]);
+        return { name, fn };
+    };
+    const unlisten = (ref: { name?: string; fn?: unknown }) => {
+        if (ref.name !== undefined) listeners.set(ref.name, (listeners.get(ref.name) ?? []).filter(fn => fn !== ref.fn));
+    };
+    /** Tell every listener of `name`: what the one listener answers, or, of more than one, once each answer has come. */
+    const vaultHandlers = {
+        get: (name: string): ((...args: unknown[]) => unknown) | undefined => {
+            const fns = listeners.get(name) ?? [];
+            if (fns.length === 0) return undefined;
+            return (...args: unknown[]) => {
+                const answers = fns.map(fn => fn(...args));
+                return answers.length === 1 ? answers[0] : Promise.all(answers);
+            };
+        },
+    };
     // Obsidian holds one TFile per note, and a write to it queues by that
     // object (`processOrFail`): the same path answers the same file.
     const held = new Map<string, TFile>();
@@ -171,8 +190,8 @@ export function vaultSession(contents: Map<string, string>, options: { probe?: D
     const app = {
         vault: {
             ...(config ? { getConfig: (key: string) => config[key] } : {}),
-            on: (name: string, fn: (...args: unknown[]) => unknown) => { vaultHandlers.set(name, fn); return {}; },
-            offref: () => { },
+            on: listen,
+            offref: unlisten,
             getName: () => 'test-vault',
             read: async (file: TFile) => contents.get(file.path) ?? '',
             process: async (file: TFile, fn: (data: string) => string) => {
@@ -226,7 +245,8 @@ export function vaultSession(contents: Map<string, string>, options: { probe?: D
         },
         metadataCache: {
             ...noop,
-            on: (name: string, fn: (...args: unknown[]) => unknown) => { vaultHandlers.set(name, fn); return {}; },
+            on: listen,
+            offref: unlisten,
             getCache: (path: string) => (contents.has(path) ? computeCache(contents.get(path)!) : null),
             getFirstLinkpathDest: (linkpath: string, _sourcePath: string) => {
                 const path = linkDest([...contents.keys()], linkpath);

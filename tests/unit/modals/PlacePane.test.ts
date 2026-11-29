@@ -30,7 +30,7 @@ vi.mock('../../../src/suggest/NoteSuggest', async (importOriginal) => {
  * and its fields shut and opened with the form's. The host answers at once, as the vault does in `vault`.
  */
 
-const app = { fileManager: { getNewFileParent: () => ({ path: '/' }) }, keymap: { pushScope: () => { }, popScope: () => { } }, scope: {} } as never;
+const app = { vault: { on: () => ({}), offref: () => { } }, fileManager: { getNewFileParent: () => ({ path: '/' }) }, keymap: { pushScope: () => { }, popScope: () => { } }, scope: {} } as never;
 
 const PLAN: Extract<PlaceRead, { kind: 'existing' }> = {
     kind: 'existing',

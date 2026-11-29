@@ -460,25 +460,41 @@ describe('DraftHost moved by the place fields', () => {
         expect(r.places.create.mock.calls[0][0]).toEqual({ ...PLACE, spot: 'end' });
     });
 
-    it('takes nothing of an answer naming the place it is in, read already', async () => {
+    it('takes an answer naming the place it is in, read already, as the note read again: what it inherits and what is said above the create change', async () => {
         const r = rig();
         r.open();
-        await r.answer(daily({ inherits: { color: 'red' } }));
-        const said = r.form.place.length;
+        await r.answer(daily({ note: 'new', inherits: { color: 'red' } }));
+        expect(r.form.place.at(-1)).toEqual([{ at: 'form', tone: 'info', text: t('modal.newTask.toNew', { note: '2031-01-15.md', heading: 'Tasks' }) }]);
         r.told.length = 0;
+        r.host.reading();
         r.host.answered(to({ inherits: { color: 'blue' } }));
 
-        expect(r.host.task().cascadeContext).toEqual({ color: 'red' });
-        expect(r.form.place).toHaveLength(said);
-        expect(r.told).toEqual(['draft:true:false']);
-
-        r.host.answered(to({ path: 'other.md', inherits: { color: 'green' } }));
-        r.host.answered(to({ path: 'other.md', inherits: { color: 'blue' } }));
-        expect(r.host.task().cascadeContext).toEqual({ color: 'green' });
+        expect(r.places.create).not.toHaveBeenCalled();
+        expect(r.host.task().cascadeContext).toEqual({ color: 'blue' });
+        expect(r.form.place.at(-1)).toEqual([{ at: 'form', tone: 'info', text: t('modal.newTask.toMade', { note: '2031-01-15.md', heading: 'Tasks' }) }]);
+        expect(r.told).toEqual(['form', 'draft:true:false', 'card']);
         expect(r.readPlace).not.toHaveBeenCalled();
+        r.host.create();
+        expect(r.places.create.mock.calls[0][0]).toEqual(PLACE);
     });
 
-    it('waits for the place it is in while it is read again, taking nothing of the fields\' answer naming it', async () => {
+    it('keeps why a create was refused as an answer naming the place it is in comes: that was of this place', async () => {
+        const r = rig();
+        r.open();
+        await r.answer();
+        r.host.create();
+        await r.write({ written: false, refused: REFUSED });
+        await r.answer(daily());
+        const said = r.form.said.length;
+        r.host.reading();
+        r.host.answered(to({ inherits: { color: 'blue' } }));
+
+        expect(r.host.task().cascadeContext).toEqual({ color: 'blue' });
+        expect(r.form.said).toHaveLength(said);
+        expect(r.form.said.at(-1)).toBe(refusalText(REFUSED));
+    });
+
+    it('takes the fields\' answer naming the place it is in while the place is read again, the asking under way taken no more', async () => {
         const r = rig();
         r.open();
         await r.answer();
@@ -486,10 +502,10 @@ describe('DraftHost moved by the place fields', () => {
         await r.write({ written: false, refused: REFUSED });
         r.host.reading();
         r.host.answered(to({ inherits: { color: 'blue' } }));
-        expect(r.host.task().cascadeContext).toBeUndefined();
+        expect(r.host.task().cascadeContext).toEqual({ color: 'blue' });
 
         await r.answer(daily({ inherits: { color: 'red' } }));
-        expect(r.host.task().cascadeContext).toEqual({ color: 'red' });
+        expect(r.host.task().cascadeContext).toEqual({ color: 'blue' });
     });
 
     it('takes back why a create was refused once it moves', async () => {
@@ -628,8 +644,8 @@ describe('DraftHost moved by the place fields', () => {
         expect(r.places.create).not.toHaveBeenCalled();
         expect(r.host.creating()).toBe(false);
         expect(r.host.shut()).toBeNull();
-        // The fields open before the form looks, so its focus can go to the field.
-        expect(r.told).toEqual(['draft:false:true', 'shut:false', 'form create:false', 'draft:true:false']);
+        // The place as answered is drawn first; the fields open before the form looks, so its focus can go to the field.
+        expect(r.told).toEqual(['form', 'draft:false:true', 'card', 'shut:false', 'form create:false', 'draft:true:false']);
     });
 
     it('makes a create that waited once the fields answer the place it is in', async () => {

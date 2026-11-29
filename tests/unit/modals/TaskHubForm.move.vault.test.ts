@@ -678,9 +678,8 @@ describe('a place answered while the source is open', () => {
         await settle();
         expect(h.host.task()).toMatchObject({ file: 'Plan.md', subtreeLines: ['- [ ] Row'] });
         await h.source.enter();
-        // The note changes under the move: it gives blue now, which a move not made reads again.
+        // The note changes under the move, the vault not telling of it yet: it gives blue now, which a move not made reads again.
         h.contents.set('Plan.md', ['---', 'tv-color: blue', '---', '# Tasks', ''].join('\n'));
-        await h.session.fireVault('modify', h.session.app.vault.getAbstractFileByPath('Plan.md'));
         await tick(50);
         const send = vi.spyOn(h.noteOps, 'send').mockResolvedValueOnce({ kind: 'not-done', why: 'not moved' });
         const reading = vi.spyOn(h.move()!, 'reading');
@@ -698,6 +697,35 @@ describe('a place answered while the source is open', () => {
         expect(send).toHaveBeenCalledTimes(1);
         expect(h.closed()).toBe(false);
         expect(h.contents.get('Plan.md')!.split('\n')).toEqual(['---', 'tv-color: blue', '---', '# Tasks', '']);
+
+        h.source.back();
+        await settle();
+        await settle();
+        expect(h.host.task().subtreeLines).toEqual(['- [ ] Row', '    - tv-color:: red']);
+        expect(h.act().disabled).toBe(false);
+        h.click(h.act());
+        await tick(20);
+        expect(h.closed()).toBe(true);
+        expect(h.contents.get('Plan.md')!.split('\n')).toEqual(['---', 'tv-color: blue', '---', '# Tasks', '- [ ] Row', '    - tv-color:: red', '']);
+    });
+});
+
+describe('the place read again as the vault tells of a change', () => {
+    it('a change to the note moved to while the source is open, to be filled for: no move asked until the source goes back, then filled and moved', async () => {
+        const RED_NOTE = ['---', 'tv-color: red', '---', '# Tasks', ''];
+        const h = await open(['---', 'tv-color: red', '---', '# Tasks', '- [ ] Row', '# Done', ''], { files: { 'Plan.md': RED_NOTE } });
+        await h.begin();
+        h.placeInputs()[0].type('Plan');
+        await settle();
+        await settle();
+        await h.source.enter();
+        expect(h.act().disabled).toBe(false);
+
+        h.contents.set('Plan.md', ['---', 'tv-color: blue', '---', '# Tasks', ''].join('\n'));
+        await h.session.fireVault('modify', h.session.app.vault.getAbstractFileByPath('Plan.md'));
+        await tick(20);
+        expect(h.act().disabled).toBe(true);
+        expect(h.host.task().subtreeLines).toEqual(['- [ ] Row']);
 
         h.source.back();
         await settle();
