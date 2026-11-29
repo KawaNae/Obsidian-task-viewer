@@ -64,6 +64,8 @@ function setUp(properties: Properties = {}, opts: SetUpOptions = {}) {
         findings: () => findings,
         locked: (field: string) => findings.some(f => f.field === field),
         issues: { set: (source: string, issues: readonly FormIssue<HubField>[]) => { said.set(source, issues); }, redraw: () => { } },
+        rebuilt: () => { },
+        keptProperties: () => [],
     } as unknown as FieldGroupContext;
     // The hub's panel, which holds the presses on its buttons.
     const root = doc.root();

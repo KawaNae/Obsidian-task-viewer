@@ -148,7 +148,7 @@ export class TagsFieldGroup implements ClosingPart {
                 if (last) this.commit(current.tags.filter(x => x !== last));
             }
         });
-        this.ctx.issues.redraw();
+        this.ctx.rebuilt();
     }
 
     private commit(tags: string[]): Promise<Written> | undefined {

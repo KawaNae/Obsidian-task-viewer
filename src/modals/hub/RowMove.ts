@@ -15,7 +15,7 @@ import type { FormIssue } from '../form/FormIssue';
 import { SendDialog, initialAsk, type RowStand, type SendHost, type SendSurface, type SendViewState } from '../noteops/SendDialog';
 import type { PlaceFieldsHost } from '../place/PlaceFields';
 import type { HubDraft, HubShut } from './HubHost';
-import { MovePlans, type MovePlace, type MovePlan } from './MovePlan';
+import { MovePlans, type MoveChoice, type MoveKey, type MovePlace, type MovePlan, type MoveShown } from './MovePlan';
 import { MoveSource } from './MoveSource';
 
 /**
@@ -252,6 +252,34 @@ export class RowMove implements HubDraft, SendHost, SendSurface, PlaceFieldsHost
         }
         this.drafted();
         return true;
+    }
+
+    /** The rows of the row's keys where the fields last named one place, as the draft holds them (`MovePlans.shown`). */
+    rows(): MoveShown {
+        return MovePlans.shown(this.plan, this.draft.byLine());
+    }
+
+    /**
+     * Set the choice of `key` for the subtree, as a field's change is taken
+     * (`put`): what the plan answers is put into the draft's rows, all of it
+     * or none, and the card, the fields and where the row goes draw it. One
+     * the draft refuses is said, the plan reading the draft as it is, and the
+     * fields draw the choice it still holds. None while the move is under
+     * way, nor while the source is open: its drafts are taken in on the mark
+     * it opened on.
+     */
+    choose(key: MoveKey, choice: MoveChoice): void {
+        if (this.shut() !== null) return;
+        const step = MovePlans.choose(this.plan, this.draft.byLine(), key, choice);
+        const refused = step.updates ? this.draft.applyRows(step.updates) : null;
+        if (refused) {
+            this.plan = MovePlans.drafted(step.plan, this.draft.byLine());
+            this.deps.host.refuse(this.refusalOf(refused));
+            this.deps.host.drafted();
+            return;
+        }
+        this.plan = step.plan;
+        this.drafted();
     }
 
     /** The draft changed: the plan reads it, the last refusal is taken back, and the card, the fields and where the row goes read it. */

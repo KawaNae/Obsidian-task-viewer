@@ -12,6 +12,7 @@ import type { CloseAnswer } from '../../views/sharedUI/CloseGate';
 import { DraftGuard, type Loss } from '../form/DraftGuard';
 import { FormActions } from '../form/FormActions';
 import { CreateLine } from './CreateLine';
+import { MoveRowsView } from './MoveRowsView';
 import type { ClosingPart, FieldGroupContext, HubField, UnsavedField } from './fields/FieldGroupContext';
 import { NameField } from './fields/NameField';
 import { StatusField } from './fields/StatusField';
@@ -20,6 +21,7 @@ import { StyleFieldGroup } from './fields/StyleFieldGroup';
 import { PropertiesFieldGroup } from './fields/PropertiesFieldGroup';
 import { hubFindings, lineOfFinding, lockedFields, type FindingField, type HubFinding } from './HubFindings';
 import type { HubDraft, HubForm, HubHost, HubPlace, HubShut, PlaceMaker } from './HubHost';
+import type { MoveRow } from './MovePlan';
 import type { FieldFocus, SelectionOnFocus } from '../../utils/FieldFocus';
 import { placeFocus } from '../../views/sharedUI/FocusPlacement';
 import { TabStrip } from '../../views/sharedUI/TabStrip';
@@ -167,6 +169,12 @@ export interface TaskHubFormDeps {
  * 書かずにその欄へフォーカスを置く。どちらも無ければ打ちかけの欄を保存してから
  * 書かせる。欄の Enter は欄を確定するだけで、書かない。
  *
+ * ホストが行を移している間は、移動先で違いが出るキーごとに、その欄の行の下、
+ * 欄の下の文の前に、「今の値」と「移動先」のどちらを選ぶかの行を出す
+ * （`MoveRowsView`、`HubHost.moveRows`）。値を取り込み直すたびと、欄を止めるか
+ * 開くたびに描き、欄の部品が行を組み直したら（`FieldGroupContext.rebuilt`）、
+ * 欄の下の文と一緒に描き直す。選んだら、ホストに選択を渡す（`HubHost.chooseMove`）。
+ *
  * 欄の DOM 構築とコミット/echo の取り込みは欄の部品が持つ: 名前、状態、
  * 日付、タグ、スタイル、プロパティで、どれも `fields/` 配下にある。
  * 欄の部品は自前の task コピーを持たず、`FieldGroupContext.task`
@@ -191,6 +199,8 @@ export class TaskHubForm implements HubForm {
     private createLine!: CreateLine;
     private fieldCtx: FieldGroupContext;
     private readonly issues: IssueBoard<HubField>;
+    /** What a move of the row says of each key under the key's field: its choice, or what happens (`HubHost.moveRows`). */
+    private readonly moveRows: MoveRowsView;
     /** Where the form says what is of it as a whole: above its tabs, in sight from either. */
     private readonly formSays: HTMLElement;
     private tabs!: TabStrip<HubTab>;
@@ -216,6 +226,11 @@ export class TaskHubForm implements HubForm {
         this.issues = new IssueBoard<HubField>({
             field: (at) => this.slotOf(at),
             form: this.formSays,
+        });
+        this.moveRows = new MoveRowsView({
+            under: (at) => this.slotOf(at)?.message ?? null,
+            label: (row) => this.labelOf(row),
+            choose: (key, choice) => this.host.chooseMove(key, choice),
         });
         this.guard = new DraftGuard<'close' | 'discard'>({
             loss: () => this.loss(),
@@ -244,12 +259,18 @@ export class TaskHubForm implements HubForm {
             // Read each time: the host offers none while it moves the row.
             get openSource() { return host.openSource; },
             issues: this.issues,
+            rebuilt: () => {
+                this.issues.redraw();
+                this.moveRows.redraw();
+            },
+            keptProperties: () => (this.host.moveRows()?.rows ?? []).flatMap(row => (row.type === 'property' ? [{ folded: row.field, key: row.name }] : [])),
             findings: () => this.findings,
             locked: (field) => this.locks.has(field),
         };
         this.readFindings();
         this.render();
         this.sayFindings();
+        this.showMoveRows();
         host.bind(this);
     }
 
@@ -334,6 +355,20 @@ export class TaskHubForm implements HubForm {
         if (at === 'color' || at === 'linestyle' || at === 'mask') return this.styleField?.slot(at) ?? null;
         if (at === 'propKey' || at.startsWith('prop:')) return this.propsField?.slot(at) ?? null;
         return this.dateGroup?.slot(at as DateKey) ?? null;
+    }
+
+    /** The name of the field a move's row of a key stands under, as its choice is named. */
+    private labelOf(row: Exclude<MoveRow, { type: 'tag' }>): string {
+        switch (row.type) {
+            case 'date': return row.key === 'due' ? t('modal.due') : this.dateGroup.labelOf(row.key);
+            case 'style': return t(`modal.hub.${row.key}`);
+            case 'property': return row.name;
+        }
+    }
+
+    /** Draw what a move says of each key under its field, its radio buttons taking a choice as the fields take an edit. */
+    private showMoveRows(): void {
+        this.moveRows.show(this.host.moveRows(), this.reach === null);
     }
 
     // ==================== 所見 ====================
@@ -627,6 +662,7 @@ export class TaskHubForm implements HubForm {
         this.propsField.refresh();
         this.place?.refresh();
         this.sayFindings();
+        this.showMoveRows();
     }
 
     /**
@@ -677,6 +713,7 @@ export class TaskHubForm implements HubForm {
     showShut(): void {
         const shut = this.host.shut();
         this.setEnabled(shut?.reach ?? null);
+        this.showMoveRows();
         this.issues.set('shut', shut && shut.why !== null ? [{ at: 'form', tone: 'warning', text: shut.why }] : []);
         if (shut && (shut.reach === 'form' || this.guard.asking?.kind === 'unsaved')) this.guard.withdraw();
     }
@@ -761,5 +798,6 @@ export class TaskHubForm implements HubForm {
     dispose(): void {
         this.place?.dispose();
         this.place = null;
+        this.moveRows.dispose();
     }
 }

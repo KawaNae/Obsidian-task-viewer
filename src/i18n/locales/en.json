@@ -556,7 +556,13 @@
         "sourceShut": "Editing the source. Go back to the preview to edit these fields.",
         "sourceLost": "The task's lines changed outside the hub. The source's text can be copied.",
         "refusedProperty": "The lines of property \"{{key}}\" (line {{line}} under this task) hold a key written twice or something the plugin does not read; mend them in the source",
-        "refusedPropertyShut": "The lines of property \"{{key}}\" (line {{line}} under this task) hold a key written twice or something the plugin does not read; cancel the move, then mend them in the editor"
+        "refusedPropertyShut": "The lines of property \"{{key}}\" (line {{line}} under this task) hold a key written twice or something the plugin does not read; cancel the move, then mend them in the editor",
+        "current": "Current",
+        "destination": "Destination",
+        "none": "None",
+        "choiceOf": "{{field}} after the move",
+        "tagsKept": "{{tags}} will be written to this task and kept",
+        "tagsAdded": "{{tags}} will be added by the destination"
       },
       "actLine": {
         "hide": "Hide what {{act}} does",

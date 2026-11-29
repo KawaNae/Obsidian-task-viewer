@@ -75,8 +75,20 @@ export interface FieldGroupContext {
     locked: (field: FindingField) => boolean;
     /**
      * Where the form's issues are said. A group says its fields' under the
-     * source of the field's name, and draws them again once it has built its
-     * rows anew (`IssueBoard.redraw`).
+     * source of the field's name; once it has built its rows anew, it tells
+     * the form ({@link rebuilt}), which draws them again (`IssueBoard.redraw`).
      */
     issues: IssueBoard<HubField>;
+    /**
+     * The group has built its rows anew: what the form draws under its
+     * fields' rows (the issues, a move's choices) is drawn again where the
+     * rows are now.
+     */
+    rebuilt: () => void;
+    /**
+     * The custom properties that keep a row though the task has nothing of
+     * them (`PropertyRowsInput.kept`): those a move of the row makes a
+     * choice of. None out of a move.
+     */
+    keptProperties: () => readonly { readonly folded: string; readonly key: string }[];
 }

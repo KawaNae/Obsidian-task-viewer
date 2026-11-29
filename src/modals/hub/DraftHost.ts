@@ -156,6 +156,13 @@ export class DraftHost implements PanelHost {
         return this.asDraft;
     }
 
+    /** None: a task not written yet is made where it goes, and moves nothing. */
+    moveRows(): null {
+        return null;
+    }
+
+    chooseMove(): void { }
+
     /**
      * Put `updates` over the draft, and draw it in the card and the fields
      * once the field handing them on is done, as a row's echo comes after its

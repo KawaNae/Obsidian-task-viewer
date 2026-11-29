@@ -32,6 +32,7 @@ function setUp(tags: string[], inherited: string[] = []) {
         index: { getTasks: () => [] },
         openSource: null,
         issues: { set: () => { }, redraw: () => { } },
+        rebuilt: () => { },
     } as unknown as FieldGroupContext;
     const root = doc.root();
     holdPresses(asEl(root));
