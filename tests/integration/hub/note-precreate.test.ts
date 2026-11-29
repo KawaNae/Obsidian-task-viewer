@@ -14,8 +14,8 @@
  *   [Move] puts the row under the heading;
  * - pressed by the mouse with a name typed in the note field: the note the
  *   warning says made, the focus left in the field; focused and pressed
- *   by Space as the keyboard sends it: once it is gone, the focus on the
- *   note field;
+ *   by Space or Enter as the keyboard sends it: once it is gone, the focus
+ *   on the note field;
  * - on a phone's sheet (`.is-phone` on the body): the button
  *   in the line under the note field, inside it, and pressed.
  *
@@ -171,6 +171,22 @@ describe('the hub on a task not written yet', () => {
             return JSON.stringify({ focus: focusOn(), path: !!app.vault.getAbstractFileByPath(${JSON.stringify(newPath)}), after: saysUnder(noteInput()) });
         `);
         expect(seen).toEqual({ focus: 'note', path: true, after: [] });
+    });
+
+    it('focused and pressed by Enter: made once, and once gone, the focus on the note field', () => {
+        const seen = run<{ reached: string; focus: string; clicks: number }>(`
+            await openDaily();
+            makeButton().focus();
+            const reached = focusOn();
+            let clicks = 0;
+            const count = (e) => { if (e.target.classList?.contains('tv-form__issue-action')) clicks++; };
+            document.addEventListener('click', count, true);
+            await madeBy(${JSON.stringify(DAILY)}, async () => keys('Enter'));
+            await sleep(100);
+            document.removeEventListener('click', count, true);
+            return JSON.stringify({ reached, focus: focusOn(), clicks });
+        `);
+        expect(seen).toEqual({ reached: 'button', focus: 'note', clicks: 1 });
     });
 
     it('focused and pressed by Space: once gone, the focus on the note field', () => {
