@@ -16,7 +16,7 @@ import { holdPresses } from '../../../src/views/sharedUI/PressCommit';
 
 /**
  * A hub on a row of a live vault, whole but for its DOM and its editor: the
- * real host (`RowHost`), its move (`RowMove`, `MoveSource`), the source mode
+ * real host (`RowHost`), its move (`RowMove`, `DraftSource`), the source mode
  * (`TaskHubSource`) and the form (`TaskHubForm`) with the row's place
  * (`RowPlace`) on a document that follows
  * the focus (`FocusDoc`), the index, the operations and the send real, the

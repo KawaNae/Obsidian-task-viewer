@@ -20,7 +20,7 @@ import type { MoveChoice, MoveKey, MoveShown } from './MovePlan';
 import { RowMove, type MoveHost, type MoveStart } from './RowMove';
 import type { RowPlaceHost } from './RowPlace';
 import { SourceApply } from './SourceApply';
-import type { SourceSeat } from './TaskHubSource';
+import type { RowSourceLink, SourceSeat } from './TaskHubSource';
 
 export interface RowHostDeps {
     app: App;
@@ -31,14 +31,6 @@ export interface RowHostDeps {
     noteOps: Pick<NoteOps, 'previewSend' | 'readDestination' | 'destinationFacts' | 'timersRefuse' | 'send'>;
     /** One level of indentation (`ObsidianConfig.indentUnit`), for the draft a move holds. */
     indentUnit(): string;
-}
-
-/** The hub's source mode as the host tells it of the row. */
-export interface RowSourceLink {
-    /** The row changed, after the card and the fields are told of it: the switch is drawn again from its seat's row. */
-    redraw(): void;
-    /** The host holds the row for a write of its move (one being begun, or under way), or lets it go: the source does not open meanwhile. */
-    hold(held: boolean): void;
 }
 
 /** A move a hub opens in (`RowHost`): the row as the disk held it when asked (`NoteOps.previewSend`), and what the fields of where it goes open with. */

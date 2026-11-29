@@ -147,6 +147,11 @@ export class RowDraft {
         return this.above.length;
     }
 
+    /** Where the line `line` of the draft's lines ({@link lines}) stands under the row: its line less the row's, 0 the row. */
+    offsetOf(line: number): number {
+        return line - this.line;
+    }
+
     /** The note's lines as the draft would leave them. */
     lines(): string[] {
         return [...this.above, ...this.rows, ...this.below];

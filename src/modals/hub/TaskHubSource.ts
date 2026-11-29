@@ -132,6 +132,17 @@ export interface SourceHost {
     indentUnit(): string;
 }
 
+/**
+ * The hub's source mode as the hub's host tells it of the row: what a host
+ * is handed as it is made, as the switch is made after it.
+ */
+export interface RowSourceLink {
+    /** The row changed, after the card and the fields are told of it: the switch is drawn again from its seat's row. */
+    redraw(): void;
+    /** The host holds the row for a write of its own (a move being begun, or under way), or lets it go: the source does not open meanwhile. */
+    hold(held: boolean): void;
+}
+
 /** The source as it was opened, and the seat it was opened on. */
 interface Open {
     seat: SourceSeat;
