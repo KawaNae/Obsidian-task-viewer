@@ -21,7 +21,9 @@
  *   none, the up follows at once and the press is sent as it returns. It
  *   resolves once the up is sent
  * - `keys(name)`: a key pressed and let go as the keyboard sends it, for the
- *   browser's own Tab order and for Obsidian's key scopes
+ *   browser's own Tab order and for Obsidian's key scopes: the character it
+ *   types sent between, for a key of one character and for Enter (`\r`),
+ *   on which the browser presses a button in focus as it does a person's
  */
 export const REAL_INPUT = `
 const press = (el, { dx = 0, dy = 0, holdMs = 0, button = 'left' } = {}) => {
@@ -44,7 +46,8 @@ const press = (el, { dx = 0, dy = 0, holdMs = 0, button = 'left' } = {}) => {
 const keys = name => {
     const contents = require('electron').remote.getCurrentWebContents();
     contents.sendInputEvent({ type: 'keyDown', keyCode: name });
-    if (name.length === 1) contents.sendInputEvent({ type: 'char', keyCode: name });
+    const typed = name === 'Enter' ? '\\r' : name.length === 1 ? name : null;
+    if (typed !== null) contents.sendInputEvent({ type: 'char', keyCode: typed });
     contents.sendInputEvent({ type: 'keyUp', keyCode: name });
 };
 `;
