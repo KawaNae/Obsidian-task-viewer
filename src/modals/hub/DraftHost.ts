@@ -353,7 +353,7 @@ export class DraftHost implements PanelHost {
             this.readDone();
             return;
         }
-        const next = this.deps.places.fromDestination(answer.to, this.openedOn ?? undefined);
+        const next = this.deps.places.fromDestination(answer.place.to, this.openedOn ?? undefined);
         if (this.place && samePlace(next, this.place) && (this.read !== null || this.waiting())) {
             this.form?.showDraft();
             this.readDone();

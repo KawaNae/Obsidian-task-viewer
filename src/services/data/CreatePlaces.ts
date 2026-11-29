@@ -112,6 +112,16 @@ export class CreatePlaces {
     }
 
     /**
+     * What the note at `path` is made of when it is not there, as the place
+     * fields name it on the hub opened on `openedOn`: by the place
+     * {@link fromDestination} makes of it, the day's template in the note of
+     * a daily note it opened on, and nothing anywhere else.
+     */
+    seedAt(path: string, openedOn?: CreatePlace): NoteSeed {
+        return seedFor(this.fromDestination({ note: { kind: 'new', path }, spot: 'end' }, openedOn).note);
+    }
+
+    /**
      * The place fields as they name `place`, as they open (`PlacePane`'s
      * `initial`): the note field the note's name, holding its path as
      * picked — the note the path names, there or not yet

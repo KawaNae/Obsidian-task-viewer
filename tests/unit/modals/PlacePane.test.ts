@@ -3,7 +3,7 @@ import { t } from '../../../src/i18n';
 import { PlacePane } from '../../../src/modals/place/PlacePane';
 import type { PlaceFieldsHost } from '../../../src/modals/place/PlaceFields';
 import { DestinationField } from '../../../src/modals/noteops/DestinationField';
-import type { DestinationAsk, NoteRead } from '../../../src/services/data/NotePlaces';
+import type { DestinationAsk, PlaceRead } from '../../../src/services/data/NotePlaces';
 import { FakeEl, asEl } from '../helpers/fakeDom';
 
 const { noteSuggests } = vi.hoisted(() => ({ noteSuggests: [] as { selectSuggestion(value: unknown, evt: Event): void }[] }));
@@ -32,7 +32,7 @@ vi.mock('../../../src/suggest/NoteSuggest', async (importOriginal) => {
 
 const app = { fileManager: { getNewFileParent: () => ({ path: '/' }) }, keymap: { pushScope: () => { }, popScope: () => { } }, scope: {} } as never;
 
-const PLAN: Extract<NoteRead, { kind: 'existing' }> = {
+const PLAN: Extract<PlaceRead, { kind: 'existing' }> = {
     kind: 'existing',
     lines: [],
     path: 'Plan.md',
@@ -40,9 +40,10 @@ const PLAN: Extract<NoteRead, { kind: 'existing' }> = {
     heading: null,
     headings: [],
     ignored: false,
+    inherits: {},
 };
 
-const EMPTY: NoteRead = { kind: 'unnamed', why: { ok: false, why: 'empty', at: 'name' } };
+const EMPTY: PlaceRead = { kind: 'unnamed', why: { ok: false, why: 'empty', at: 'name' } };
 
 /**
  * The vault as the fields name it: nothing in an empty note field, `Plan.md`
@@ -50,13 +51,13 @@ const EMPTY: NoteRead = { kind: 'unnamed', why: { ok: false, why: 'empty', at: '
  * `Tasks` and `Done` (and `Twice`, twice), no note for a name with a `?`,
  * and a note not made yet for any other name.
  */
-function vault(ask: DestinationAsk): NoteRead {
+function vault(ask: DestinationAsk): PlaceRead {
     if (ask.note.text === '') return EMPTY;
     if (ask.note.text.includes('?')) return { kind: 'unnamed', why: { ok: false, why: 'chars', chars: '?', at: 'name' } };
     const spot = ask.heading === '' ? 'end' as const : { heading: ask.heading, level: 2, side: 'head' as const };
     if (ask.note.text !== 'Plan') {
         const path = `${ask.note.text}.md`;
-        return { kind: 'new', by: 'name', folderMade: null, namesakes: [], path, to: { note: { kind: 'new', path }, spot }, heading: spot === 'end' ? null : { kind: 'none' }, headings: [], ignored: false };
+        return { kind: 'new', by: 'name', folderMade: null, namesakes: [], path, to: { note: { kind: 'new', path }, spot }, heading: spot === 'end' ? null : { kind: 'none' }, headings: [], ignored: false, seed: 'empty', inherits: {} };
     }
     const heading = spot === 'end' ? null
         : spot.heading === 'Twice' ? { kind: 'many' as const, count: 2 }
@@ -118,7 +119,7 @@ describe('PlacePane', () => {
 
         expect([h.note().value, h.heading().value]).toEqual(['Plan', 'Tasks']);
         expect(h.asked).toEqual([{ note: { text: 'Plan', picked: 'Plan.md' }, heading: 'Tasks' }]);
-        expect(h.told).toEqual(['reading', { kind: 'to', to: { note: { kind: 'existing', path: 'Plan.md' }, spot: { heading: 'Tasks', level: 2, side: 'head' } } }]);
+        expect(h.told).toEqual(['reading', { kind: 'to', place: expect.objectContaining({ to: { note: { kind: 'existing', path: 'Plan.md' }, spot: { heading: 'Tasks', level: 2, side: 'head' } } }) }]);
     });
 
     it('reads again as a field is typed in, telling the host it is reading before the answer', async () => {
@@ -135,7 +136,7 @@ describe('PlacePane', () => {
             { note: { text: 'Plan', picked: null }, heading: 'Tasks' },
             { note: { text: 'Plan', picked: null }, heading: '' },
         ]);
-        expect(h.told.at(-1)).toEqual({ kind: 'to', to: { note: { kind: 'existing', path: 'Plan.md' }, spot: 'end' } });
+        expect(h.told.at(-1)).toEqual({ kind: 'to', place: expect.objectContaining({ to: { note: { kind: 'existing', path: 'Plan.md' }, spot: 'end' } }) });
     });
 
     it('reads again as a field\'s × empties it, telling the host it is reading first', async () => {
@@ -158,7 +159,7 @@ describe('PlacePane', () => {
         expect(h.told).toEqual(['reading']);
         await settle();
         expect(h.asked.at(-1)).toEqual({ note: { text: 'Plan', picked: null }, heading: 'Tasks' });
-        expect(h.told).toEqual(['reading', { kind: 'to', to: { note: { kind: 'existing', path: 'Plan.md' }, spot: { heading: 'Tasks', level: 2, side: 'head' } } }]);
+        expect(h.told).toEqual(['reading', { kind: 'to', place: expect.objectContaining({ to: { note: { kind: 'existing', path: 'Plan.md' }, spot: { heading: 'Tasks', level: 2, side: 'head' } } }) }]);
     });
 
     it('does nothing on Enter in a field: what they name is told as it is typed', async () => {
