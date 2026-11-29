@@ -22,8 +22,9 @@
  * presses it, so the focus goes where the browser puts it on a press and
  * from the create as it is shut. A read is held by `holdReads` until the
  * test lets it go, the place's asking again after a refusal by
- * `CreatePlaces.facts` held so. The notes and the daily notes (of days far off, 2031-03)
- * are made by the test and deleted after.
+ * `NotePlaces.readPlaceAt` held so: a place in a note is read again as the
+ * place fields read it, at its own spot. The notes and the daily notes (of
+ * days far off, 2031-03) are made by the test and deleted after.
  *
  * Prerequisites:
  *   - Obsidian is running with the E2E vault (path in dev-paths.mjs) open,
@@ -257,15 +258,15 @@ describe('a create whose write was refused', () => {
             await openDaily(${JSON.stringify(STAY_DAY)});
             type(nameInput(), '名前に戻る');
             // The place's asking again after the refusal held, the user going back to the name meanwhile.
-            const places = plugin.getCreatePlaces();
-            const real = places.facts;
+            const places = plugin.getNotePlaces();
+            const real = places.readPlaceAt;
             let open;
             const gate = new Promise(r => { open = r; });
             let asked = 0;
             let answered = 0;
-            R.unhold = () => { places.facts = real; open(); delete R.unhold; };
+            R.unhold = () => { places.readPlaceAt = real; open(); delete R.unhold; };
             refuseOnce(async () => {
-                places.facts = async function (...args) { asked++; await gate; const facts = await real.apply(this, args); answered++; return facts; };
+                places.readPlaceAt = async function (...args) { asked++; await gate; const read = await real.apply(this, args); answered++; return read; };
             });
             const out = {};
             try {
