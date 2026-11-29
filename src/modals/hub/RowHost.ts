@@ -13,7 +13,7 @@ import type { Written } from '../form/bindField';
 import type { HubForm, HubPanel, HubShut, PanelHost } from './HubHost';
 import { openSourceLine, type LineTarget } from './SourceLine';
 import type { ShownPlace } from '../place/PlaceShown';
-import { sectionAt } from '../../services/data/CreatePlaces';
+import { sectionAt } from '../../services/data/Inheritance';
 import type { NoteOps, SendPreview } from '../../services/data/NoteOps';
 import { splitLines } from '../../services/persistence/FileLines';
 import { RowMove, type MoveHost, type MoveStart } from './RowMove';

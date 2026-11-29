@@ -1,18 +1,14 @@
 import type { NewRow } from '../persistence/NewRow';
 import { TFile, type App } from 'obsidian';
 import type { Task, TaskViewerSettings } from '../../types';
-import { logWarn } from '../../log/log';
 import { dailyNotes, notePath } from '../../utils/PeriodicNotes';
-import { FileParsePipeline } from '../parsing/FileParsePipeline';
-import { NoteSections } from '../parsing/tree/NoteSections';
-import { NoteTasks } from '../parsing/tree/NoteTasks';
-import type { ResolvedSources, SectionNode } from '../parsing/tree/Sections';
 import { Destination } from '../persistence/Destination';
-import { draftOver, splitLines } from '../persistence/FileLines';
-import { putBlock, seedOf, type NoteSeed, type NoteSpot } from '../persistence/Notes';
-import { Block, type HeadingLookup } from '../persistence/utils/Placement';
+import { splitLines } from '../persistence/FileLines';
+import { seedOf, type NoteSeed, type NoteSpot } from '../persistence/Notes';
+import type { HeadingLookup } from '../persistence/utils/Placement';
 import type { Operations } from '../operations/Operations';
 import type { WriteAnswer, WriteTelling } from '../operations/WriteAnswer';
+import { inheritanceAt, inheritanceOf, sectionAt, type Inheritance } from './Inheritance';
 import { spotIn, type DestinationAsk, type NoteDestination } from './NotePlaces';
 import { NoteName } from './NoteName';
 
@@ -41,19 +37,6 @@ export type CreatePlace =
 
 /** A place in a note: the place the place fields of the hub on a task to make name, and are opened on. */
 export type PlaceInNote = Extract<CreatePlace, { kind: 'note' }>;
-
-/** What a line put in a place inherits there: the values its section resolves to, as a row's `cascadeContext` holds them. */
-export type Inherits = NonNullable<Task['cascadeContext']>;
-
-/**
- * What a line put in a place inherits there (`inherits`), and where each of
- * those values comes from (`inheritedFrom`, as a row's holds it; absent when
- * no layer above says anything).
- */
-export interface Inheritance {
-    inherits: Inherits;
-    inheritedFrom?: ResolvedSources;
-}
 
 /**
  * What a place is, for the hub on a task not written yet to say before the
@@ -88,9 +71,6 @@ export type PlaceFacts =
     } & Inheritance
     | { kind: 'childOf'; parent: string; path: string; under: string | null } & Inheritance
     | { kind: 'gone' } & Inheritance;
-
-/** A task line as the reading takes it, put where a new line goes to find the section it lands in. */
-const PROBE = '- [ ] _';
 
 /**
  * The places a new task line is made in, as the hub on a task not written
@@ -154,14 +134,12 @@ export class CreatePlaces {
 
     /**
      * What `place` is, read as the vault holds it now (see
-     * {@link PlaceFacts}). What a line there inherits is the resolution's
-     * answer (`FileParsePipeline.resolveSections`, the reading the index
-     * makes) for the section the line lands in:
+     * {@link PlaceFacts}). What a line there inherits is what the reading
+     * gives a line in the section it lands in:
      *
-     * - in a note, where the write puts it — the note's lines, or the lines
-     *   a note not there is made of (`Notes.seedOf`, as the write makes it),
-     *   with the line put where the spot says (`putBlock`, the heading made
-     *   when there is none, as the write makes it);
+     * - in a note, where the write puts it (`inheritanceAt`) — in the note's
+     *   lines, or the lines a note not there is made of (`Notes.seedOf`, as
+     *   the write makes it);
      * - under a row, the row's section, which its children stand in.
      */
     async facts(place: CreatePlace): Promise<PlaceFacts> {
@@ -180,19 +158,7 @@ export class CreatePlaces {
         const lines = there ?? splitLines(await seedOf(this.app, seed)).lines;
         const { heading, ignored } = spotIn(lines, spot, settings);
         const facts = { kind: 'note' as const, path, spot, note: there ? 'existing' as const : 'new' as const, seed: seed.kind, heading, ignored };
-        if (heading?.kind === 'many' || ignored) return { ...facts, inherits: {} };
-
-        const working = [...lines];
-        let at: number;
-        try {
-            const placed = putBlock(draftOver(working).draft, spot, Block.line(PROBE));
-            if (typeof placed !== 'number') return { ...facts, inherits: {} };
-            at = placed;
-        } catch (e) {
-            logWarn(`[CreatePlaces] where a line goes in ${path} could not be read: ${String(e)}`);
-            return { ...facts, inherits: {} };
-        }
-        return { ...facts, ...inheritanceOf(sectionAt(working, at, settings)) };
+        return { ...facts, ...inheritanceAt(lines, spot, settings, path) };
     }
 
     /**
@@ -223,19 +189,6 @@ export class CreatePlaces {
 /** What the note `note` names is made of when it is not there: the day's template, or nothing. */
 function seedFor(note: PlaceNote): NoteSeed {
     return note.kind === 'daily' ? { kind: 'daily', date: note.date } : { kind: 'empty' };
-}
-
-/** The section a line standing at `row` of `lines` is in, its values resolved; none in a note the index does not read. */
-export function sectionAt(lines: readonly string[], row: number, settings: TaskViewerSettings): SectionNode | undefined {
-    const read = FileParsePipeline.resolveSections(lines, settings);
-    return read ? NoteSections.at(read.root, row) : undefined;
-}
-
-/** What a line standing in `section` inherits, and from where, as the reading gives a row there (`NoteTasks`); none with no section. */
-function inheritanceOf(section: SectionNode | undefined): Inheritance {
-    if (!section) return { inherits: {} };
-    const inheritedFrom = NoteTasks.sourcesOf(section);
-    return inheritedFrom ? { inherits: NoteTasks.inheritance(section), inheritedFrom } : { inherits: NoteTasks.inheritance(section) };
 }
 
 /**
