@@ -209,15 +209,15 @@ export class NotePlaces {
 }
 
 /** What a note is where lines go in it, as {@link NotePlace} has it: the heading `spot` names, the note's headings, and whether the index reads the note. */
-export type SpotRead = Pick<NotePlace, 'heading' | 'headings' | 'ignored'>;
+type SpotRead = Pick<NotePlace, 'heading' | 'headings' | 'ignored'>;
 
 /**
  * What the note whose lines are `lines` is where `spot` says lines go
  * (see {@link SpotRead}): a note there, or the lines a note not there yet is
- * made of. The one reading of a note's lines a destination and a place to
- * create in both make (`CreatePlaces.facts`).
+ * made of. The one reading of a note's lines that a send's destination and
+ * a place to create in make alike (`NotePlaces.read`, `NotePlaces.readPlaceAt`).
  */
-export function spotIn(lines: readonly string[], spot: NoteSpot, settings: TaskViewerSettings): SpotRead {
+function spotIn(lines: readonly string[], spot: NoteSpot, settings: TaskViewerSettings): SpotRead {
     const outline = Outline.read(lines);
     return {
         heading: spot === 'end' ? null : Placement.heading(outline, spot.heading),

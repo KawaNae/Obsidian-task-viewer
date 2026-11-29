@@ -190,10 +190,8 @@ const notePlaces = {
 /** The places a draft is put in: a daily note, answered at once. */
 const places = {
     noteOf: () => '2031-01-15.md',
-    facts: async (): Promise<PlaceFacts> => ({
-        kind: 'note', path: '2031-01-15.md', spot: { heading: 'Tasks', level: 2, side: 'head' },
-        note: 'existing', seed: 'daily', heading: { kind: 'none' }, ignored: false, inherits: {},
-    }),
+    // Asked of the head of a row's children alone: a place in a note is read as the place fields read it.
+    facts: async (): Promise<PlaceFacts> => ({ kind: 'gone', inherits: {} }),
     create: async (): Promise<WriteAnswer> => ({ written: true }),
     fromDestination: () => PLACE,
     seedAt: (path: string, openedOn?: CreatePlace) => (openedOn === PLACE && path === '2031-01-15.md' ? { kind: 'daily', date: '2031-01-15' } : { kind: 'empty' }),

@@ -541,8 +541,8 @@ Merge rules: style is the row's own where it says one, a value or none (null), e
     - ビューの「デイリーノートにタスクを作成」の場所は、その日のデイリーノートの設定の見出しの節である（`CreatePlaces.dailyNote`）
     - ビューの「ノートを選んでタスクを作成」は、場所を持たずにハブを開く。場所は、ハブの位置の欄（`PlaceFields`）の答えの行き先（`PlaceFound.to`）から作る（`CreatePlaces.fromDestination`）。答えのノートは、パスのノートになる。まだ無い別の日のデイリーノートを名前で選んでも、空のノートとして作る。答えから場所を作るときは、ハブを開いたときの場所を渡す。答えのパスがそのノートと同じときは、そのノートのまま位置だけを替える。デイリーノートなら、無いときはテンプレートから作るままである。比べるのは開いたときの場所だけで足りる。デイリーノートの場所は開いたときの場所からしか来ず、位置を変えた後の場所はどれもパスのノートで、答えのパスだけから同じ場所に戻るためである
     - 位置の欄を開いたときの場所で開くときの値は、`CreatePlaces.askOf` が作る。ノートの欄はノートの名前と、選んだノートとしてのパス、見出しの欄は節の見出しか、末尾なら空である。2つの場所が同じかは `samePlace` が、ノート（日付かパス）と位置で比べる
-- 場所の様子（`CreatePlaces.facts`）は、ノートの行を読み、ノートが無ければ書き込みと同じ作る元（`Notes.seedOf`）の行を読む。見出しとビューが読まないノートかは、送る先の読みと同じ関数（`NotePlaces.spotIn`）で読む。受け継ぐ値は `Inheritance.inheritanceAt` が求める。行を書き込みと同じ所（`putBlock`）に置いてから、索引と同じ読み（`FileParsePipeline.resolveSections`）で読む
-    - 子の先頭の様子は、親の行の文字（`parent`）、親のノートのパス（`path`）、親の行が立つ節の見出しの文字（`under`）を持つ。見出しはいちばん近い上の見出しで、ノートの初めの見出しより上の行なら null である。受け継ぐ値と見出しは、同じ節（`sectionAt`）から読む
+- ノートの位置の様子は、位置の欄と同じ読み（`NotePlaces.readPlace`、`readPlaceAt`）で読む。ノートの行を読み、ノートが無ければ書き込みと同じ作る元（`Notes.seedOf`）の行を読む。作る元は、ハブを開いたときの場所から決める（`CreatePlaces.seedAt`）。見出しとビューが読まないノートかは、送る先の読みと同じ関数（`spotIn`）で読む。受け継ぐ値は `Inheritance.inheritanceAt` が求める。行を書き込みと同じ所（`putBlock`）に置いてから、索引と同じ読み（`FileParsePipeline.resolveSections`）で読む
+- 子の先頭の様子（`CreatePlaces.facts`）は、親の行の文字（`parent`）、親のノートのパス（`path`）、親の行が立つ節の見出しの文字（`under`）を持つ。見出しはいちばん近い上の見出しで、ノートの初めの見出しより上の行なら null である。受け継ぐ値と見出しは、同じ節（`sectionAt`）から読む
 - 書き込み（`CreatePlaces.create`）は、ノートの位置なら `Operations.putInNote` に、パス、位置、作る元を渡す。子の先頭なら `insertLine` である
 
 フォームから見たホストの口：

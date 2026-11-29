@@ -231,7 +231,7 @@ export function openPeriodicNote(app: App, desc: PeriodicNote, date: string, cha
  * path with `.md`) expanded for the date, ending with a terminator; '' with
  * no template, or one that cannot be found, which is logged — a note is made
  * all the same. What a write makes the note of, and what the hub on a task
- * not written yet reads a note not there yet as (`CreatePlaces.facts`).
+ * not written yet reads a note not there yet as (`NotePlaces.readPlace`).
  */
 export async function periodicNoteSeed(app: App, desc: PeriodicNote, date: string): Promise<string> {
     if (!desc.template) return '';
