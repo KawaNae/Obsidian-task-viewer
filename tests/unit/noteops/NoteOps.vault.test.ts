@@ -337,16 +337,21 @@ describe('send', () => {
         expect(Notice.messages).toEqual([t('notice.sent', { subject: 'A', note: 'Projects/設計.md' })]);
     });
 
-    it('to a new note by the path a note has in another case: to that note, written none of the values a new note is', async () => {
+    it('to a new note by the path a note has by then, in any case: not made, nothing written, and told once as a note changed since it was read', async () => {
         const note = await open(['- [ ] A', ''], { 'Projects/Plan.md': ['# p', ''] });
 
-        const sent = await note.ops.send({ rows: [note.row('A')], to: NEW('projects/plan.md'), values: [
-            { key: 'tv-color', to: 'frontmatter', lines: ['tv-color: red'] },
-        ] });
+        for (const path of ['Projects/Plan.md', 'projects/plan.md']) {
+            Notice.messages.length = 0;
+            const sent = await note.ops.send({ rows: [note.row('A')], to: NEW(path), values: [
+                { key: 'tv-color', to: 'frontmatter', lines: ['tv-color: red'] },
+            ] });
 
-        expect(sent.kind === 'done' && sent.note.path).toBe('Projects/Plan.md');
-        expect(note.contents.get('Projects/Plan.md')).toBe('# p\n\n## Tasks\n- [ ] A\n');
-        expect(note.lines()).toEqual(['- [[Plan]]', '']);
+            const why = refusalNotice({ file: 'Projects/Plan.md', reason: { kind: 'changed' }, subject: 'A' });
+            expect(sent).toEqual({ kind: 'not-done', why });
+            expect(Notice.messages).toEqual([why]);
+            expect(note.contents.get('Projects/Plan.md')).toBe('# p\n');
+            expect(note.lines()).toEqual(['- [ ] A', '']);
+        }
     });
 
     it('of two rows: told once for both', async () => {

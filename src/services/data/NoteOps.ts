@@ -305,8 +305,10 @@ export class NoteOps {
      * tell the user what came of it, once.
      *
      * A new note is looked up again as the send is made (`NoteName.fileAt`):
-     * a path a note has, in any case, is that note, and the rows go to it as
-     * to one there is, written none of the values. Its name is not looked for again: the rows go where
+     * at a path a note has by then, in any case, nothing is sent, as to a
+     * note changed since it was read (`changed`): the rows' drafts were
+     * filled for the note the values make, and the note there is gives
+     * otherwise. Its name is not looked for again: the rows go where
      * the dialog said. A send its caller asked wrongly — a path no note can
      * be made at, a key given twice, a section's value to the note's end — is not made, and said in the log: the
      * dialog does not ask it.
@@ -324,19 +326,23 @@ export class NoteOps {
     async send(req: SendRequest, opts: { tellRefusal?: boolean } = {}): Promise<SendResult> {
         const wrongly: SendResult = { kind: 'not-done', why: t('notice.notSent') };
         const { note, spot } = req.to;
-        let path: string;
-        let create = false;
-        if (note.kind === 'new') {
-            const name = NoteName.check(note.path);
+        const path = note.path;
+        const create = note.kind === 'new';
+        if (create) {
+            const name = NoteName.check(path);
             if (!name.ok) {
-                logWarn(`[NoteOps] send: not a path a note can be made at (${name.why}): ${note.path}`);
+                logWarn(`[NoteOps] send: not a path a note can be made at (${name.why}): ${path}`);
                 return wrongly;
             }
-            const there = NoteName.fileAt(this.app.vault, note.path);
-            path = there?.path ?? note.path;
-            create = there === null;
-        } else {
-            path = note.path;
+            // The rows' drafts were filled for a note made of the values, which a note there is was not read for.
+            const there = NoteName.fileAt(this.app.vault, path);
+            if (there !== null) {
+                const first = req.rows.length > 0 ? this.deps.getTask(req.rows[0].taskId) : undefined;
+                const subject = first?.content ?? there.path;
+                const why = refusalNotice({ file: there.path, reason: { kind: 'changed' }, subject });
+                if (opts.tellRefusal !== false) new Notice(why);
+                return { kind: 'not-done', why };
+            }
         }
         // A key goes to each layer once; `Area` and `area` are one key (`PropertyKey`).
         const keys = req.values.map(one => `${one.to}:${PropertyKey.fold(one.key)}`);
