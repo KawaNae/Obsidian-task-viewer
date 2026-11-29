@@ -15,7 +15,7 @@ import type { FormIssue } from '../form/FormIssue';
 import { SendDialog, initialAsk, type RowStand, type SendHost, type SendSurface, type SendViewState } from '../noteops/SendDialog';
 import type { PlaceFieldsHost } from '../place/PlaceFields';
 import type { HubDraft, HubShut } from './HubHost';
-import { MovePlans, type MoveChoice, type MoveKey, type MovePlace, type MovePlan, type MoveShown } from './MovePlan';
+import { MovePlans, type MoveChoice, type MoveKey, type MovePlace, type MovePlan, type MoveShown, type MoveStep } from './MovePlan';
 import { MoveSource } from './MoveSource';
 
 /**
@@ -172,9 +172,10 @@ export class RowMove implements HubDraft, SendHost, SendSurface, PlaceFieldsHost
     /** The hub closed, or the move was thrown away: an answer that comes after comes to nothing. */
     private disposed = false;
     /**
-     * The last place answered came while the source was open, and the draft
-     * was not filled for it: no move is asked until it is read again, as the
-     * source goes back, and filled for.
+     * The draft was not filled for the last place answered: it came while
+     * the source was open, or the draft refused the fill (lines the source
+     * mends). No move is asked until it is read again, as the source goes
+     * back, and filled for.
      */
     private unfilled = false;
 
@@ -264,8 +265,8 @@ export class RowMove implements HubDraft, SendHost, SendSurface, PlaceFieldsHost
      * a row of (`'all'`), as a field's change is taken (`put`): what the plan
      * answers is put into the draft's rows, all of it or none, and the card,
      * the fields and where the row goes draw it. One the draft refuses is
-     * said, the plan reading the draft as it is, and the fields draw the
-     * choice it still holds. None while the move is under way, nor while the
+     * said, the plan as it was before it, and the fields draw the choice the
+     * draft still holds. None while the move is under way, nor while the
      * source is open: its drafts are taken in on the mark it opened on.
      */
     choose(key: MoveKey | 'all', choice: MoveChoice): void {
@@ -273,14 +274,13 @@ export class RowMove implements HubDraft, SendHost, SendSurface, PlaceFieldsHost
         const step = key === 'all'
             ? MovePlans.chooseAll(this.plan, this.draft.byLine(), choice)
             : MovePlans.choose(this.plan, this.draft.byLine(), key, choice);
-        const refused = step.updates ? this.draft.applyRows(step.updates) : null;
-        if (refused) {
-            this.plan = MovePlans.drafted(step.plan, this.draft.byLine());
-            this.deps.host.refuse(this.refusalOf(refused));
+        const taken = takeStep(this.draft, this.plan, step);
+        if (taken.refused) {
+            this.deps.host.refuse(this.refusalOf(taken.refused));
             this.deps.host.drafted();
             return;
         }
-        this.plan = step.plan;
+        this.plan = taken.plan;
         this.drafted();
     }
 
@@ -340,8 +340,9 @@ export class RowMove implements HubDraft, SendHost, SendSurface, PlaceFieldsHost
      * The fields' answer: the draft is put in the place it names, filled for
      * it, before the send is told, so that what the send asks of the draft
      * is of the draft filled; then the card and the fields draw it. An
-     * answer naming no one place leaves the draft where it was. A fill that
-     * throws is told the send as a place not read: no move is asked to a
+     * answer naming no one place leaves the draft where it was. A fill the
+     * draft refuses, or one that throws, is told the send as a place not
+     * read: no move is asked to a
      * place the draft is not filled for. Nor is one to a place the draft
      * waits to be filled for until the source goes back: the send is not
      * told, and stays waiting for the answer, what the last said kept.
@@ -367,10 +368,11 @@ export class RowMove implements HubDraft, SendHost, SendSurface, PlaceFieldsHost
      * Fill the draft for `place`, the note `found` names, and then the draft
      * as the move alone has it: whether the draft was filled, waits to be
      * until the source goes back, or failed. A fill the draft refuses (a
-     * property's lines it finds wrong) is said, and the draft is shown there
-     * all the same. One that throws leaves the draft, the plan, where the
-     * draft is shown and the draft as the move alone has it as they were,
-     * and is written to the log.
+     * property's lines it finds wrong) is said, and failed: the draft, the
+     * plan, where the draft is shown and the draft as the move alone has it
+     * stay as they were, and the place is read again once the source goes
+     * back, where the lines are mended. One that throws leaves them as they
+     * were too, and is written to the log.
      */
     private fill(found: PlaceFound, place: MovePlace): 'filled' | 'waits' | 'failed' {
         try {
@@ -382,11 +384,15 @@ export class RowMove implements HubDraft, SendHost, SendSurface, PlaceFieldsHost
                 this.unfilled = true;
                 return 'waits';
             }
-            const refused = step.updates ? this.draft.applyRows(step.updates) : null;
-            this.plan = MovePlans.drafted(step.plan, this.draft.byLine());
+            const taken = takeStep(this.draft, this.plan, step);
+            if (taken.refused) {
+                this.unfilled = true;
+                this.deps.host.refuse(this.refusalOf(taken.refused));
+                return 'failed';
+            }
+            this.plan = taken.plan;
             this.at = { file: found.path, ...(place.kind === 'note' ? place.inheritance : standing(this.row)) };
             this.unfilled = false;
-            if (refused) this.deps.host.refuse(this.refusalOf(refused));
         } catch (e) {
             logWarn(`[RowMove] the draft could not be filled for ${found.path}: ${e instanceof Error ? e.message : String(e)}`);
             return 'failed';
@@ -397,17 +403,15 @@ export class RowMove implements HubDraft, SendHost, SendSurface, PlaceFieldsHost
 
     /**
      * Fill the draft as the move alone has it for `place`, once the draft
-     * is: filled before it, a fill the draft throws on would leave this one
-     * filled for a place the draft is not. One that throws here leaves it
-     * as it was, written to the log: a
+     * is: filled before it, a fill the draft refuses or throws on would
+     * leave this one filled for a place the draft is not. One refused or
+     * thrown here leaves it as it was, the one thrown written to the log: a
      * change to lose may then be told where there is none.
      */
     private fillUntouched(place: MovePlace): void {
         const { draft, plan } = this.untouched;
         try {
-            const step = MovePlans.moved(plan, draft.byLine(), place);
-            if (step.updates) draft.applyRows(step.updates);
-            this.untouched.plan = MovePlans.drafted(step.plan, draft.byLine());
+            this.untouched.plan = takeStep(draft, plan, MovePlans.moved(plan, draft.byLine(), place)).plan;
         } catch (e) {
             logWarn(`[RowMove] the draft as the move alone has it could not be filled: ${e instanceof Error ? e.message : String(e)}`);
         }
@@ -541,6 +545,18 @@ export class RowMove implements HubDraft, SendHost, SendSurface, PlaceFieldsHost
         this.view = null;
         this.dialog.dispose();
     }
+}
+
+/**
+ * Put `step`, a step of `plan`, into `draft`, all of it or none: the plan
+ * reading the draft as the step leaves it; refused, the draft and `plan` as
+ * they were. The step's plan reads the draft's rows as its changes would
+ * leave them, so a draft that took none is not read against it: the
+ * difference would be read as the fields emptied.
+ */
+function takeStep(draft: RowDraft, plan: MovePlan, step: MoveStep): { plan: MovePlan; refused: RowDraftRefusal | null } {
+    const refused = step.updates ? draft.applyRows(step.updates) : null;
+    return refused ? { plan, refused } : { plan: MovePlans.drafted(step.plan, draft.byLine()), refused: null };
 }
 
 /** What a line where `row` stands inherits, as it was read there. */
