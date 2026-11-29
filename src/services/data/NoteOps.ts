@@ -15,7 +15,6 @@ import { splitLines } from '../persistence/FileLines';
 import type { SubtreeReplacement } from '../persistence/TaskOps';
 import { TaskLineClassifier } from '../parsing/utils/TaskLineClassifier';
 import { logWarn } from '../../log/log';
-import { inheritedAt, type InheritedValue } from './InheritedValues';
 import type { NoteValue } from '../persistence/Notes';
 import type { Operations } from '../operations/Operations';
 import { NoteName, type NoteAsk } from './NoteName';
@@ -31,13 +30,12 @@ export interface SendRequest {
     rows: readonly SendRow[];
     to: NoteDestination;
     /**
-     * The values to write into the note, each where it says: a key of the
-     * frontmatter, a property line above the first heading, or one under the
-     * heading the rows go to, none of which a send to the note's end has
-     * (`InheritedValues.valuesIn`); into a note there is, one whose key the
-     * note says already there is not written (`saidIn`). A key is given at
-     * most once in each of them. The send dialog asks those its host gives
-     * of a note the send makes, and none of a note there is.
+     * The values to write into a note the send makes, each where it says: a
+     * key of the frontmatter, a property line above the first heading, or
+     * one under the heading the rows go to, none of which a send to the
+     * note's end has (`InheritedValues.valuesIn`). A key is given at most
+     * once in each of them. A note there is is written none: the send
+     * dialog asks those its host gives of a note the send makes only.
      */
     values: readonly NoteValue[];
 }
@@ -45,9 +43,9 @@ export interface SendRequest {
 /**
  * What the send dialog opens on (`NoteOps.previewSend`): the rows it sends,
  * each once and in the order they stand, each with its note's lines as the
- * disk holds them; where they go unless the user says otherwise; the values
- * they inherit, to write into a note the send makes; and the links that break
- * when they leave their note.
+ * disk holds them, of which what they inherit there is read
+ * (`InheritedValues.inheritedAt`); where they go unless the user says
+ * otherwise; and the links that break when they leave their note.
  */
 export interface SendPreview {
     rows: readonly RowSnapshot[];
@@ -61,14 +59,6 @@ export interface SendPreview {
      * a new note in the folder for new notes (`NoteName.find`).
      */
     defaults: { note: NoteAsk; section: Section };
-    /**
-     * The values the rows inherit, each said as a note says it to its rows
-     * (`inheritedAt`): each in the layer it came from, the frontmatter, the
-     * lines above the first heading, or those under a heading. In the order the first row's
-     * are: what the dialog writes into a note the send makes. Of more than one
-     * row, only the values every row inherits alike, line for line.
-     */
-    candidates: readonly InheritedValue[];
     /**
      * The links, anywhere in the vault, to a block of a row's subtree by its
      * `^id` (`linksTo`): they break when the rows go to another note. The
@@ -230,7 +220,6 @@ export class NoteOps {
         return {
             rows: sent,
             defaults: { note: this.defaultNote(sent[0].task), section: Destination.taskSection(settings) },
-            candidates: commonValues(sent.map(row => inheritedAt(row.lines, row.task.line, settings))),
             links: byNote(sent).flatMap(({ path, rows: ofNote }) => linksTo(
                 this.app.metadataCache,
                 path,
@@ -317,7 +306,7 @@ export class NoteOps {
      *
      * A new note is looked up again as the send is made (`NoteName.fileAt`):
      * a path a note has, in any case, is that note, and the rows go to it as
-     * to one there is. Its name is not looked for again: the rows go where
+     * to one there is, written none of the values. Its name is not looked for again: the rows go where
      * the dialog said. A send its caller asked wrongly — a path no note can
      * be made at, a key given twice, a section's value to the note's end — is not made, and said in the log: the
      * dialog does not ask it.
@@ -368,7 +357,7 @@ export class NoteOps {
         }
         const went = new Map(sending.from.map(note => [note.path, [...TaskLineClassifier.blockIdCounts(note.sent).keys()]]));
         const landed = (from: string) => this.deps.timers()?.follow(from, path, went.get(from) ?? []);
-        const written = await this.operations.send(req.rows, { path, create, spot, values: req.values }, { ...opts, landed });
+        const written = await this.operations.send(req.rows, { path, create, spot, values: create ? req.values : [] }, { ...opts, landed });
         if (written.kind === 'not-done') return written.refused ? { kind: 'not-done', why: refusalNotice(written.refused) } : wrongly;
         return this.tell(written, req.rows.length, opts.tellRefusal !== false);
     }
@@ -484,12 +473,4 @@ function withDescendants(rows: readonly RowSnapshot[], settings: TaskViewerSetti
     const path = rows[0].task.file;
     const { tasks } = FileParsePipeline.parse(path, [...rows[0].lines], settings, namesOutsideIndex(path));
     return tasks.filter(task => spans.some(span => task.line >= span.start && task.line < span.end));
-}
-
-/** The values of `each[0]` every list holds alike: the same key, said in the same place in the same lines. */
-function commonValues(each: readonly (readonly InheritedValue[])[]): InheritedValue[] {
-    const [first = [], ...rest] = each;
-    const same = (a: InheritedValue, b: InheritedValue) =>
-        a.key === b.key && a.to === b.to && a.lines.length === b.lines.length && a.lines.every((line, i) => line === b.lines[i]);
-    return first.filter(one => rest.every(other => other.some(value => same(value, one))));
 }

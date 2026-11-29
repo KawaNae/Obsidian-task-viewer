@@ -99,31 +99,7 @@ describe('previewSend: the note field by default', () => {
     });
 });
 
-describe('previewSend: candidates and links', () => {
-    it('reads what the row inherits, each where it is written into a note the send makes: a built-in in the frontmatter, a custom value above the first heading', async () => {
-        const note = await open(['---', 'aliases: [x]', 'k: 1', 'tv-color: red', '---', '- area:: lab', '', '## S', '- [ ] A', '']);
-
-        const preview = (await note.ops.previewSend([note.idOf('A')]))!;
-
-        expect(preview.candidates.map(one => [one.key, one.to, one.lines])).toEqual([
-            ['tv-color', 'frontmatter', ['tv-color: red']],
-            ['area', 'root', ['- area:: lab']],
-        ]);
-    });
-
-    it('of more than one row, only the keys every row inherits alike', async () => {
-        const note = await open([
-            '---', 'tv-color: red', '---',
-            '- k:: 1',
-            '## a', '- same:: s', '- differ:: 1', '- only:: o', '- [ ] A',
-            '## b', '- same:: s', '- differ:: 2', '- [ ] B', '',
-        ]);
-
-        const preview = (await note.ops.previewSend([note.idOf('A'), note.idOf('B')]))!;
-
-        expect(preview.candidates.map(one => one.key)).toEqual(['tv-color', 'k', 'same']);
-    });
-
+describe('previewSend: links', () => {
     it('the links to a block of the rows\' subtrees, from elsewhere and from the rest of the note', async () => {
         const note = await open(
             ['- [ ] A ^a', '    - [ ] c ^c', '- [ ] B', '    - [[#^c]]', '- see [[#^a]]', ''],
@@ -361,10 +337,12 @@ describe('send', () => {
         expect(Notice.messages).toEqual([t('notice.sent', { subject: 'A', note: 'Projects/設計.md' })]);
     });
 
-    it('to a new note by the path a note has in another case: to that note', async () => {
+    it('to a new note by the path a note has in another case: to that note, written none of the values a new note is', async () => {
         const note = await open(['- [ ] A', ''], { 'Projects/Plan.md': ['# p', ''] });
 
-        const sent = await note.ops.send({ rows: [note.row('A')], to: NEW('projects/plan.md'), values: [] });
+        const sent = await note.ops.send({ rows: [note.row('A')], to: NEW('projects/plan.md'), values: [
+            { key: 'tv-color', to: 'frontmatter', lines: ['tv-color: red'] },
+        ] });
 
         expect(sent.kind === 'done' && sent.note.path).toBe('Projects/Plan.md');
         expect(note.contents.get('Projects/Plan.md')).toBe('# p\n\n## Tasks\n- [ ] A\n');
@@ -421,13 +399,14 @@ describe('send', () => {
         ].join(' ')]);
     });
 
-    it('asked wrongly — a path no note can be made at, a key given twice — is not made', async () => {
+    it('asked wrongly — a path no note can be made at, a key given twice, a section\'s value to the note\'s end — is not made', async () => {
         const note = await open(['- [ ] A', '']);
-        const key = { key: 'k', to: 'root' as const, lines: ['- k:: 1'], from: [] };
+        const key = { key: 'k', to: 'root' as const, lines: ['- k:: 1'] };
 
         const wrongly = { kind: 'not-done', why: t('notice.notSent') };
         expect(await note.ops.send({ rows: [note.row('A')], to: NEW('a|b.md'), values: [] })).toEqual(wrongly);
         expect(await note.ops.send({ rows: [note.row('A')], to: NEW('X.md'), values: [key, key] })).toEqual(wrongly);
+        expect(await note.ops.send({ rows: [note.row('A')], to: { ...NEW('X.md'), spot: 'end' }, values: [{ ...key, to: 'section' }] })).toEqual(wrongly);
         expect([...note.contents.keys()]).toEqual([FILE]);
         expect(Notice.messages).toEqual([]);
     });

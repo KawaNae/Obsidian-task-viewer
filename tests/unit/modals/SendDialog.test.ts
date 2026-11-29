@@ -3,7 +3,6 @@ import { TFile } from 'obsidian';
 import { t } from '../../../src/i18n';
 import { SendDialog, initialAsk, type SendHost, type SendOptions, type SendViewState } from '../../../src/modals/noteops/SendDialog';
 import type { SubtreeReplacement } from '../../../src/services/persistence/TaskOps';
-import type { InheritedValue } from '../../../src/services/data/InheritedValues';
 import type { NoteSpot, NoteValue } from '../../../src/services/persistence/Notes';
 import type {
     DestinationFacts, NoteFacts, SendingLines, SendPreview, SendRequest, SendResult,
@@ -29,13 +28,12 @@ function value(key: string, opts: Partial<NoteValue> = {}): NoteValue {
     return { key, to, lines: to === 'frontmatter' ? [`${key}: v`] : [`- ${key}:: v`], ...opts };
 }
 
-function previewOf(opts: { subtree?: string[]; candidates?: InheritedValue[]; links?: SendPreview['links']; defaults?: SendPreview['defaults'] } = {}): SendPreview {
+function previewOf(opts: { subtree?: string[]; links?: SendPreview['links']; defaults?: SendPreview['defaults'] } = {}): SendPreview {
     const subtree = opts.subtree ?? SUBTREE;
     const task = makeTask({ id: 'row-1', file: 'note.md', line: 0, content: 'A', subtreeLines: subtree });
     return {
         rows: [{ task, lines: [...subtree, ''] }],
         defaults: opts.defaults ?? { note: { text: 'A', picked: null }, section: SECTION },
-        candidates: opts.candidates ?? [],
         links: opts.links ?? [],
     };
 }
