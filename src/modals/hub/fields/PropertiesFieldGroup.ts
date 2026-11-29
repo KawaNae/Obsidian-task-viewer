@@ -265,7 +265,7 @@ export class PropertiesFieldGroup implements ClosingPart {
         keyInput.addEventListener('blur', blurCommit, { signal });
         valueInput.addEventListener('blur', blurCommit, { signal });
 
-        this.ctx.issues.redraw();
+        this.ctx.rebuilt();
     }
 
     /** The rows as the task and its findings are now (`PropertyRows`). */
@@ -274,6 +274,7 @@ export class PropertiesFieldGroup implements ClosingPart {
             task: this.ctx.task(),
             findings: this.ctx.findings(),
             locked: (field) => this.ctx.locked(field),
+            kept: this.ctx.keptProperties(),
         });
     }
 

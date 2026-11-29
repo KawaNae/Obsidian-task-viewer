@@ -4,6 +4,7 @@ import type { CloseAnswer } from '../../views/sharedUI/CloseGate';
 import type { FieldFocus } from '../../utils/FieldFocus';
 import type { FormIssue } from '../form/FormIssue';
 import type { Written } from '../form/bindField';
+import type { MoveChoice, MoveKey, MoveShown } from './MovePlan';
 import type { LineTarget } from './SourceLine';
 
 /**
@@ -199,6 +200,24 @@ export interface HubHost {
      * that, and nothing a close loses but what cannot be saved.
      */
     draft(): HubDraft | null;
+    /**
+     * What a move of the row says of its keys where it goes, as it is now:
+     * the rows of the keys the place makes a difference to, each with its
+     * choice, drawn under the key's field, and the tags the place adds
+     * (`MovePlans.shown`). The form asks it each time it takes the value
+     * again (`HubForm.refresh`) and shows whether its fields are shut. Null
+     * while the host moves nothing: a task not written yet, a row not being
+     * moved.
+     */
+    moveRows(): MoveShown | null;
+    /**
+     * Set the choice of `key`, a row of {@link moveRows}: the draft takes
+     * what it writes, and the form is told to draw it as it is told of a
+     * field's change taken. Refused, why is said as a change refused is
+     * (`HubForm.sayPut`), and the form draws the choice as it is. Nothing
+     * while the host moves nothing, or the fields are shut.
+     */
+    chooseMove(key: MoveKey, choice: MoveChoice): void;
     /**
      * Whether the hub may close, asked once the form has saved its fields,
      * or at once while the whole form is shut: what is under way is waited

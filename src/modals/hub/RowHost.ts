@@ -16,6 +16,7 @@ import type { ShownPlace } from '../place/PlaceShown';
 import { sectionAt } from '../../services/data/Inheritance';
 import type { NoteOps, SendPreview } from '../../services/data/NoteOps';
 import { splitLines } from '../../services/persistence/FileLines';
+import type { MoveChoice, MoveKey, MoveShown } from './MovePlan';
 import { RowMove, type MoveHost, type MoveStart } from './RowMove';
 import type { RowPlaceHost } from './RowPlace';
 import { SourceApply } from './SourceApply';
@@ -269,6 +270,16 @@ export class RowHost implements PanelHost, RowPlaceHost {
         );
         this.panel?.close();
     };
+
+    /** The rows of the move's keys where it goes (`RowMove.rows`); none out of a move. */
+    moveRows(): MoveShown | null {
+        return this.move?.rows() ?? null;
+    }
+
+    /** The move's choice of `key` set (`RowMove.choose`); nothing out of a move. */
+    chooseMove(key: MoveKey, choice: MoveChoice): void {
+        this.move?.choose(key, choice);
+    }
 
     /** The move, whose write is [Move]; none while each change is written as it comes. */
     draft(): RowMove | null {

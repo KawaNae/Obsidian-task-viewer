@@ -124,6 +124,11 @@ export class FocusEl {
         }
         return child;
     }
+    /** The element after this one among its parent's children; null for the last, or one with no parent. */
+    get nextElementSibling(): FocusEl | null {
+        const siblings = this.parent?.children;
+        return siblings?.[siblings.indexOf(this) + 1] ?? null;
+    }
     get parentElement(): FocusEl | null {
         return this.parent;
     }

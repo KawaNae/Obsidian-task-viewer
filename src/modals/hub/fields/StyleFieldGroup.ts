@@ -24,7 +24,7 @@ const FIELDS: readonly StyleField[] = ['color', 'linestyle', 'mask'];
 const LABEL_KEYS: Record<StyleField, string> = { color: 'modal.hub.color', linestyle: 'modal.hub.linestyle', mask: 'modal.hub.mask' };
 
 /** A style's value as its field and its menu show it: as written. */
-const spellStyle = (value: string): string => value;
+export const spellStyle = (value: string): string => value;
 
 /**
  * How each field reads: a color (a hex value or a CSS name), one of the line

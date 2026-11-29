@@ -24,7 +24,9 @@ import {
  *
  * A row with neither is a property a finding locks and that has no value to
  * show (a key written twice, nothing inherited): it stands so that what is
- * wrong is said where the property would be.
+ * wrong is said where the property would be. Or it is a key kept
+ * (`PropertyRowsInput.kept`): an empty field, a value typed in it written
+ * as the row's own.
  */
 export interface PropertyRow {
     /** The key folded: what the row is looked up by. */
@@ -43,6 +45,13 @@ export interface PropertyRowsInput {
     findings: readonly HubFinding[];
     /** Whether a finding locks the field. */
     locked: (field: FindingField) => boolean;
+    /**
+     * Keys that have a row though the task has nothing of them, by the key
+     * folded and as the row shows it: a move's choice of a key the row had
+     * and the place does not give stands under the key's field, which
+     * "destination" chosen leaves with nothing.
+     */
+    kept?: readonly { readonly folded: string; readonly key: string }[];
 }
 
 /**
@@ -92,11 +101,11 @@ export const PropertyRows = {
     /**
      * The rows, in the order of the values in effect (what is inherited
      * first, as the layers above give it, overridden in place; then the
-     * row's own), then a locked row for each property a finding names that
-     * has none.
+     * row's own), then a row of each key kept that has none, then a locked
+     * row for each property a finding names that has none.
      */
     of(input: PropertyRowsInput): PropertyRow[] {
-        const { task, findings, locked } = input;
+        const { task, findings, locked, kept = [] } = input;
         const inherited = task.cascadeContext?.properties;
         const rows: PropertyRow[] = [];
         for (const [folded, { key }] of Object.entries(getEffectiveProperties(task))) {
@@ -107,6 +116,10 @@ export const PropertyRows = {
                 state: { own: ownSide(PropertyKey.get(task.properties, folded)?.value), inherited: inheritedSide(task, key, above) },
                 locked: locked(`prop:${folded}`),
             });
+        }
+        for (const { folded, key } of kept) {
+            if (rows.some(row => row.folded === folded)) continue;
+            rows.push({ folded, key, state: { own: NONE, inherited: NONE }, locked: locked(`prop:${folded}`) });
         }
         for (const finding of findings) {
             if (!finding.field.startsWith('prop:')) continue;
@@ -126,7 +139,7 @@ export const PropertyRows = {
         if (own.kind === 'none' && inherited.kind === 'value' && inherited.value.type === 'list') {
             return { kind: 'list', items: inherited.value.items, editsOwn: false };
         }
-        if (own.kind === 'none' && inherited.kind === 'none') return { kind: 'blank' };
+        if (own.kind === 'none' && inherited.kind === 'none' && row.locked) return { kind: 'blank' };
         return { kind: 'text', value: undefined };
     },
 
@@ -158,6 +171,11 @@ export const PropertyRows = {
             type: typeShown(row),
             menu: FieldStates.menu(row.state, FieldKinds.property, { opensSource: input.opensSource, spell: spellingOf, kindItems: conversions }),
         };
+    },
+
+    /** A value as the row's field shows it, faintly: as a line spells it, a list's items joined. */
+    spell(value: PropertyValue): string {
+        return spellingOf(value);
     },
 
     /** What emptying the row's field writes (taking the last item of its list out included). */

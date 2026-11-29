@@ -121,6 +121,23 @@ describe('PropertyRows.of, fieldOf and menuOf: what each row is, draws and offer
         expect(rows.map(row => [row.folded, row.key])).toEqual([['a', 'a'], ['b', 'B'], ['c', 'C'], ['dup', 'Dup']]);
     });
 
+    it('a key kept with nothing of it: a row after those in effect and before the findings\', its field empty and taking a value, no menu', () => {
+        const task = taskOf({ b: text('b') }, { a: text('a') });
+        const rows = rowsOf(task, { kept: [{ folded: 'team', key: 'Team' }, { folded: 'a', key: 'a' }], findings: [finding('Dup')] });
+        expect(rows.map(row => [row.folded, row.key])).toEqual([['a', 'a'], ['b', 'b'], ['team', 'Team'], ['dup', 'Dup']]);
+        const kept = rows[2];
+        expect(kept).toEqual({ folded: 'team', key: 'Team', state: { own: { kind: 'none' }, inherited: { kind: 'none' } }, locked: false });
+        expect(PropertyRows.fieldOf(kept)).toEqual({ kind: 'text', value: undefined });
+        expect(PropertyRows.menuOf(kept, { opensSource: true }).menu.items).toEqual([]);
+        expect(PropertyRows.emptiedOf(kept)).toBe('nothing');
+    });
+
+    it('a key kept that a finding locks: a blank field, as the finding\'s row', () => {
+        const [row] = rowsOf(taskOf({}), { kept: [{ folded: 'team', key: 'team' }], locked: () => true });
+        expect(row.locked).toBe(true);
+        expect(PropertyRows.fieldOf(row)).toEqual({ kind: 'blank' });
+    });
+
     it('says where an inherited value is written, in the row and in its menu', () => {
         const task = taskOf({}, { memo: text('a') }, {
             inheritedFrom: { fields: {}, tags: [], properties: { memo: { kind: 'frontmatter', line: 1 } } },

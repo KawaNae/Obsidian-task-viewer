@@ -710,3 +710,104 @@ describe('a place answered while the source is open', () => {
         expect(h.contents.get('Plan.md')!.split('\n')).toEqual(['---', 'tv-color: blue', '---', '# Tasks', '- [ ] Row', '    - tv-color:: red', '']);
     });
 });
+
+describe('the rows of a move under the fields', () => {
+    const RED = ['---', 'tv-color: red', '---', '# Tasks', '- [ ] Row', '    - [ ] a', '# Done', ''];
+    const BLUE = ['---', 'tv-color: blue', '---', '# Tasks', ''];
+    const toPlan = async (h: Hub) => {
+        h.placeInputs()[0].type('Plan');
+        await settle();
+        await settle();
+    };
+    /** The line of the key `key` under its field: the one whose radio buttons are keyed by it. */
+    const lineOf = (h: Hub, key: string) => h.root.findAll('task-hub__move-row')
+        .find(line => line.findAll('task-hub__move-radio').some(radio => radio.dataset.press === `move:${key}:current`));
+    const radio = (h: Hub, key: string, side: 'current' | 'destination') => lineOf(h, key)!.findAll('task-hub__move-radio')
+        .find(one => one.dataset.press === `move:${key}:${side}`)!;
+    /** Each side of the line of `key` as [chosen, value]. */
+    const sides = (h: Hub, key: string) => lineOf(h, key)!.findAll('task-hub__move-side')
+        .map(side => [side.classes.has('is-chosen'), side.find('task-hub__move-value')!.text]);
+
+    it('none while the row stands where it is, nor out of a move; the place answered, a line under the field of each key it makes a difference to', async () => {
+        const h = await open(RED, { files: { 'Plan.md': BLUE } });
+        expect(h.root.findAll('task-hub__move-row')).toEqual([]);
+        await h.begin();
+        expect(h.root.findAll('task-hub__move-row')).toEqual([]);
+        await toPlan(h);
+        expect(sides(h, 'color')).toEqual([[true, 'red'], [false, 'blue']]);
+        // Under the color's row, before what the field says.
+        const line = lineOf(h, 'color')!;
+        const siblings = line.parent!.children;
+        const row = siblings[siblings.indexOf(line) - 1];
+        expect(row.find('tv-form__control')?.contains(h.field('color'))).toBe(true);
+        expect(line.nextElementSibling?.classes.has('tv-form__says--row')).toBe(true);
+    });
+
+    it('a radio button chosen writes the choice into the draft, its children\'s too, the card, the fields and the source drawn from it', async () => {
+        const h = await open(RED, { files: { 'Plan.md': BLUE } });
+        await h.begin();
+        await toPlan(h);
+        const line = lineOf(h, 'color');
+        h.panel.redrawPreview.mockClear();
+        radio(h, 'color', 'destination').click();
+        expect(h.host.task()).toMatchObject({ color: undefined, cascadeContext: { color: 'blue' } });
+        expect(h.host.task().subtreeLines).toEqual(['- [ ] Row', '    - [ ] a']);
+        expect(h.panel.redrawPreview).toHaveBeenCalled();
+        expect(h.field('color').value).toBe('');
+        expect(h.field('color').placeholder).toBe('blue');
+        expect(lineOf(h, 'color')).toBe(line);
+        expect(sides(h, 'color')).toEqual([[false, 'red'], [true, 'blue']]);
+        expect([radio(h, 'color', 'current').checked, radio(h, 'color', 'destination').checked]).toEqual([false, true]);
+        await h.source.enter();
+        expect(h.editor().children.map(one => one.text)).toEqual(['- [ ] a']);
+        h.source.back();
+        radio(h, 'color', 'current').click();
+        expect(h.host.task().subtreeLines).toEqual(['- [ ] Row', '    - tv-color:: red', '    - [ ] a', '        - tv-color:: red']);
+        expect(sides(h, 'color')).toEqual([[true, 'red'], [false, 'blue']]);
+    });
+
+    it('a value typed in the field is the current side, chosen, the line kept; "current" chosen again after "destination" writes it back', async () => {
+        const h = await open(RED, { files: { 'Plan.md': BLUE } });
+        await h.begin();
+        await toPlan(h);
+        const field = h.field('color');
+        field.focus();
+        field.type('green');
+        field.enter();
+        await settle();
+        expect(h.host.task().color).toBe('green');
+        expect(sides(h, 'color')).toEqual([[true, 'green'], [false, 'blue']]);
+        radio(h, 'color', 'destination').click();
+        expect(h.host.task().color).toBeUndefined();
+        expect(sides(h, 'color')).toEqual([[false, 'green'], [true, 'blue']]);
+        radio(h, 'color', 'current').click();
+        expect(h.host.task().color).toBe('green');
+        expect(sides(h, 'color')).toEqual([[true, 'green'], [false, 'blue']]);
+    });
+
+    it('takes no choice while the source is open: its radio buttons disabled, and enabled as it goes back', async () => {
+        const h = await open(RED, { files: { 'Plan.md': BLUE } });
+        await h.begin();
+        await toPlan(h);
+        await h.source.enter();
+        expect([radio(h, 'color', 'current').disabled, radio(h, 'color', 'destination').disabled]).toEqual([true, true]);
+        radio(h, 'color', 'destination').click();
+        expect(h.host.task().color).toBe('red');
+        h.source.back();
+        expect([radio(h, 'color', 'current').disabled, radio(h, 'color', 'destination').disabled]).toEqual([false, false]);
+    });
+
+    it('a property the place gives none of, left to the place, keeps its row, an empty field the line stands under', async () => {
+        const h = await open(['# Tasks', '- team:: a', '- [ ] Row', '# Done', ''], {});
+        await h.begin();
+        await h.toDone();
+        expect(sides(h, 'prop:team')).toEqual([[true, 'a'], [false, t('modal.hub.move.none')]]);
+        radio(h, 'prop:team', 'destination').click();
+        expect(valuesOf(h.host.task().properties)).toEqual({});
+        expect(rowOf(h, 'team')!.find('task-hub__value')!.value).toBe('');
+        expect(rowOf(h, 'team')!.find('task-hub__value')!.disabled).toBe(false);
+        expect(sides(h, 'prop:team')).toEqual([[false, 'a'], [true, t('modal.hub.move.none')]]);
+        radio(h, 'prop:team', 'current').click();
+        expect(valuesOf(h.host.task().properties)).toEqual({ team: { type: 'text', text: 'a', spelling: 'a' } });
+    });
+});

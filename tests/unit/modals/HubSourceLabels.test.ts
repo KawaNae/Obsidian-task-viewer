@@ -51,6 +51,8 @@ function formOn(openSource: HubHost['openSource']) {
         shut: () => null,
         openSource,
         draft: () => null,
+        moveRows: () => null,
+        chooseMove: () => { },
         closing: () => 'close',
         bind: () => { },
     };

@@ -388,6 +388,96 @@
     color: var(--tv-text-warning);
 }
 
+/* --- What a move says of a key under its field (MoveRowsView), from where
+ * the field's control begins, as what the field says: the current side, an
+ * arrow, the destination's side, each side a radio button (none in a row
+ * that only says what happens), a word and a value. The side chosen reads
+ * in the text's color, the other and the arrow faint; the radio buttons are
+ * the theme's. Not wide enough for one line, each side's word stands over
+ * its value (--stacked); not wide enough for that, the sides stand one over
+ * the other, no arrow (--column); a value still too long ends in "…". The
+ * line is laid out each way in turn, as measured, by the view. The tags'
+ * sentences stand where the lines do, in the text's color. --- */
+.task-hub__move-row,
+.task-hub__move-note {
+    margin-inline-start: calc(var(--tv-form-label-width, 7em) + 8px);
+    margin-top: 4px;
+    font-size: 0.85em;
+}
+
+.task-hub__move-row {
+    display: flex;
+    align-items: center;
+    gap: 4px 12px;
+    min-width: 0;
+    color: var(--tv-text-faint);
+}
+
+.task-hub__move-note {
+    color: var(--tv-text);
+}
+
+.task-hub__move-side {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+}
+
+label.task-hub__move-side {
+    cursor: pointer;
+}
+
+.task-hub__move-side.is-chosen {
+    color: var(--tv-text);
+}
+
+.task-hub__move-radio {
+    flex: none;
+    margin: 0;
+}
+
+.task-hub__move-word,
+.task-hub__move-arrow {
+    flex: none;
+    white-space: nowrap;
+}
+
+.task-hub__move-value {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.task-hub__move-row--stacked .task-hub__move-side {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    column-gap: 6px;
+}
+
+.task-hub__move-row--stacked.task-hub__move-row--fact .task-hub__move-side {
+    grid-template-columns: minmax(0, 1fr);
+}
+
+.task-hub__move-row--stacked .task-hub__move-radio {
+    grid-row: span 2;
+}
+
+.task-hub__move-row--stacked .task-hub__move-word,
+.task-hub__move-row--stacked .task-hub__move-value {
+    grid-column: -2;
+}
+
+.task-hub__move-row--column {
+    flex-direction: column;
+    align-items: stretch;
+}
+
+.task-hub__move-row--column .task-hub__move-arrow {
+    display: none;
+}
+
 /* --- A place shown with no field (PlaceShown): the rows' labels in the
    place fields' column, each value whole in the text's color, wrapped
    where it is long; why it cannot be changed under them */

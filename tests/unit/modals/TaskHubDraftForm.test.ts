@@ -919,6 +919,8 @@ describe('the hub on a row', () => {
             shut: () => null,
             openSource: null,
             draft: () => null,
+            moveRows: () => null,
+            chooseMove: () => { },
             closing: () => 'close',
             bind: () => { },
         };
@@ -954,6 +956,8 @@ describe('a hub whose host comes to hold something not written yet and lets it g
             shut: () => null,
             openSource: null,
             draft: () => held,
+            moveRows: () => null,
+            chooseMove: () => { },
             closing: () => 'close',
             bind: () => { },
         };
@@ -1169,6 +1173,8 @@ describe('a hub whose host shuts its fields only', () => {
             shut: () => shut,
             openSource: null,
             draft: () => held,
+            moveRows: () => null,
+            chooseMove: () => { },
             closing: vi.fn((): CloseAnswer => 'close'),
             bind: () => { },
         };

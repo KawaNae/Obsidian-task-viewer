@@ -59,7 +59,7 @@ function spellOf(key: DateKey): (value: string) => string {
  * due's date and time together, as both its fields stand for the one due;
  * the others as {@link spellOf}.
  */
-function wholeSpellOf(key: DateKey): (value: string) => string {
+export function wholeSpellOf(key: DateKey): (value: string) => string {
     if (key !== 'dueDate' && key !== 'dueTime') return spellOf(key);
     const date = spellOf('dueDate');
     const time = spellOf('dueTime');

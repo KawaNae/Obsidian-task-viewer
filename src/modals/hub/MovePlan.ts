@@ -47,7 +47,7 @@ import { PropertyRows, type PropertyRow } from './fields/PropertyRows';
  *   makes it a row with a choice
  * - a tag it inherited that the place does not give: a row that says what
  *   happens, the tag written as the row's own. A tag the place adds is no
- *   row: it is said above [Move] (`MoveShown.added`)
+ *   row: it is said under the tags' field (`MoveShown.added`)
  *
  * Choosing "destination" leaves the value the row has now unused, not
  * changed: it is remembered still, the row's current side shows it, and
