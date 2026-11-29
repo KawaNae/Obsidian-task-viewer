@@ -291,7 +291,7 @@ describe('the place a note and a spot chosen name', () => {
         const moved = p.fromDestination({ note: { kind: 'existing', path: 'other.md' }, spot: TASKS }, opened);
         expect(moved).toEqual({ kind: 'note', note: { kind: 'path', path: 'other.md' }, spot: TASKS });
 
-        const read = await notePlaces.readFields({ ...p.askOf(moved), note: { text: DAY, picked: null } }, '');
+        const read = await notePlaces.readPlace({ ...p.askOf(moved), note: { text: DAY, picked: null } }, '', path => p.seedAt(path, opened));
         if (read.kind !== 'new') throw new Error(read.kind);
         const back = p.fromDestination(read.to, opened);
         expect(back).toEqual({ kind: 'note', note: { kind: 'daily', date: DAY }, spot: TASKS });
@@ -339,7 +339,7 @@ describe('the place dialog\'s fields as they name a place', () => {
     ])('read back and answered as they are, name a daily note not there %s as the place it was', async (_, folder) => {
         const { places: p, notePlaces } = await places({ 'Daily/old.md': '', 'Inbox/x.md': '' }, '', {}, folder);
         const opened = p.dailyNote(DAY);
-        const read = await notePlaces.readFields(p.askOf(opened), 'Inbox');
+        const read = await notePlaces.readPlace(p.askOf(opened), 'Inbox', path => p.seedAt(path, opened));
         if (read.kind !== 'new') throw new Error(read.kind);
         expect(p.fromDestination(read.to, opened)).toEqual(opened);
     });
@@ -347,7 +347,7 @@ describe('the place dialog\'s fields as they name a place', () => {
     it('read back and answered as they are, name a note there, at its end, as the place it was', async () => {
         const { places: p, notePlaces } = await places({ 'Notes/n.md': '# n\n', 'Inbox/n.md': '' });
         const place: PlaceInNote = { kind: 'note', note: { kind: 'path', path: 'Notes/n.md' }, spot: 'end' };
-        const read = await notePlaces.readFields(p.askOf(place), 'Inbox');
+        const read = await notePlaces.readPlace(p.askOf(place), 'Inbox', path => p.seedAt(path, place));
         if (read.kind !== 'existing') throw new Error(read.kind);
         expect(p.fromDestination(read.to)).toEqual(place);
     });

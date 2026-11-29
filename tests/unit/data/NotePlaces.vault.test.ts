@@ -125,9 +125,10 @@ describe('a destination read off its fields', () => {
         const settings = { ...DEFAULT_SETTINGS, taskHeadingLevel: 3, sectionSide: 'end' as const };
         const places = new NotePlaces(session.app, () => settings);
 
-        expect(await places.readFields({ note: typed('Plan'), heading: ' Log ' }, ''))
+        const empty = (): NoteSeed => ({ kind: 'empty' });
+        expect(await places.readPlace({ note: typed('Plan'), heading: ' Log ' }, '', empty))
             .toMatchObject({ to: { spot: { heading: 'Log', level: 3, side: 'end' } }, heading: { kind: 'none' } });
-        expect(await places.readFields({ note: typed('Plan'), heading: '  ' }, ''))
+        expect(await places.readPlace({ note: typed('Plan'), heading: '  ' }, '', empty))
             .toMatchObject({ to: { note: { kind: 'existing', path: 'Plan.md' }, spot: 'end' }, heading: null });
     });
 });
@@ -234,7 +235,7 @@ describe('a destination read once with what a line put there inherits', () => {
         expect(read.inheritedFrom).toBeUndefined();
     });
 
-    it('names no note as the fields name none, read as readFields reads them', async () => {
+    it('names no note where the fields name none: a name no note can have, or more than one note', async () => {
         const r = await rig({ 'a/Plan.md': [''], 'b/Plan.md': [''] });
         expect(await r.places.readPlace({ note: typed('a:b'), heading: '' }, '', EMPTY_SEED)).toMatchObject({ kind: 'unnamed' });
         expect(await r.places.readPlace({ note: typed('Plan'), heading: '' }, '', EMPTY_SEED)).toMatchObject({ kind: 'ambiguous' });

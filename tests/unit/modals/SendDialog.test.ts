@@ -59,7 +59,8 @@ function facts(overrides: Partial<CommonFacts> & (
         path,
         to: { note: { kind: kind === 'new' ? 'new' : 'existing', path }, spot: SECTION },
         heading: kind === 'new' ? { kind: 'none' } : { kind: 'one', heading: { level: 2, text: 'Tasks', line: 0 } as never },
-        headings: [],
+        // A note there holds the heading it finds; a note to make, none yet.
+        headings: kind === 'new' ? [] : ['Tasks'],
         ignored: false,
         shared: [],
         unresolved: [],
@@ -670,9 +671,9 @@ describe('what a dialog opens with besides its rows', () => {
 
     it('a row in a note with no heading stands where the heading field names the note\'s end', async () => {
         const stands = { note: 'note.md', heading: null };
-        const end = await answered(facts({ kind: 'same', path: 'note.md', to: { note: { kind: 'existing', path: 'note.md' }, spot: 'end' }, heading: null }), { options: { stands } });
+        const end = await answered(facts({ kind: 'same', path: 'note.md', to: { note: { kind: 'existing', path: 'note.md' }, spot: 'end' }, heading: null, headings: [] }), { options: { stands } });
         expect(end.state().canSend).toBe(false);
-        const under = await answered(facts({ kind: 'same', path: 'note.md' }), { options: { stands } });
+        const under = await answered(facts({ kind: 'same', path: 'note.md', heading: { kind: 'none' }, headings: [] }), { options: { stands } });
         expect(under.state().canSend).toBe(true);
     });
 
