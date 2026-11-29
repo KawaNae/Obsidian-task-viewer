@@ -246,7 +246,7 @@ export class SendDialog {
             headings: note?.headings ?? [],
             issues: this.message === null ? held : [...held, { at: 'form', tone: 'error', text: this.message }],
             canSend,
-            made: note?.kind === 'new' && !stays ? note.path : null,
+            made: note?.kind === 'new' ? note.path : null,
         };
     }
 

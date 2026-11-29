@@ -63,9 +63,12 @@ export interface PlacePaneOptions {
  * creating and cannot be pressed until the fields answer otherwise: made,
  * they read the note there as the vault tells of it (`PlaceFields`), and
  * the issue and the button go; not made, it can be pressed again, and why
- * is said under the note field, an error, until the field is typed in or
- * the button pressed again (no notice: the hub says its writes' refusals
- * inside). It is shut with the fields. Gone with the focus on it, the
+ * is said under the note field, an error, until the field is typed in, the
+ * button pressed again, or the fields name another note or a note there
+ * (no notice: the hub says its writes' refusals inside). A press answers
+ * only while it is the one under way: once the fields name another note,
+ * or it is pressed again, an earlier press's answer is not taken. It is
+ * shut with the fields. Gone with the focus on it, the
  * focus goes where the pane's goes ({@link focus}); drawn anew with it, it
  * keeps it.
  */
@@ -78,10 +81,15 @@ export class PlacePane implements HubPlace, PlaceSurface {
     private readonly make: ((path: string) => Promise<WriteAnswer>) | null;
     /** What was last told to be drawn. */
     private state: PlaceViewState = { headings: [], issues: [], made: null };
-    /** The note pressed to be made: from the press until the fields name another, or it was not made. */
-    private making: string | null = null;
-    /** Why the note pressed to be made was not, said until the field is typed in or the button pressed again. */
-    private notMade: string | null = null;
+    /**
+     * The press under way, of the note pressed to be made: from the press
+     * until the fields name another, or it was not made. Its answer is
+     * taken only while it is this press, so a press the fields named
+     * another note since, or a later press came after, hands on nothing.
+     */
+    private making: { path: string } | null = null;
+    /** Why the note pressed to be made was not, said until the field is typed in, the button pressed again, or the fields name another note or a note there. */
+    private notMade: { path: string; why: string } | null = null;
     private enabled = true;
     private disposed = false;
 
@@ -137,7 +145,8 @@ export class PlacePane implements HubPlace, PlaceSurface {
     /** The note's headings for the heading field to offer, and what is said under the fields. */
     render(state: PlaceViewState): void {
         this.state = state;
-        if (this.making !== null && state.made !== this.making) this.making = null;
+        if (this.making !== null && state.made !== this.making.path) this.making = null;
+        if (this.notMade !== null && state.made !== this.notMade.path) this.notMade = null;
         this.field.offerHeadings(state.headings);
         this.draw();
     }
@@ -152,14 +161,14 @@ export class PlacePane implements HubPlace, PlaceSurface {
         const drawn: FormIssue<'note' | 'heading'>[] = issues.map((issue, i) => (i !== first ? issue : {
             ...issue,
             action: {
-                label: t(this.making === made ? 'modal.destination.making' : 'modal.destination.makeNow'),
+                label: t(this.making?.path === made ? 'modal.destination.making' : 'modal.destination.makeNow'),
                 disabled: !this.enabled,
                 busy: this.making !== null,
                 focused,
                 run: () => { void this.makeNote(made!); },
             },
         }));
-        if (this.notMade !== null) drawn.push({ at: 'note', tone: 'error', text: this.notMade });
+        if (this.notMade !== null) drawn.push({ at: 'note', tone: 'error', text: this.notMade.why });
         this.issues.set('place', drawn);
         // The button gone with the focus on it (the note made): the focus would fall to the page.
         if (had && !focused) placeFocus(this.focus());
@@ -168,21 +177,22 @@ export class PlacePane implements HubPlace, PlaceSurface {
     /** Make the note at `path`, as its button was pressed: drawn as creating until the fields name another, or it was not made. */
     private async makeNote(path: string): Promise<void> {
         if (!this.make || this.making !== null || !this.enabled) return;
-        this.making = path;
+        const press = { path };
+        this.making = press;
         this.notMade = null;
         this.draw();
         const answer = await this.make(path).catch((e: unknown) => {
             logError(`[PlacePane] the note could not be made: ${e instanceof Error ? e.message : String(e)}`);
             return notWritten();
         });
-        if (this.disposed || this.making !== path) return;
+        if (this.disposed || this.making !== press) return;
         // Made, the fields read it as the vault tells of it; asked here too, should the vault tell of nothing (a note there already).
         if (answer.written) {
             this.fields.readAgain();
             return;
         }
         this.making = null;
-        this.notMade = `${t('modal.destination.notMade')} ${refusalText(answer.refused)}`;
+        this.notMade = { path, why: `${t('modal.destination.notMade')} ${refusalText(answer.refused)}` };
         this.draw();
     }
 }

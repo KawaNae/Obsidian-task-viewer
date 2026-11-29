@@ -95,6 +95,13 @@ export function dateOfPath(desc: PeriodicNote, path: string): string | null {
     return label(desc, date) === name ? date : null;
 }
 
+/** The template note a new note of `desc` is made of (its path, or the path with `.md`); null with none set, or none there. */
+export function templateOf(app: App, desc: PeriodicNote): TFile | null {
+    if (!desc.template) return null;
+    const file = app.vault.getAbstractFileByPath(desc.template) ?? app.vault.getAbstractFileByPath(`${desc.template}.md`);
+    return file instanceof TFile ? file : null;
+}
+
 /** The note of `date`, or null when there is none (a folder by its path included). */
 export function findNote(app: App, desc: PeriodicNote, date: string): TFile | null {
     const file = app.vault.getAbstractFileByPath(notePath(desc, date));

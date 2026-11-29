@@ -4,6 +4,7 @@ import { RowPlace, type PlaceMove, type RowPlaceHost } from '../../../src/modals
 import type { SendViewState } from '../../../src/modals/noteops/SendDialog';
 import type { ShownPlace } from '../../../src/modals/place/PlaceShown';
 import type { PlaceRead } from '../../../src/services/data/NotePlaces';
+import type { WriteAnswer } from '../../../src/services/operations/WriteAnswer';
 import { FocusDoc, asEl, type FocusEl } from '../helpers/focusDom';
 
 /**
@@ -20,7 +21,7 @@ const app = { vault: { on: () => ({}), offref: () => { } }, fileManager: { getNe
 const HERE: ShownPlace = { note: 'note.md', heading: 'Tasks', parent: 'Parent' };
 const UNNAMED: PlaceRead = { kind: 'unnamed', why: { ok: false, why: 'chars', chars: '|', at: 'name' } };
 
-function setUp(movable = true) {
+function setUp(movable = true, make?: (path: string) => Promise<WriteAnswer>) {
     const doc = new FocusDoc();
     const root = doc.root();
     const pane = root.createDiv();
@@ -31,7 +32,7 @@ function setUp(movable = true) {
         moving: () => move,
         beginMove: vi.fn<RowPlaceHost['beginMove']>(async () => { }),
     };
-    const place = new RowPlace(app, asEl(pane), host, movable);
+    const place = new RowPlace(app, asEl(pane), host, movable, make);
     /** The reads the move's fields asked, each answered when the test says. */
     const reads: ((read: PlaceRead) => void)[] = [];
     const made = () => ({
@@ -91,6 +92,32 @@ describe('out of a move', () => {
 
     it('has no field to focus', () => {
         expect(setUp().place.focus()).toBeNull();
+    });
+});
+
+describe('in a move, the note the move makes offered to be made before it', () => {
+    const MADE: SendViewState = { ...STATE, issues: [{ at: 'note', tone: 'warning', text: 'a new note' }], made: 'Inbox/Idea.md' };
+
+    it('offers it after the note field\'s first issue where the send says a note is made, and makes the note it says', () => {
+        const make = vi.fn((_path: string) => new Promise<WriteAnswer>(() => { }));
+        const s = setUp(true, make);
+        s.moveTo(s.made());
+        s.place.render(MADE);
+        const button = s.pane.find('tv-form__issue-action')!;
+        expect(button.text).toBe(t('modal.destination.makeNow'));
+        button.dispatchEvent(new Event('click'));
+        expect(make).toHaveBeenCalledWith('Inbox/Idea.md');
+
+        s.place.render({ ...MADE, issues: [{ at: 'note', tone: 'warning', text: 'the note there' }], made: null });
+        expect(s.pane.find('tv-form__issue-action')).toBeNull();
+    });
+
+    it('offers none without a way to make one', () => {
+        const s = setUp();
+        s.moveTo(s.made());
+        s.place.render(MADE);
+        expect(said(s.pane)).toContain('a new note');
+        expect(s.pane.find('tv-form__issue-action')).toBeNull();
     });
 });
 

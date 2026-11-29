@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { t } from '../../../src/i18n';
-import { PlacePane, type PlacePaneOptions } from '../../../src/modals/place/PlacePane';
-import type { PlaceFieldsHost } from '../../../src/modals/place/PlaceFields';
+import { TFolder } from 'obsidian';
+import { PlacePane, vaultChanges, type PlacePaneOptions } from '../../../src/modals/place/PlacePane';
+import type { PlaceFieldsHost, VaultChange } from '../../../src/modals/place/PlaceFields';
 import { DestinationField } from '../../../src/modals/noteops/DestinationField';
 import type { DestinationAsk, PlaceRead } from '../../../src/services/data/NotePlaces';
 import { refusalText, type WriteAnswer } from '../../../src/services/operations/WriteAnswer';
@@ -362,6 +363,76 @@ describe('PlacePane offering to make the note it names before the task', () => {
         h.pane.render({ headings: [], issues: [], made: null });
         expect(h.note().ownerDocument.activeElement).toBe(h.heading());
     });
+
+    it('not made, why taken back once the fields name another note, or the note there', async () => {
+        const answers: ((answer: WriteAnswer) => void)[] = [];
+        const h = setUp({ note: { text: 'Plan', picked: null }, heading: 'Tasks' }, { says: 'host', make: () => new Promise<WriteAnswer>(r => { answers.push(r); }) });
+        const made = (path: string) => ({ headings: [], issues: [{ at: 'note' as const, tone: 'warning' as const, text: 'a new note' }], made: path });
+        const notMade = `error: ${t('modal.destination.notMade')} ${refusalText(REFUSED)}`;
+        const refuse = async () => {
+            h.el.find('tv-form__issue-action')!.dispatchEvent(new Event('click'));
+            answers.at(-1)!({ written: false, refused: REFUSED });
+            await settle();
+        };
+
+        h.pane.render(made('Idea.md'));
+        await refuse();
+        expect(h.says()[0]).toEqual(['warning: a new note', notMade]);
+        // Read again as the same note not there: still said.
+        h.pane.render(made('Idea.md'));
+        expect(h.says()[0]).toEqual(['warning: a new note', notMade]);
+
+        h.pane.render({ headings: ['Tasks'], issues: [], made: null });
+        expect(h.says()[0]).toEqual([]);
+
+        h.pane.render(made('Idea.md'));
+        await refuse();
+        h.pane.render(made('Other.md'));
+        expect(h.says()[0]).toEqual(['warning: a new note']);
+        h.pane.render(made('Idea.md'));
+        expect(h.says()[0]).toEqual(['warning: a new note']);
+    });
+
+    it('pressed, then the fields name another note: no longer creating, the other offered to be made', () => {
+        const make = vi.fn((_path: string) => new Promise<WriteAnswer>(() => { }));
+        const h = setUp({ note: { text: 'Plan', picked: null }, heading: 'Tasks' }, { says: 'host', make });
+        const made = (path: string) => ({ headings: [], issues: [{ at: 'note' as const, tone: 'warning' as const, text: 'a new note' }], made: path });
+        h.pane.render(made('Idea.md'));
+        h.el.find('tv-form__issue-action')!.dispatchEvent(new Event('click'));
+        expect(h.el.find('tv-form__issue-action')?.text).toBe(t('modal.destination.making'));
+
+        h.pane.render(made('Other.md'));
+        const button = h.el.find('tv-form__issue-action')!;
+        expect(button.text).toBe(t('modal.destination.makeNow'));
+        expect(button.attrs.has('aria-disabled')).toBe(false);
+        button.dispatchEvent(new Event('click'));
+        expect(make.mock.calls).toEqual([['Idea.md'], ['Other.md']]);
+    });
+
+    it('pressed, typed away and back, and pressed again: the first press\'s answer is not taken, the second\'s is', async () => {
+        const h = await making();
+        const answers: ((answer: WriteAnswer) => void)[] = [];
+        h.make.mockImplementation(() => new Promise<WriteAnswer>(r => { answers.push(r); }));
+        h.button()!.dispatchEvent(new Event('click'));
+        h.note().type('Idea2');
+        await settle();
+        h.note().type('Idea');
+        await settle();
+        expect(h.button()?.text).toBe(t('modal.destination.makeNow'));
+        h.button()!.dispatchEvent(new Event('click'));
+        expect(h.make.mock.calls).toEqual([['Idea.md'], ['Idea.md']]);
+
+        answers[0]({ written: false, refused: REFUSED });
+        await settle();
+        expect(h.says()[0]).toEqual([`warning: ${t('modal.newTask.noteNew')}`]);
+        expect(h.button()?.text).toBe(t('modal.destination.making'));
+        expect(h.button()?.attrs.get('aria-disabled')).toBe('true');
+
+        answers[1]({ written: false, refused: REFUSED });
+        await settle();
+        expect(h.says()[0]).toEqual([`warning: ${t('modal.newTask.noteNew')}`, `error: ${t('modal.destination.notMade')} ${refusalText(REFUSED)}`]);
+        expect(h.button()?.text).toBe(t('modal.destination.makeNow'));
+    });
 });
 
 describe('PlacePane held by a host that says what is under its fields', () => {
@@ -391,5 +462,45 @@ describe('PlacePane held by a host that says what is under its fields', () => {
         expect(h.told.at(-1)).toBe('reading');
         await settle();
         expect(h.asked).toEqual([{ note: { text: 'Plan', picked: null }, heading: '' }, { note: { text: 'Plan', picked: null }, heading: '' }]);
+    });
+});
+
+describe('the vault\'s changes as the place fields listen to them', () => {
+    it('tells of a note\'s and a folder\'s create, modify, delete and rename, until it is stopped', () => {
+        const listeners = new Map<string, (file: unknown, oldPath?: string) => void>();
+        const offs: unknown[] = [];
+        const vault = {
+            on: (name: string, listener: (file: unknown, oldPath?: string) => void) => { listeners.set(name, listener); return { name }; },
+            offref: (ref: unknown) => { offs.push(ref); },
+        };
+        const told: VaultChange[] = [];
+        const stop = vaultChanges(vault as never).on(change => { told.push(change); });
+        listeners.get('create')!({ path: 'a.md' });
+        listeners.get('modify')!({ path: 'a.md' });
+        listeners.get('delete')!({ path: 'a.md' });
+        listeners.get('rename')!(Object.assign(new TFolder(), { path: 'F' }), 'E');
+        expect(told).toEqual([
+            { kind: 'create', path: 'a.md', folder: false },
+            { kind: 'modify', path: 'a.md', folder: false },
+            { kind: 'delete', path: 'a.md', folder: false },
+            { kind: 'rename', path: 'F', oldPath: 'E', folder: true },
+        ]);
+
+        stop();
+        expect(offs).toEqual([{ name: 'create' }, { name: 'modify' }, { name: 'delete' }, { name: 'rename' }]);
+    });
+
+    it('stopped as the pane is disposed', () => {
+        const refs: unknown[] = [];
+        const offs: unknown[] = [];
+        const changes = { on: () => { const ref = {}; refs.push(ref); return ref; }, offref: (ref: unknown) => { offs.push(ref); } };
+        const pane = new PlacePane({ ...(app as object), vault: changes } as never, asEl(new FakeEl('tv-tabs__pane')), {
+            initial: { note: { text: 'Plan', picked: null }, heading: '' },
+            host: { read: async (ask) => vault(ask), reading: () => { }, answered: () => { } },
+        });
+        expect(refs).toHaveLength(4);
+        expect(offs).toEqual([]);
+        pane.dispose();
+        expect(offs).toEqual(refs);
     });
 });

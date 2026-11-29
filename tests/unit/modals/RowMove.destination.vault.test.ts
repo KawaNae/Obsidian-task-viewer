@@ -91,6 +91,8 @@ async function open(files: Record<string, string[]> = {}, opts: { listen?: boole
     return {
         move, ops, host, session, contents,
         phase: () => last().phase,
+        /** How many times what the move says was drawn. */
+        draws: () => drawn.length,
         /** The fields hold `ask` now, as typed in. */
         change: async (ask: DestinationAsk) => { place.change(ask); await settle(); },
         /** The fields hold `ask` now, the read of it not answered yet. */
@@ -278,12 +280,15 @@ describe('read again as the vault tells of a change', () => {
             await m.session.app.vault.create('Projects/Fresh.md', '# Tasks\n');
             return new Promise<SendResult>(resolve => { finish = resolve; });
         });
+        const draws = m.draws();
         m.move.write();
         await settle();
 
         expect(m.phase()).toBe('sending');
         expect(m.note()).toEqual([['warning', t('modal.destination.noteNewByName', { note: 'Projects/Fresh.md' })]]);
         expect(vi.mocked(m.host.placed).mock.calls.length).toBe(placed);
+        // Drawn once, as sending: the fields read as the write changes the note are not told the send.
+        expect(m.draws()).toBe(draws + 1);
 
         finish({ kind: 'not-done', why: 'not moved' });
         await settle();

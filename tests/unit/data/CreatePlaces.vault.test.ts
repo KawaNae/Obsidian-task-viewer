@@ -30,11 +30,11 @@ const TEMPLATE = 'Templates/Daily.md';
 let live: VaultSession | undefined;
 afterEach(() => { live?.dispose(); live = undefined; });
 
-async function places(files: Record<string, string>, template = '', settings: Partial<TaskViewerSettings> = {}, folder = '') {
+async function places(files: Record<string, string>, template = '', settings: Partial<TaskViewerSettings> = {}, folder = '', format = 'YYYY-MM-DD') {
     const { contents, session } = await openLiveVault(files, (s) => { live = s; });
     // The daily notes as the core plugin's options name them.
     (session.app as unknown as { internalPlugins: unknown }).internalPlugins = {
-        getPluginById: (id: string) => (id === 'daily-notes' ? { instance: { options: { format: 'YYYY-MM-DD', folder, template } } } : null),
+        getPluginById: (id: string) => (id === 'daily-notes' ? { instance: { options: { format, folder, template } } } : null),
     };
     const full = { ...DEFAULT_SETTINGS, ...settings };
     const createPlaces = new CreatePlaces(session.app, session.ops, () => full, (id) => session.index.getTask(id));
@@ -300,7 +300,7 @@ describe('the place a note and a spot chosen name', () => {
         const moved = p.fromDestination({ note: { kind: 'existing', path: 'other.md' }, spot: TASKS }, opened);
         expect(moved).toEqual({ kind: 'note', note: { kind: 'path', path: 'other.md' }, spot: TASKS });
 
-        const read = await notePlaces.readPlace({ ...p.askOf(moved), note: { text: DAY, picked: null } }, '', path => p.seedOf(path));
+        const read = await notePlaces.readPlace({ ...p.askOf(moved), note: { text: DAY, picked: null } }, '', path => p.seedAt(path, opened));
         if (read.kind !== 'new') throw new Error(read.kind);
         const back = p.fromDestination(read.to, opened);
         expect(back).toEqual({ kind: 'note', note: { kind: 'daily', date: DAY }, spot: TASKS });
@@ -310,24 +310,100 @@ describe('the place a note and a spot chosen name', () => {
 });
 
 describe('what a note the place fields name is made of when it is not there', () => {
-    const TASKS = { heading: 'Tasks', level: 2, side: 'head' } as const;
-
-    it('by its path alone: the day\'s template for the path of a day\'s daily note, however the hub opened; nothing for any other path', async () => {
-        const { places: p } = await places({}, 'Templates/Daily');
-        expect(p.seedOf(NOTE)).toEqual({ kind: 'daily', date: DAY });
-        expect(p.seedOf('2031-12-31.md')).toEqual({ kind: 'daily', date: '2031-12-31' });
-        expect(p.seedOf('other.md')).toEqual({ kind: 'empty' });
-        expect(p.seedOf(`Daily/${NOTE}`)).toEqual({ kind: 'empty' });
-        expect(p.seedOf('2031-1-15.md')).toEqual({ kind: 'empty' });
-        expect(p.seedOf('2031-02-30.md')).toEqual({ kind: 'empty' });
-        expect(p.seedOf('2031-W03.md')).toEqual({ kind: 'empty' });
-        expect(p.seedOf('2031-01.md')).toEqual({ kind: 'empty' });
+    it('the day\'s template in the note of the daily note the hub opened on; at another path, as the path says', async () => {
+        const { places: p } = await places({ [TEMPLATE]: '# {{title}}\n' }, 'Templates/Daily');
+        const daily = p.dailyNote(DAY);
+        expect(p.seedAt(NOTE, daily)).toEqual({ kind: 'daily', date: DAY });
+        expect(p.seedAt('other.md', daily)).toEqual({ kind: 'empty' });
+        expect(p.seedAt('2031-12-31.md', daily)).toEqual({ kind: 'daily', date: '2031-12-31' });
+        expect(p.seedAt(NOTE, { kind: 'note', note: { kind: 'path', path: NOTE }, spot: 'end' })).toEqual({ kind: 'daily', date: DAY });
+        expect(p.seedAt(NOTE, { kind: 'childOf', taskId: 'x' })).toEqual({ kind: 'daily', date: DAY });
+        expect(p.seedAt(NOTE)).toEqual({ kind: 'daily', date: DAY });
     });
 
-    it('in the daily notes\' folder and format: the path there alone', async () => {
-        const { places: p } = await places({}, 'Templates/Daily', {}, 'Daily');
-        expect(p.seedOf(`Daily/${NOTE}`)).toEqual({ kind: 'daily', date: DAY });
-        expect(p.seedOf(NOTE)).toEqual({ kind: 'empty' });
+    it('at a path: the day\'s template only for the path of a day\'s daily note, in the daily notes\' folder and format', async () => {
+        const { places: p } = await places({ [TEMPLATE]: '# {{title}}\n' }, 'Templates/Daily');
+        expect(p.seedAt('other.md')).toEqual({ kind: 'empty' });
+        expect(p.seedAt(`Daily/${NOTE}`)).toEqual({ kind: 'empty' });
+        expect(p.seedAt('2031-1-15.md')).toEqual({ kind: 'empty' });
+        expect(p.seedAt('2031-02-30.md')).toEqual({ kind: 'empty' });
+        expect(p.seedAt('2031-W03.md')).toEqual({ kind: 'empty' });
+        expect(p.seedAt('2031-01.md')).toEqual({ kind: 'empty' });
+
+        const { places: inFolder } = await places({ [TEMPLATE]: '# {{title}}\n' }, 'Templates/Daily', {}, 'Daily');
+        expect(inFolder.seedAt(`Daily/${NOTE}`)).toEqual({ kind: 'daily', date: DAY });
+        expect(inFolder.seedAt(NOTE)).toEqual({ kind: 'empty' });
+    });
+
+    it('at a path, with no template set or none there: nothing, a daily note\'s place still made of its day', async () => {
+        for (const template of ['', 'Templates/None']) {
+            const { places: p } = await places({}, template);
+            expect(p.seedAt(NOTE)).toEqual({ kind: 'empty' });
+            expect(p.seedAt(NOTE, p.dailyNote(DAY))).toEqual({ kind: 'daily', date: DAY });
+        }
+    });
+
+    it('the daily note the hub opened on, in a format its path does not give the day back by: still its day', async () => {
+        const { places: noYear } = await places({ [TEMPLATE]: '# {{title}}\n' }, 'Templates/Daily', {}, '', 'MM-DD');
+        expect(noYear.seedAt('01-15.md', noYear.dailyNote(DAY))).toEqual({ kind: 'daily', date: DAY });
+        const { places: weekly } = await places({ [TEMPLATE]: '# {{title}}\n' }, 'Templates/Daily', {}, '', 'YYYY-[W]ww-E');
+        const opened = weekly.dailyNote('2026-11-30');
+        const path = weekly.noteOf(opened)!;
+        expect(weekly.seedAt(path, opened)).toEqual({ kind: 'daily', date: '2026-11-30' });
+    });
+});
+
+/**
+ * What a create makes a note not there of, and what the fields read it as
+ * (`seed`: `daily` is said as the daily note made, `empty` as a new note,
+ * a warning), by how the hub opened, what the note field holds and the
+ * daily notes' template: `before` as a create made it before a path was
+ * read as a daily note's, `after` as it makes it now. Only a hub opened on
+ * none, a day's daily note's name typed, with the template there, makes
+ * another note than before.
+ */
+describe('what a create makes a note not there of, by how the hub opened, what is typed and the template', () => {
+    type Made = { seed: 'daily' | 'empty'; note: string };
+    interface Row {
+        name: string;
+        opened: 'daily' | 'none';
+        /** What is typed in the note field; null, the fields as they open. */
+        typed: string | null;
+        template: 'there' | 'unset' | 'missing';
+        format?: string;
+        day?: string;
+        before: Made;
+        after: Made;
+    }
+    const ROW = '- [ ] 新\n';
+    const ROWS: Row[] = [
+        { name: 'opened on a daily note, the template there', opened: 'daily', typed: null, template: 'there', before: { seed: 'daily', note: `day ${DAY}\n${ROW}` }, after: { seed: 'daily', note: `day ${DAY}\n${ROW}` } },
+        { name: 'opened on a daily note, no template set', opened: 'daily', typed: null, template: 'unset', before: { seed: 'daily', note: ROW }, after: { seed: 'daily', note: ROW } },
+        { name: 'opened on a daily note, the template not there', opened: 'daily', typed: null, template: 'missing', before: { seed: 'daily', note: ROW }, after: { seed: 'daily', note: ROW } },
+        { name: 'opened on a daily note in a format with no year, of another year', opened: 'daily', typed: null, template: 'there', format: 'MM-DD', before: { seed: 'daily', note: `day ${DAY}\n${ROW}` }, after: { seed: 'daily', note: `day ${DAY}\n${ROW}` } },
+        { name: 'opened on a daily note in a format of weeks', opened: 'daily', typed: null, template: 'there', format: 'YYYY-[W]ww-E', day: '2026-11-30', before: { seed: 'daily', note: `day 2026-11-30\n${ROW}` }, after: { seed: 'daily', note: `day 2026-11-30\n${ROW}` } },
+        { name: 'opened on a daily note, another note typed', opened: 'daily', typed: 'other', template: 'there', before: { seed: 'empty', note: ROW }, after: { seed: 'empty', note: ROW } },
+        { name: 'opened on none, a day\'s name typed, the template there', opened: 'none', typed: DAY, template: 'there', before: { seed: 'empty', note: ROW }, after: { seed: 'daily', note: `day ${DAY}\n${ROW}` } },
+        { name: 'opened on none, a day\'s name typed, no template set', opened: 'none', typed: DAY, template: 'unset', before: { seed: 'empty', note: ROW }, after: { seed: 'empty', note: ROW } },
+        { name: 'opened on none, a day\'s name typed, the template not there', opened: 'none', typed: DAY, template: 'missing', before: { seed: 'empty', note: ROW }, after: { seed: 'empty', note: ROW } },
+        { name: 'opened on none, another note typed', opened: 'none', typed: 'other', template: 'there', before: { seed: 'empty', note: ROW }, after: { seed: 'empty', note: ROW } },
+    ];
+
+    it.each(ROWS.map(row => [row.name, row] as const))('%s', async (_, row) => {
+        const files: Record<string, string> = row.template === 'there' ? { [TEMPLATE]: 'day {{date}}\n' } : {};
+        const { contents, places: p, notePlaces } = await places(files, row.template === 'unset' ? '' : 'Templates/Daily', {}, '', row.format);
+        const opened = row.opened === 'daily' ? p.dailyNote(row.day ?? DAY) : undefined;
+        const ask = opened ? p.askOf(opened) : { note: { text: '', picked: null }, heading: '' };
+        const read = await notePlaces.readPlace({ note: row.typed === null ? ask.note : { text: row.typed, picked: null }, heading: '' }, '', path => p.seedAt(path, opened));
+        if (read.kind !== 'new') throw new Error(read.kind);
+        const place = p.fromDestination(read.to, opened);
+        await p.create(place, { line: '- [ ] 新' }, { tellRefusal: false });
+        expect({ seed: read.seed, note: contents.get(read.path) }).toEqual(row.after);
+    });
+
+    it('makes another note than before in one of them alone', () => {
+        expect(ROWS.filter(row => JSON.stringify(row.before) !== JSON.stringify(row.after)).map(row => row.name))
+            .toEqual(['opened on none, a day\'s name typed, the template there']);
     });
 });
 
@@ -338,6 +414,23 @@ describe('a note the place fields name made before the task', () => {
         expect(contents.get(NOTE)).toBe('# 2031-01-15\n## Tasks\n');
         expect(await p.openNote('Inbox/idea.md')).toEqual({ written: true });
         expect(contents.get('Inbox/idea.md')).toBe('');
+    });
+
+    it('on the hub opened on a daily note, at its path: made of its day, in a format its path does not give the day back by', async () => {
+        const { contents, places: p } = await places({ [TEMPLATE]: 'day {{date}}\n' }, 'Templates/Daily', {}, '', 'MM-DD');
+        expect(await p.openNote('01-15.md', p.dailyNote(DAY))).toEqual({ written: true });
+        expect(contents.get('01-15.md')).toBe(`day ${DAY}\n`);
+    });
+
+    it('not made: why answered to the caller alone, with no notice', async () => {
+        const { contents, session, places: p } = await places({ [TEMPLATE]: '# {{title}}\n' }, 'Templates/Daily');
+        const vault = session.app.vault as unknown as { read: (file: { path: string }) => Promise<string> };
+        const read = vault.read.bind(vault);
+        vault.read = (file) => (file.path === TEMPLATE ? Promise.reject(new Error('unreadable')) : read(file));
+        const answer = await p.openNote(NOTE);
+        expect(answer).toMatchObject({ written: false, refused: { reason: { kind: 'failed' } } });
+        expect(Notice.messages).toEqual([]);
+        expect(contents.has(NOTE)).toBe(false);
     });
 
     it('a note there already: answered as made, left as it is', async () => {
@@ -374,7 +467,7 @@ describe('the place dialog\'s fields as they name a place', () => {
     ])('read back and answered as they are, name a daily note not there %s as the place it was', async (_, folder) => {
         const { places: p, notePlaces } = await places({ 'Daily/old.md': '', 'Inbox/x.md': '' }, '', {}, folder);
         const opened = p.dailyNote(DAY);
-        const read = await notePlaces.readPlace(p.askOf(opened), 'Inbox', path => p.seedOf(path));
+        const read = await notePlaces.readPlace(p.askOf(opened), 'Inbox', path => p.seedAt(path, opened));
         if (read.kind !== 'new') throw new Error(read.kind);
         expect(p.fromDestination(read.to, opened)).toEqual(opened);
     });
@@ -382,7 +475,7 @@ describe('the place dialog\'s fields as they name a place', () => {
     it('read back and answered as they are, name a note there, at its end, as the place it was', async () => {
         const { places: p, notePlaces } = await places({ 'Notes/n.md': '# n\n', 'Inbox/n.md': '' });
         const place: PlaceInNote = { kind: 'note', note: { kind: 'path', path: 'Notes/n.md' }, spot: 'end' };
-        const read = await notePlaces.readPlace(p.askOf(place), 'Inbox', path => p.seedOf(path));
+        const read = await notePlaces.readPlace(p.askOf(place), 'Inbox', path => p.seedAt(path, place));
         if (read.kind !== 'existing') throw new Error(read.kind);
         expect(p.fromDestination(read.to)).toEqual(place);
     });

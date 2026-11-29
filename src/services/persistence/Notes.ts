@@ -2,7 +2,7 @@ import { type App, TFile } from 'obsidian';
 import { logWarn } from '../../log/log';
 import { DateUtils } from '../../utils/DateUtils';
 import { normalizeTrailingNewline, processTemplate } from '../../utils/NoteTemplateProcessor';
-import { dailyNotes, notePath, type PeriodicNote } from '../../utils/PeriodicNotes';
+import { dailyNotes, notePath, templateOf, type PeriodicNote } from '../../utils/PeriodicNotes';
 import { Outline } from '../parsing/utils/Outline';
 import type { Section } from './Destination';
 import {
@@ -301,8 +301,8 @@ export async function openPeriodicNote(app: App, desc: PeriodicNote, date: strin
  */
 export async function periodicNoteSeed(app: App, desc: PeriodicNote, date: string): Promise<string> {
     if (!desc.template) return '';
-    const file = app.vault.getAbstractFileByPath(desc.template) ?? app.vault.getAbstractFileByPath(`${desc.template}.md`);
-    if (!(file instanceof TFile)) {
+    const file = templateOf(app, desc);
+    if (!file) {
         logWarn(`[task-viewer] Template not found for ${desc.kind} note: ${desc.template}`);
         return '';
     }

@@ -40,7 +40,7 @@ const { shells, forms, sources, views, panes, paneHas } = vi.hoisted(() => ({
     forms: [] as { el: unknown; host: unknown; deps: Record<string, unknown>; beforeClose: ReturnType<typeof vi.fn>; focusOf: ReturnType<typeof vi.fn>; notWritten: ReturnType<typeof vi.fn>; focusPlace: ReturnType<typeof vi.fn>; dispose: ReturnType<typeof vi.fn> }[],
     sources: [] as { host: unknown; redraw: ReturnType<typeof vi.fn>; dispose: ReturnType<typeof vi.fn> }[],
     views: [] as { slots: Record<string, unknown> }[],
-    panes: [] as { el: unknown; input: unknown; opts: { initial: unknown; host: unknown }; setEnabled: ReturnType<typeof vi.fn>; dispose: ReturnType<typeof vi.fn> }[],
+    panes: [] as { el: unknown; input: unknown; opts: { initial: unknown; host: unknown; make?: (path: string) => Promise<unknown> }; setEnabled: ReturnType<typeof vi.fn>; dispose: ReturnType<typeof vi.fn> }[],
     /** Whether the place's fields built next have a field: a place shown with none focuses nothing. */
     paneHas: { field: true },
 }));
@@ -201,7 +201,7 @@ const places = {
     facts: async (): Promise<PlaceFacts> => ({ kind: 'gone', inherits: {} }),
     create: async (): Promise<WriteAnswer> => ({ written: true }),
     fromDestination: () => PLACE,
-    seedOf: (path: string) => (path === '2031-01-15.md' ? { kind: 'daily', date: '2031-01-15' } : { kind: 'empty' }),
+    seedAt: (path: string, openedOn?: CreatePlace) => (openedOn === PLACE && path === '2031-01-15.md' ? { kind: 'daily', date: '2031-01-15' } : { kind: 'empty' }),
     askOf: (): DestinationAsk => ({ note: { text: '2031-01-15', picked: '2031-01-15.md' }, heading: 'Tasks' }),
 } as unknown as CreatePlaces;
 const PLACE: CreatePlace = { kind: 'note', note: { kind: 'daily', date: '2031-01-15' }, spot: { heading: 'Tasks', level: 2, side: 'head' } };
@@ -453,6 +453,14 @@ describe('the hub on a task not written yet, its place', () => {
 
         expect(seedFor('2031-01-15.md')).toEqual({ kind: 'daily', date: '2031-01-15' });
         expect(seedFor('Plan.md')).toEqual({ kind: 'empty' });
+    });
+
+    it('makes a note its fields name before the task as the place the hub opened on makes it', async () => {
+        const r = rig();
+        const openNote = vi.fn(async (): Promise<WriteAnswer> => ({ written: true }));
+        await TaskHubPanel.openDraftHub(r.app, PLACE, {}, { ...r.deps, places: { ...places, openNote } as unknown as CreatePlaces, notePlaces });
+        await panes[0].opts.make!('2031-01-15.md');
+        expect(openNote).toHaveBeenCalledWith('2031-01-15.md', PLACE);
     });
 
     it('moves the draft by the place\'s fields: what they answer is the place it is put in, read nothing more', async () => {

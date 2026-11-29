@@ -324,6 +324,17 @@ describe('read again as the vault changes', () => {
         expect(h.asks[2].ask).toEqual({ note: typed('Pla'), heading: 'Tasks' });
     });
 
+    it('reads again as a note by the name typed is written or made while it is read, the last answer naming another note', async () => {
+        const h = await answered(place({ path: 'Plan.md' }), { note: typed('Plan'), heading: 'Tasks' });
+        h.fields.fieldsChanged({ note: typed('Idea'), heading: 'Tasks' });
+        // The read of `Idea` may have read the note before it was written: read it again.
+        h.vault.tell({ kind: 'modify', path: 'Work/Idea.md' });
+        expect(h.asks).toHaveLength(3);
+        h.vault.tell({ kind: 'create', path: 'Idea.md' });
+        expect(h.asks).toHaveLength(4);
+        expect(h.asks[3].ask).toEqual({ note: typed('Idea'), heading: 'Tasks' });
+    });
+
     it('reads again as one of the notes a name points at goes, or one more comes', async () => {
         const files = [Object.assign(new TFile(), { path: 'a/本.md' }), Object.assign(new TFile(), { path: 'b/本.md' })];
         const h = await answered({ kind: 'ambiguous', name: '本', files }, { note: typed('本'), heading: '' });
@@ -344,11 +355,12 @@ describe('read again as the vault changes', () => {
         expect(there.asks).toHaveLength(2);
     });
 
-    it('reads nothing again for a change to another note, a file that is no note, or a folder off the path', async () => {
+    it('reads nothing again for a change to another note, a file that is no note (by the name, with no `.md`), or a folder off the path', async () => {
         const h = await answered(place({ kind: 'new', path: 'Inbox/A.md' }), { note: typed('A'), heading: 'Tasks' });
         h.vault.tell({ kind: 'create', path: 'Inbox/B.md' });
         h.vault.tell({ kind: 'modify', path: 'Plan.md' });
         h.vault.tell({ kind: 'create', path: 'Inbox/A.png' });
+        h.vault.tell({ kind: 'create', path: 'Inbox/A' });
         h.vault.tell({ kind: 'rename', path: 'Inbox/AB.md', oldPath: 'Inbox/AA.md' });
         h.vault.tell({ kind: 'create', path: 'Inbox/A', folder: true });
         h.vault.tell({ kind: 'create', path: 'Other', folder: true });
