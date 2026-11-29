@@ -1,9 +1,17 @@
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
+import realMoment from 'moment';
 import { openLiveVault, type VaultSession } from '../helpers/vaultSession';
-import { NotePlaces } from '../../../src/services/data/NotePlaces';
+import { CreatePlaces, type CreatePlace } from '../../../src/services/data/CreatePlaces';
+import { NotePlaces, type DestinationAsk, type PlaceFound } from '../../../src/services/data/NotePlaces';
 import type { NoteAsk } from '../../../src/services/data/NoteName';
-import type { NoteSpot } from '../../../src/services/persistence/Notes';
+import type { NoteSeed, NoteSpot } from '../../../src/services/persistence/Notes';
 import { DEFAULT_SETTINGS } from '../../../src/types';
+
+// A daily note's template is expanded for its day.
+vi.mock('obsidian', async () => {
+    const actual = await vi.importActual<typeof import('../mocks/obsidian')>('../mocks/obsidian');
+    return { ...actual, moment: realMoment };
+});
 
 /**
  * What a destination is, read off the vault alone (`NotePlaces.read`): the
@@ -121,5 +129,101 @@ describe('a destination read off its fields', () => {
             .toMatchObject({ to: { spot: { heading: 'Log', level: 3, side: 'end' } }, heading: { kind: 'none' } });
         expect(await places.readFields({ note: typed('Plan'), heading: '  ' }, ''))
             .toMatchObject({ to: { note: { kind: 'existing', path: 'Plan.md' }, spot: 'end' }, heading: null });
+    });
+});
+
+describe('a destination read once with what a line put there inherits', () => {
+    const DAY = '2031-01-15';
+    const EMPTY_SEED = (): NoteSeed => ({ kind: 'empty' });
+    /** The daily note of `DAY` made of its template, any other note made empty. */
+    const DAILY_SEED = (path: string): NoteSeed => (path === `${DAY}.md` ? { kind: 'daily', date: DAY } : { kind: 'empty' });
+
+    /** The destination read off the fields, and the place to create in read by `CreatePlaces.facts`, over one vault. */
+    async function rig(files: Record<string, string[]>, template = '') {
+        const { session } = await openLiveVault(files, s => { live = s; });
+        // The daily notes as the core plugin's options name them.
+        (session.app as unknown as { internalPlugins: unknown }).internalPlugins = {
+            getPluginById: (id: string) => (id === 'daily-notes' ? { instance: { options: { format: 'YYYY-MM-DD', folder: '', template } } } : null),
+        };
+        const places = new NotePlaces(session.app, () => DEFAULT_SETTINGS);
+        const create = new CreatePlaces(session.app, session.ops, () => DEFAULT_SETTINGS, (id) => session.index.getTask(id));
+        return { places, create };
+    }
+
+    /**
+     * What `ask` reads as, its inheritance and what it says of the spot
+     * checked against what `CreatePlaces.facts` reads of `place`, the same
+     * place to create in.
+     */
+    async function readAlike(r: Awaited<ReturnType<typeof rig>>, ask: DestinationAsk, place: (spot: NoteSpot) => CreatePlace, seedFor: (path: string) => NoteSeed = EMPTY_SEED): Promise<PlaceFound> {
+        const read = await r.places.readPlace(ask, '', seedFor);
+        if (read.kind === 'unnamed' || read.kind === 'ambiguous') throw new Error(read.kind);
+        const facts = await r.create.facts(place(read.to.spot));
+        if (facts.kind !== 'note') throw new Error(facts.kind);
+        expect(read.inherits).toEqual(facts.inherits);
+        expect(read.inheritedFrom).toEqual(facts.inheritedFrom);
+        expect(read.heading).toEqual(facts.heading);
+        expect(read.ignored).toBe(facts.ignored);
+        expect(read.kind).toBe(facts.note);
+        return read;
+    }
+
+    const at = (path: string) => (spot: NoteSpot): CreatePlace => ({ kind: 'note', note: { kind: 'path', path }, spot });
+    const PLAN = ['---', 'tv-due: "2031-01-20"', '---', '## Work', '- tv-color:: ff0000', '- [ ] 既存', '## Tasks', '- tv-color:: 00ff00', '- [ ] 既存', ''];
+
+    it('under a heading of a note there: what its section gives', async () => {
+        const r = await rig({ 'Plan.md': PLAN });
+        const read = await readAlike(r, { note: typed('Plan'), heading: 'Tasks' }, at('Plan.md'));
+        expect(read).toMatchObject({ kind: 'existing', heading: { kind: 'one' }, inherits: { due: '2031-01-20', color: '00ff00' } });
+        expect(read.inheritedFrom?.fields.color).toMatchObject({ kind: 'section' });
+    });
+
+    it('under a heading the note has not: the frontmatter, in the section the write makes', async () => {
+        const r = await rig({ 'Plan.md': PLAN });
+        const read = await readAlike(r, { note: typed('Plan'), heading: 'Later' }, at('Plan.md'));
+        expect(read).toMatchObject({ heading: { kind: 'none' }, inherits: { due: '2031-01-20' } });
+        expect(read.inherits.color).toBeUndefined();
+    });
+
+    it('at the note\'s end: what the last section gives', async () => {
+        const r = await rig({ 'Plan.md': PLAN });
+        const read = await readAlike(r, { note: typed('Plan'), heading: '' }, at('Plan.md'));
+        expect(read).toMatchObject({ heading: null, inherits: { due: '2031-01-20', color: '00ff00' } });
+    });
+
+    it('a note not there, made empty: nothing', async () => {
+        const r = await rig({ 'Plan.md': PLAN });
+        const read = await readAlike(r, { note: typed('New'), heading: 'Tasks' }, at('New.md'));
+        expect(read).toMatchObject({ kind: 'new', seed: 'empty', heading: { kind: 'none' }, headings: [], inherits: {} });
+    });
+
+    it('a note not there, made of the day\'s template: what the template gives, its headings read off it', async () => {
+        const r = await rig({ 'Templates/Daily.md': ['# {{title}}', '## Tasks', '- tv-start:: 09:00', ''] }, 'Templates/Daily');
+        const daily = (spot: NoteSpot): CreatePlace => ({ kind: 'note', note: { kind: 'daily', date: DAY }, spot });
+        const read = await readAlike(r, { note: typed(DAY), heading: 'Tasks' }, daily, DAILY_SEED);
+        expect(read).toMatchObject({ kind: 'new', seed: 'daily', heading: { kind: 'one' }, headings: [DAY, 'Tasks'], inherits: { startTime: '09:00' } });
+
+        // The same note read as made empty: nothing of the template.
+        const empty = await readAlike(r, { note: typed(DAY), heading: 'Tasks' }, at(`${DAY}.md`));
+        expect(empty).toMatchObject({ seed: 'empty', heading: { kind: 'none' }, inherits: {} });
+    });
+
+    it('a note the index does not read (tv-ignore): nothing', async () => {
+        const r = await rig({ 'Plan.md': ['---', 'tv-ignore: true', 'tv-color: ff0000', '---', '## Tasks', ''] });
+        const read = await readAlike(r, { note: typed('Plan'), heading: 'Tasks' }, at('Plan.md'));
+        expect(read).toMatchObject({ ignored: true, inherits: {} });
+    });
+
+    it('a heading the note has twice: no one place, and nothing', async () => {
+        const r = await rig({ 'Plan.md': ['---', 'tv-color: ff0000', '---', '## Tasks', '## Tasks', ''] });
+        const read = await readAlike(r, { note: typed('Plan'), heading: 'Tasks' }, at('Plan.md'));
+        expect(read).toMatchObject({ heading: { kind: 'many', count: 2 }, inherits: {} });
+        expect(read.inheritedFrom).toBeUndefined();
+    });
+
+    it('names no note as the fields name none, read as readFields reads them', async () => {
+        const r = await rig({ 'a/Plan.md': [''], 'b/Plan.md': [''] });
+        expect(await r.places.readPlace({ note: typed('a:b'), heading: '' }, '', EMPTY_SEED)).toMatchObject({ kind: 'unnamed' });
+        expect(await r.places.readPlace({ note: typed('Plan'), heading: '' }, '', EMPTY_SEED)).toMatchObject({ kind: 'ambiguous' });
     });
 });

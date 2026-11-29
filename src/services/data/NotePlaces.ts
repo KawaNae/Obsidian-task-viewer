@@ -4,8 +4,9 @@ import { FileParsePipeline } from '../parsing/FileParsePipeline';
 import { Outline } from '../parsing/utils/Outline';
 import { splitLines } from '../persistence/FileLines';
 import { Destination } from '../persistence/Destination';
-import type { NoteSpot } from '../persistence/Notes';
+import { seedOf, type NoteSeed, type NoteSpot } from '../persistence/Notes';
 import { Placement, type HeadingLookup } from '../persistence/utils/Placement';
+import { inheritanceAt, type Inheritance } from './Inheritance';
 import { NoteName, type NameCheck, type NoteAsk } from './NoteName';
 
 /** The note a destination names: one to make at its path, or one there is, by its path. */
@@ -94,6 +95,25 @@ type NotePlaceOf<K> = K & {
 };
 
 /**
+ * What the destination fields name as {@link NotePlaces.readPlace} reads it:
+ * {@link NoteRead}, and for a note, what a line put there inherits.
+ */
+export type PlaceRead =
+    | Extract<NoteRead, { kind: 'unnamed' | 'ambiguous' }>
+    | PlaceFound;
+
+/**
+ * A note the fields name, and what a line put where they say inherits there
+ * (`Inheritance`). A new note is read as the lines it is made of (`seed`):
+ * its heading, its headings and whether the index reads it are those of
+ * those lines, as a write makes the note of them.
+ */
+export type PlaceFound = (
+    | Extract<NotePlace, { kind: 'existing' }>
+    | Extract<NotePlace, { kind: 'new' }> & { seed: NoteSeed['kind'] }
+) & Inheritance;
+
+/**
  * The read of a destination that does not hang on what goes there: which
  * note the fields name, and what it is where the lines would go. What a
  * send asks first of where its rows go (`NoteOps.destinationFacts`), before
@@ -116,6 +136,24 @@ export class NotePlaces {
         const heading = ask.heading.trim();
         const spot: NoteSpot = heading === '' ? 'end' : Destination.sectionNamed(heading, this.getSettings());
         return this.read({ note: ask.note, spot }, newFolder);
+    }
+
+    /**
+     * What the destination fields name (see {@link PlaceRead}), read once:
+     * the note as {@link readFields} reads it, and what a line put where the
+     * fields say inherits there (`inheritanceAt`). A note not there is read
+     * as the lines `seedFor` its path says it is made of (`Notes.seedOf`),
+     * which is what the write that makes it makes it of.
+     */
+    async readPlace(ask: DestinationAsk, newFolder: string, seedFor: (path: string) => NoteSeed): Promise<PlaceRead> {
+        const read = await this.readFields(ask, newFolder);
+        if (read.kind === 'unnamed' || read.kind === 'ambiguous') return read;
+        const settings = this.getSettings();
+        const { spot } = read.to;
+        if (read.kind === 'existing') return { ...read, ...inheritanceAt(read.lines, spot, settings, read.path) };
+        const seed = seedFor(read.path);
+        const { lines } = splitLines(await seedOf(this.app, seed));
+        return { ...read, ...spotIn(lines, spot, settings), seed: seed.kind, ...inheritanceAt(lines, spot, settings, read.path) };
     }
 
     /**
