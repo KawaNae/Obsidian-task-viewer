@@ -47,10 +47,10 @@ afterEach(() => { live?.dispose(); live = undefined; });
  * entry wires them, the form and the panel recording what they are told.
  * While `hold` is on, each read of a note waits until `release`.
  */
-async function rig(files: Record<string, string>, place: (p: CreatePlaces) => CreatePlace | null, template = '') {
+async function rig(files: Record<string, string>, place: (p: CreatePlaces) => CreatePlace | null, template = '', format = 'YYYY-MM-DD') {
     const { contents, session } = await openLiveVault(files, s => { live = s; });
     (session.app as unknown as { internalPlugins: unknown }).internalPlugins = {
-        getPluginById: (id: string) => (id === 'daily-notes' ? { instance: { options: { format: 'YYYY-MM-DD', folder: '', template } } } : null),
+        getPluginById: (id: string) => (id === 'daily-notes' ? { instance: { options: { format, folder: '', template } } } : null),
     };
     const vault = session.app.vault as unknown as { read: (file: TFile) => Promise<string> };
     const read = vault.read.bind(vault);
@@ -115,6 +115,8 @@ async function rig(files: Record<string, string>, place: (p: CreatePlaces) => Cr
     };
     return {
         contents, host, form, panel, told, fields, refusals, session,
+        /** What the fields' button makes a note with (`PlacePaneOptions.make`). */
+        make: opens!.make!,
         holdReads: () => { hold = true; },
         failReads: (count: number) => { failing = count; },
         reads: () => reads,
@@ -331,6 +333,62 @@ describe('the hub on a daily note not there yet, made of its day\'s template', (
         r.host.create();
         await r.release();
         expect(r.contents.get(NOTE)).toBe('## Tasks\n- tv-color:: green\n- [ ] \n');
+    });
+});
+
+describe('the hub on a daily note not there yet, in a format its path does not give the day back by', () => {
+    it('with no year: read and made of the day it opened on, not the day of this year', async () => {
+        const r = await rig({ [TEMPLATE]: '## Tasks\n- day {{date}}\n' }, p => p.dailyNote(DAY), 'Templates/Daily', 'MM-DD');
+        await r.release();
+        expect(r.form.place.at(-1)).toEqual([{ at: 'form', tone: 'info', text: t('modal.newTask.toNew', { note: '01-15.md', heading: 'Tasks' }) }]);
+        r.host.create();
+        await r.release();
+        expect(r.contents.get('01-15.md')).toBe(`## Tasks\n- [ ] \n- day ${DAY}\n`);
+    });
+
+    it('with no year: the note made before the task is made of the day it opened on too', async () => {
+        const r = await rig({ [TEMPLATE]: '## Tasks\n- day {{date}}\n' }, p => p.dailyNote(DAY), 'Templates/Daily', 'MM-DD');
+        await r.release();
+        expect(await r.make(r.under().made!)).toEqual({ written: true });
+        expect(r.contents.get('01-15.md')).toBe(`## Tasks\n- day ${DAY}\n`);
+    });
+
+    it('of weeks: read and made of its day\'s template', async () => {
+        const r = await rig({ [TEMPLATE]: '## Tasks\n- day {{date}}\n' }, p => p.dailyNote('2026-11-30'), 'Templates/Daily', 'YYYY-[W]ww-E');
+        await r.release();
+        const path = r.under().made!;
+        expect(r.form.place.at(-1)).toEqual([{ at: 'form', tone: 'info', text: t('modal.newTask.toNew', { note: path, heading: 'Tasks' }) }]);
+        r.host.create();
+        await r.release();
+        expect(r.contents.get(path)).toBe('## Tasks\n- [ ] \n- day 2026-11-30\n');
+    });
+});
+
+describe('the hub opened on none, a day\'s daily note\'s name typed, the note not there', () => {
+    it('with the template there: said as the daily note made, and made of its day\'s template', async () => {
+        const r = await rig({ [TEMPLATE]: '## Tasks\n- tv-color:: green\n' }, () => null, 'Templates/Daily');
+        await r.release();
+        r.type('2031-03-04');
+        await r.release();
+        expect(r.form.place.at(-1)).toEqual([{ at: 'form', tone: 'info', text: t('modal.newTask.toNew', { note: '2031-03-04.md', heading: 'Tasks' }) }]);
+        expect(r.host.task().cascadeContext).toEqual({ color: 'green' });
+        r.host.create();
+        await r.release();
+        expect(r.contents.get('2031-03-04.md')).toBe('## Tasks\n- tv-color:: green\n- [ ] \n');
+    });
+
+    it.each([
+        ['no template set', ''],
+        ['the template not there', 'Templates/None'],
+    ])('with %s: warned of as a new note made, and made empty', async (_, template) => {
+        const r = await rig({}, () => null, template);
+        await r.release();
+        r.type('2031-03-04');
+        await r.release();
+        expect(r.form.place.at(-1)).toEqual([{ at: 'form', tone: 'warning', text: t('modal.newTask.toNewNote', { note: '2031-03-04.md', heading: 'Tasks' }) }]);
+        r.host.create();
+        await r.release();
+        expect(r.contents.get('2031-03-04.md')).toBe('## Tasks\n- [ ] \n');
     });
 });
 

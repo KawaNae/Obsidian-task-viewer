@@ -252,10 +252,11 @@ export class TaskHubPanel {
      * the note and its heading, the focus is on the name; on none, the note
      * field empty and the heading the settings' task heading, it is on the
      * note. A new note's folder is reckoned from no note, and a note not
-     * there is read as the lines it is made of: the day's template at the
-     * path of a day's daily note, none elsewhere (`CreatePlaces.seedOf`).
-     * A note the fields name to make can be made before the task
-     * (`PlacePaneOptions.make`). Under a row, where
+     * there is read as the lines it is made of (`CreatePlaces.seedAt`): the
+     * day's template in the note of a daily note it opened on, and at the
+     * path of a day's daily note where that template is there; none
+     * elsewhere. A note the fields name to make can be made before the
+     * task, of the same (`PlacePaneOptions.make`). Under a row, where
      * the place cannot be changed, the basic tab shows the parent's note, the
      * heading it stands under and the parent, with no field (`PlaceShown`),
      * as the place is read; the focus is on the name.
@@ -478,8 +479,9 @@ export interface DraftPlaceDeps {
  * and, in a note or in none, what its place fields open on and whom they
  * tell (`PlacePane`); null under a row, whose place has no field. The
  * fields and the host read a place alike: a new note's folder reckoned from
- * no note, and a note not there read as the lines it is made of, by its
- * path (`CreatePlaces.seedOf`).
+ * no note, and a note not there read as the lines it is made of, by the
+ * place the hub opened on and the path (`CreatePlaces.seedAt`), which a
+ * note made before the task is made of too.
  */
 export function draftHostOf(
     app: App,
@@ -488,7 +490,8 @@ export function draftHostOf(
     deps: DraftPlaceDeps & { settings: () => TaskViewerSettings },
 ): { host: DraftHost; fields: PlacePaneOptions | null } {
     const newFolder = () => NoteName.defaultFolder(app, '');
-    const seedFor = (path: string) => deps.places.seedOf(path);
+    const opened = place ?? undefined;
+    const seedFor = (path: string) => deps.places.seedAt(path, opened);
     const host = new DraftHost(place, seed, {
         places: deps.places,
         readPlace: (at) => deps.notePlaces.readPlaceAt({ note: deps.places.askOf(at).note, spot: at.spot }, newFolder(), seedFor),
@@ -508,7 +511,7 @@ export function draftHostOf(
                 reading: () => host.reading(),
                 answered: (answer) => host.answered(answer),
             },
-            make: (path) => deps.places.openNote(path),
+            make: (path) => deps.places.openNote(path, opened),
         },
     };
 }
