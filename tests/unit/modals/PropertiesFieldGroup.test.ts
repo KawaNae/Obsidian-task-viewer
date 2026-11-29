@@ -11,6 +11,15 @@ import { byKey, valuesOf } from '../helpers/properties';
 import { FocusDoc, FocusEl, asEl } from '../helpers/focusDom';
 import { menuSpy } from '../helpers/menuSpy';
 import { holdPresses } from '../../../src/views/sharedUI/PressCommit';
+import { PROPERTY_TYPE_ICONS } from '../../../src/constants/propertyIcons';
+import { PropertiesMenuBuilder } from '../../../src/interaction/menu/builders/PropertiesMenuBuilder';
+
+/** The icon each element was given last (`setIcon`), which the stand-in for Obsidian draws nothing of. */
+const icons = vi.hoisted(() => new WeakMap<object, string>());
+vi.mock('obsidian', async (importOriginal) => ({
+    ...await importOriginal<typeof import('obsidian')>(),
+    setIcon: (el: object, icon: string) => { icons.set(el, icon); },
+}));
 
 /**
  * The hub's custom properties built anew while one of their inputs holds the
@@ -773,4 +782,68 @@ describe('a button pressed while another field of the properties holds what was 
         expect(s.valueOf('Area').value).toBe('typed');
     });
 
+});
+
+describe('a property\'s key is marked with the type of the value its row shows', () => {
+    const NONE = { type: 'null', spelling: '' } as const;
+    const list = (...items: string[]) => ({ type: 'list', items: items.map(text) }) as const;
+    const num = (n: number) => ({ type: 'number', number: n, spelling: String(n) }) as const;
+    const bool = { type: 'boolean', boolean: true, spelling: 'true' } as const;
+    /** The icon before the key of the row labelled `key`. */
+    const iconOf = (s: ReturnType<typeof setUp>, key: string) => {
+        const label = s.rowOf(key)!.find('tv-form__label')!;
+        const icon = label.find('tv-form__label-icon');
+        const at = (el: FocusEl | null) => label.children.indexOf(el!);
+        return { beforeKey: icon !== null && at(icon) < at(label.find('task-hub__prop-key')), withIcon: label.classes.has('tv-form__label--with-icon'), icon: icon ? icons.get(icon) : undefined };
+    };
+    /** The icon the card's menu gives each custom property of `task`, by key. */
+    const cardIcons = (task: Task) => {
+        const menus = menuSpy();
+        const builder = new PropertiesMenuBuilder({} as never, {} as never, {} as never, {} as never, {} as never);
+        menus.presenter.present((menu) => builder['addCustomPropertiesItems'](menu, task, () => { }), null);
+        return Object.fromEntries(menus.last()!.items.map(item => [item.title.split(':')[0], item.icon]));
+    };
+
+    it('puts the icon of each type before the key, as the row\'s menu\'s type line and the card\'s menu mark it, all read of one table', () => {
+        const s = setUp(byKey({ t: text('x'), n: num(12), b: bool, l: list('a') }), { inherited: byKey({ up: num(3) }) });
+        const types = { t: 'text', n: 'number', b: 'boolean', l: 'list', up: 'number' } as const;
+        const card = cardIcons(s.task());
+        for (const [key, type] of Object.entries(types)) {
+            expect(iconOf(s, key), key).toEqual({ beforeKey: true, withIcon: true, icon: PROPERTY_TYPE_ICONS[type] });
+            expect(s.menuOf(key)[0].icon, key).toBe(PROPERTY_TYPE_ICONS[type]);
+            expect(card[key], key).toBe(PROPERTY_TYPE_ICONS[type]);
+        }
+        expect(Object.entries(types).map(([key]) => iconOf(s, key).icon)).toEqual(['type', 'hash', 'toggle-left', 'list', 'hash']);
+    });
+
+    it('marks a key with no value as a text, as the card\'s menu marks it, and a key a finding locks by the value it shows', () => {
+        const findings: HubFinding[] = [{ kind: 'duplicate-key', field: 'prop:dup', tone: 'error', text: 'twice', key: 'dup', line: 1 }];
+        const s = setUp(byKey({ empty: NONE, hides: NONE }), { inherited: byKey({ hides: num(1), dup: bool }), findings });
+        expect([iconOf(s, 'empty').icon, iconOf(s, 'hides').icon, iconOf(s, 'dup').icon]).toEqual([PROPERTY_TYPE_ICONS.null, PROPERTY_TYPE_ICONS.null, PROPERTY_TYPE_ICONS.boolean]);
+        expect(cardIcons(s.task())).toMatchObject({ empty: 'type', hides: 'type' });
+    });
+
+    it('changes the icon as the value\'s type changes: a number typed with the focus kept in the field, a text converted to a list, a list of one to its value', () => {
+        const s = setUp(byKey({ Area: text('lab'), one: { type: 'list', items: [num(7)] } }));
+        const field = s.valueOf('Area');
+        field.focus();
+        field.type('42');
+        field.enter();
+        expect(s.valueOf('Area')).toBe(field);
+        expect(iconOf(s, 'Area').icon).toBe(PROPERTY_TYPE_ICONS.number);
+        s.leave();
+        s.pick('Area', 'Convert to list');
+        expect(iconOf(s, 'Area').icon).toBe(PROPERTY_TYPE_ICONS.list);
+        s.pick('one', 'Convert to single value');
+        expect(iconOf(s, 'one').icon).toBe(PROPERTY_TYPE_ICONS.number);
+    });
+
+    it('changes the icon of a row written from outside while the focus is in the rows, no element built anew', () => {
+        const s = setUp(byKey({ Area: text('lab'), memo: text('x') }));
+        const icon = s.rowOf('memo')!.find('tv-form__label-icon');
+        s.valueOf('Area').focus();
+        s.outside(byKey({ Area: text('lab'), memo: bool }));
+        expect(s.rowOf('memo')!.find('tv-form__label-icon')).toBe(icon);
+        expect(iconOf(s, 'memo').icon).toBe(PROPERTY_TYPE_ICONS.boolean);
+    });
 });

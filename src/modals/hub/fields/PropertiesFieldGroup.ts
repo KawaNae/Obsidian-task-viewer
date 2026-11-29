@@ -1,4 +1,6 @@
+import { setIcon } from 'obsidian';
 import { t } from '../../../i18n';
+import { PROPERTY_TYPE_ICONS } from '../../../constants/propertyIcons';
 import type { Properties, PropertyScalar, PropertyValue } from '../../../types';
 import { PropertyKey } from '../../../services/parsing/utils/PropertyKey';
 import { PropertyValues } from '../../../services/parsing/utils/PropertyValues';
@@ -32,7 +34,9 @@ import {
  * カスタムプロパティ行。どの行があり、各行の欄が何か（`PropertyRows`）、欄の
  * 見た目と … のメニューの項目、空にしたときの書き込み（欄の状態の表、
  * `FieldStates`）は決まった所が決め、ここはそれを描く。行は「キー、値の欄」で、
- * … は値の欄の右端に重なる（`FieldMenuButton`）。
+ * … は値の欄の右端に重なる（`FieldMenuButton`）。キーの前には、行が見せる値の
+ * 型のアイコン（`PropertyRows.typeOf`、`PROPERTY_TYPE_ICONS`）を置き、長いキーは
+ * 「…」で切る。
  * - 自分の値: 実線の枠の字。値を空にして確定すると、上の層がキーを渡していれば
  *   自分の行を消して継承した値を出し、渡していなければ行を残して値のない
  *   プロパティ（`- key::`）を書く
@@ -332,7 +336,10 @@ export class PropertiesFieldGroup implements ClosingPart {
         // An own list stands an item a line: its key keeps to the first.
         const ownList = field.kind === 'list' && field.editsOwn;
         const { row, labelEl, says } = createFormRow(this.sectionEl, '', ownList ? { alignStart: true } : undefined);
-        labelEl.addClass('task-hub__prop-label');
+        // The key is marked with its value's type, as a built-in's label with its icon.
+        labelEl.addClass('task-hub__prop-label', 'tv-form__label--with-icon');
+        const iconEl = labelEl.createSpan({ cls: 'tv-form__label-icon' });
+        let iconShown: string | null = null;
         const keyEl = labelEl.createSpan({ cls: 'task-hub__prop-key' });
         if (field.kind === 'list') row.addClass('task-hub__row--list');
         if (prop.locked) row.addClass('task-hub__row--locked');
@@ -351,6 +358,12 @@ export class PropertiesFieldGroup implements ClosingPart {
         }
 
         const restyle = (now: PropertyRow) => {
+            const icon = PROPERTY_TYPE_ICONS[PropertyRows.typeOf(now)];
+            if (icon !== iconShown) {
+                iconEl.empty();
+                setIcon(iconEl, icon);
+                iconShown = icon;
+            }
             keyEl.setText(now.key);
             restyleField(now);
             for (const button of buttons) button.sync();
@@ -702,18 +715,18 @@ export class PropertiesFieldGroup implements ClosingPart {
 
 const VALUE_INPUT_CLS = 'tv-ctrl__text-input tv-ctrl__text-input--md tv-ctrl__text-input--glow task-hub__value';
 
-/** A conversion of a row's menu: its title, and its icon. */
+/** A conversion of a row's menu: its title, and its icon, the type's it converts to. */
 const CONVERSION_LINES: Record<PropertyConversion['action'], readonly [title: string, icon: string]> = {
-    toList: ['modal.hub.toList', 'list'],
-    toSingleValue: ['modal.hub.toSingleValue', 'type'],
+    toList: ['modal.hub.toList', PROPERTY_TYPE_ICONS.list],
+    toSingleValue: ['modal.hub.toSingleValue', PROPERTY_TYPE_ICONS.text],
 };
 
-/** A menu's line of the type of the value a row shows: its title, and its icon, as the card's menu marks a property's type. */
+/** A menu's line of the type of the value a row shows: its title, and its icon, as the card's menu and the key's label mark the type. */
 const TYPE_LINES: Record<Exclude<PropertyValue['type'], 'null'>, readonly [title: string, icon: string]> = {
-    text: ['modal.hub.typeText', 'type'],
-    number: ['modal.hub.typeNumber', 'hash'],
-    boolean: ['modal.hub.typeBoolean', 'toggle-left'],
-    list: ['modal.hub.typeList', 'list'],
+    text: ['modal.hub.typeText', PROPERTY_TYPE_ICONS.text],
+    number: ['modal.hub.typeNumber', PROPERTY_TYPE_ICONS.number],
+    boolean: ['modal.hub.typeBoolean', PROPERTY_TYPE_ICONS.boolean],
+    list: ['modal.hub.typeList', PROPERTY_TYPE_ICONS.list],
 };
 
 /** The field of the property `key`'s row, as its issues are said of it. */

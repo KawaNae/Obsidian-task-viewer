@@ -173,6 +173,15 @@ export const PropertyRows = {
         };
     },
 
+    /**
+     * The type of the value the row shows, as its key's label marks it: its
+     * own value's, else the inherited one's, a locked row's too; `null` for
+     * no value, or none at all.
+     */
+    typeOf(row: PropertyRow): PropertyValue['type'] {
+        return typeShown(row) ?? 'null';
+    },
+
     /** A value as the row's field shows it, faintly: as a line spells it, a list's items joined. */
     spell(value: PropertyValue): string {
         return spellingOf(value);
