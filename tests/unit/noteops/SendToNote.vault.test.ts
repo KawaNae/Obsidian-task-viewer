@@ -5,7 +5,7 @@ import { openLiveVault, type VaultSession } from '../helpers/vaultSession';
 import { freezeDate } from '../helpers/fakeDate';
 import type { SubtreeLine } from '../../../src/services/persistence/TaskOps';
 import type { SendRow } from '../../../src/services/operations/Operations';
-import type { NoteValue } from '../../../src/services/persistence/Notes';
+import type { NoteSpot, NoteValue } from '../../../src/services/persistence/Notes';
 import { NoteSections } from '../../../src/services/parsing/tree/NoteSections';
 import { Outline } from '../../../src/services/parsing/utils/Outline';
 
@@ -59,12 +59,10 @@ async function open(files: Record<string, string | string[]>) {
         },
         /** A send to the section of `heading` (`Tasks` unless said), at `side`; to the note's end with `end`. */
         send: async (rows: SendRow[], to: { path: string; create?: boolean; values?: NoteValue[]; heading?: string; side?: 'head' | 'end'; end?: true }) => {
-            const answer = await session.ops.send(rows, {
-                path: to.path,
-                create: to.create ?? false,
-                spot: to.end ? 'end' : { heading: to.heading ?? 'Tasks', level: 2, side: to.side ?? 'head' },
-                values: to.values ?? [],
-            });
+            const spot: NoteSpot = to.end ? 'end' : { heading: to.heading ?? 'Tasks', level: 2, side: to.side ?? 'head' };
+            const answer = await session.ops.send(rows, to.create
+                ? { path: to.path, spot, create: true, values: to.values ?? [] }
+                : { path: to.path, spot, create: false });
             await session.flowSettled(...contents.keys());
             return answer;
         },

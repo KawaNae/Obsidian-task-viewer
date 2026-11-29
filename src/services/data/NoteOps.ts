@@ -6,6 +6,7 @@ import { openFile } from '../../utils/NavigationUtils';
 import type { RowSnapshot, SendRow, SendWrite } from '../operations/Operations';
 import { refusalClause, refusalNotice } from '../core/RefusalClause';
 import { outermostRows } from '../persistence/writers/SendRows';
+import type { SendTo } from '../persistence/writers/SendWriter';
 import { unresolvedAt, type UnresolvedReference } from '../flow/FlowReferences';
 import { FileParsePipeline } from '../parsing/FileParsePipeline';
 import { namesOutsideIndex } from '../core/RowNames';
@@ -363,7 +364,8 @@ export class NoteOps {
         }
         const went = new Map(sending.from.map(note => [note.path, [...TaskLineClassifier.blockIdCounts(note.sent).keys()]]));
         const landed = (from: string) => this.deps.timers()?.follow(from, path, went.get(from) ?? []);
-        const written = await this.operations.send(req.rows, { path, create, spot, values: create ? req.values : [] }, { ...opts, landed });
+        const to: SendTo = create ? { path, spot, create, values: req.values } : { path, spot, create };
+        const written = await this.operations.send(req.rows, to, { ...opts, landed });
         if (written.kind === 'not-done') return written.refused ? { kind: 'not-done', why: refusalNotice(written.refused) } : wrongly;
         return this.tell(written, req.rows.length, opts.tellRefusal !== false);
     }

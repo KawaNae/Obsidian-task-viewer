@@ -26,15 +26,15 @@ export interface SentRow {
     draft?: SubtreeReplacement;
 }
 
-/** Where a send goes: a note, made by the send when `create` says so, and where in it, a section or the end. */
-export interface SendTo {
-    path: string;
-    /** No note is at `path`, and the send makes one. */
-    create: boolean;
-    spot: NoteSpot;
-    /** Values to write into a note the send makes, each in its layer, as `Notes.noteWith` writes them; none into one there is. */
-    values: readonly NoteValue[];
-}
+/**
+ * Where a send goes: a note, and where in it, a section or the end. A note
+ * there is (`create` false) is written the rows alone; one the send makes
+ * (`create`: no note is at `path`) is written `values` too, each in its
+ * layer, as `Notes.noteWith` writes them.
+ */
+export type SendTo =
+    | { path: string; spot: NoteSpot; create: false }
+    | { path: string; spot: NoteSpot; create: true; values: readonly NoteValue[] };
 
 /** Whether a line rewritten completes its row, and the fire of a completed row of the note at `path` (the flow layer's). */
 export interface SendCompleting<F extends CompletionFire> {

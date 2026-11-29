@@ -193,6 +193,22 @@ describe('inheritedAt', () => {
         expect(values['tv-mask']).toBeUndefined();
     });
 
+    it('字下げしたプロパティ行は行頭に写し、リストの項目もその分だけ左へ寄せる', () => {
+        const lines = ['  - who::', '      - x', '      - y', '## S', '  * area::', '    - lab', '- [ ] task'];
+        const values = byKey(inheritedAt(lines, rowOf(lines, 'task'), DEFAULT_SETTINGS));
+        expect(values.who.lines).toEqual(['- who::', '    - x', '    - y']);
+        expect(values.area.lines).toEqual(['- area::', '  - lab']);
+    });
+
+    it('frontmatter のキーの後ろの空行は写さない', () => {
+        const lines = ['---', 'tv-color: red', '', 'tags:', '  - p', '', '---', '- [ ] task'];
+        const values = inheritedAt(lines, rowOf(lines, 'task'), DEFAULT_SETTINGS);
+        expect(values.map(v => [v.key, v.lines])).toEqual([
+            ['tv-color', ['tv-color: red']],
+            ['tags', ['tags:', '  - p']],
+        ]);
+    });
+
     it('値のない値は、それを言った層に値のない値として写す: frontmatter の行はそのまま、プロパティ行は値のない行', () => {
         const lines = [
             '---',
@@ -439,6 +455,14 @@ describe('valuesIn: 新しいノートのどの層に書くか', () => {
     it('見出しの欄が空: 根の red に見出しの下の blue が勝っていれば、根に blue を 1 回', () => {
         const lines = ['- tv-color:: red', '# A', '- tv-color:: blue', '- [ ] task'];
         expect(written(lines, 'end')).toEqual([['tv-color', 'root', ['- tv-color:: blue']]]);
+    });
+
+    it('見出しの欄が空: 根と見出しの下が同じキーを言えば、行に届いていた見出しの下の値が勝つ', () => {
+        const lines = ['- tv-start:: 2026-12-01T09:00', '- tv-end:: 2026-12-02T18:00', '# A', '- tv-start:: 11:00', '- tv-end:: 2026-12-03', '- [ ] task'];
+        expect(written(lines, 'end')).toEqual([
+            ['tv-start', 'root', ['- tv-start:: 2026-12-01 11:00']],
+            ['tv-end', 'root', ['- tv-end:: 2026-12-03 18:00']],
+        ]);
     });
 
     it('見出しの欄が空: 根の日付と見出しの下の時刻は、根の 1 行に組む', () => {

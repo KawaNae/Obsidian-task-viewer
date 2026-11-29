@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { TFile } from 'obsidian';
 import { createNote, noteWith, putBlock, putInNote, type NoteValue } from '../../../src/services/persistence/Notes';
 import { writeBench, FILE } from '../helpers/writeBench';
-import { draftOver } from '../../../src/services/persistence/FileLines';
+import { draftOver, UnfollowableDraft } from '../../../src/services/persistence/FileLines';
 import type { Section } from '../../../src/services/persistence/Destination';
 import { Block, Placement, type SectionSide } from '../../../src/services/persistence/utils/Placement';
 
@@ -368,6 +368,10 @@ describe('noteWith: the order a note is made in', () => {
 
     it('to the end: the root\'s lines above the rows, no heading made', () => {
         expect(made(VALUES.filter(one => one.to !== 'section'), 'end')).toEqual(['---', 'tv-color: red', '---', '- owner:: me', '- [ ] Row', '']);
+    });
+
+    it('a section\'s values to the end, which is under no heading: thrown, as a caller\'s mistake', () => {
+        expect(() => made(VALUES, 'end')).toThrow(UnfollowableDraft);
     });
 
     it('no values: where the rows go alone, as noteSpot answers', () => {
