@@ -5,6 +5,9 @@ import { inheritanceAt } from '../../../src/services/data/Inheritance';
 import { RowDraft } from '../../../src/services/data/RowDraft';
 import type { PlaceAnswer, PlaceFound } from '../../../src/services/data/NotePlaces';
 import { TaskUpdateBuilder } from '../../../src/modals/form/TaskUpdateBuilder';
+import { withPlace } from '../../../src/services/data/TaskDraft';
+import { FieldKinds, FieldStates, type DateFieldKey } from '../../../src/modals/hub/fields/FieldState';
+import { PropertyRows } from '../../../src/modals/hub/fields/PropertyRows';
 import { MovePlans, type MoveChoice, type MoveKey, type MovePlace, type MovePlan, type MoveRow, type MoveStep, type MoveUpdates } from '../../../src/modals/hub/MovePlan';
 import { DEFAULT_SETTINGS, type Task } from '../../../src/types';
 
@@ -348,7 +351,7 @@ describe('the choice and the value remembered', () => {
         expect(m.children()).toContain('- area::');
     });
 
-    it('a value typed is remembered, and so is it once emptied', () => {
+    it('a value typed is remembered; emptying the field empties what is remembered, and "current" writes no value then', () => {
         const m = rig(HERE, 'Row');
         m.moved(placeIn(THERE, 'There'));
         m.typed(TaskUpdateBuilder.styleField(m.task(), 'color', 'pink'));
@@ -357,9 +360,10 @@ describe('the choice and the value remembered', () => {
         m.choose('color', 'current');
         expect(m.task().color).toBe('pink');
         m.typed(TaskUpdateBuilder.styleField(m.task(), 'color', ''));
-        expect(m.row('color')).toMatchObject({ choice: 'destination', current: { kind: 'value', value: 'pink' } });
+        expect(m.row('color')).toMatchObject({ choice: 'destination', current: { kind: 'noValue' } });
         m.choose('color', 'current');
-        expect(m.task().color).toBe('pink');
+        expect(m.task().color).toBeNull();
+        expect(m.children()).toContain('- tv-color::');
     });
 
     it('a custom property emptied as the field writes it with nothing above it is current, of no value', () => {
@@ -371,17 +375,20 @@ describe('the choice and the value remembered', () => {
         expect(m.row('prop:team')).toMatchObject({ kind: 'choice', choice: 'current', current: { kind: 'noValue' } });
     });
 
-    it('a date\'s fact row typed in is a row with a choice, and a fact again once emptied or left to the place', () => {
+    it('a date\'s fact row typed in is a row with a choice; left to the place it stays one, the value typed written back by "current"; emptied it is a fact again', () => {
         const m = rig(HERE, 'Row');
         m.moved(placeIn(THERE, 'There'));
         m.typed({ endDate: '2026-11-25' });
         expect(m.row('endDate')).toMatchObject({ kind: 'choice', choice: 'current', current: { kind: 'value', value: '2026-11-25' } });
-        m.typed({ endDate: undefined });
-        expect(m.row('endDate')).toMatchObject({ kind: 'fact', choice: 'destination' });
-        m.typed({ endDate: '2026-11-26' });
         m.choose('endDate', 'destination');
         expect(m.task().endDate).toBeUndefined();
-        expect(m.row('endDate')).toMatchObject({ kind: 'fact', current: { kind: 'value', value: '2026-11-26' } });
+        expect(m.row('endDate')).toMatchObject({ kind: 'choice', choice: 'destination', current: { kind: 'value', value: '2026-11-25' } });
+        m.choose('endDate', 'current');
+        expect(m.task().endDate).toBe('2026-11-25');
+        m.typed({ endDate: undefined });
+        expect(m.row('endDate')).toMatchObject({ kind: 'fact', choice: 'destination', current: { kind: 'none' } });
+        expect(m.choose('endDate', 'current')).toBeNull();
+        expect(m.task().endDate).toBeUndefined();
     });
 
     it('every row chosen at once', () => {
@@ -420,6 +427,182 @@ describe('tags', () => {
         m.typed({ content: 'Row #lost' });
         m.chooseAll('destination');
         expect(m.task().tags).toEqual(['lost']);
+    });
+});
+
+describe('"destination" chosen and a field emptied, of each kind of key', () => {
+    /**
+     * Where the row stands and where it goes, a row of each kind: a date the
+     * row had and the place gives another of (the start's date), or none of
+     * (the start's time, the due); a date the row had none of and the place
+     * gives (the end's date); a style the place gives another of (the
+     * color), none of (the line style), or one the row had none of (the
+     * mask); and so of a custom property (team, crew, area).
+     */
+    const FROM = ['---', 'tv-start: 2026-11-01T10:00', 'tv-due: 2026-11-05', '---', '## From', '- tv-color:: red', '- tv-linestyle:: dotted', '- team:: a', '- crew:: c', '', '- [ ] Row', ''];
+    const TO = ['---', 'tv-start: 2026-12-01', 'tv-end: 2026-12-20', '---', '## To', '- tv-color:: blue', '- tv-mask:: m2', '- team:: b', '- area:: x', ''];
+    const KEYS = ['startDate', 'startTime', 'endDate', 'due', 'color', 'linestyle', 'mask', 'prop:team', 'prop:crew', 'prop:area'] as const;
+    type Key = typeof KEYS[number];
+    const TYPED: Record<Key, string> = {
+        startDate: '2026-11-15', startTime: '11:00', endDate: '2026-11-25', due: '2026-11-06',
+        color: 'green', linestyle: 'dashed', mask: 'm9', 'prop:team': 'v1', 'prop:crew': 'v1', 'prop:area': 'v1',
+    };
+    /** The keys whose field holds nothing of its own once the place is answered: emptied, nothing is written. */
+    const UNOWNED: readonly Key[] = ['endDate', 'mask', 'prop:area'];
+    const to = placeIn(TO, 'To');
+
+    function opened() {
+        const m = rig(FROM, 'Row');
+        m.moved(to);
+        return m;
+    }
+
+    function side(side: { kind: string; value?: unknown }): string {
+        if (side.kind !== 'value') return side.kind;
+        return typeof side.value === 'string' ? side.value : (side.value as { text: string }).text;
+    }
+
+    /** What the draft holds of `key` itself, as its field reads it. */
+    function own(task: Task, key: Key): string {
+        if (key.startsWith('prop:')) {
+            const folded = key.slice('prop:'.length);
+            return side(PropertyRows.of({ task, findings: [], locked: () => false }).find(row => row.folded === folded)?.state.own ?? { kind: 'none' });
+        }
+        if (key === 'color' || key === 'linestyle' || key === 'mask') return side(FieldStates.ofStyle(task, key).own);
+        return side(FieldStates.ofDate(task, key === 'due' ? 'dueDate' : key as DateFieldKey).own);
+    }
+
+    /** Each key as [the draft's own, the row's kind, its current side, its destination's, its choice]. */
+    function table(m: ReturnType<typeof rig>) {
+        return Object.fromEntries(KEYS.map(key => {
+            const row = m.row(key) as Exclude<MoveRow, { type: 'tag' }>;
+            return [key, [own(m.task(), key), row.kind, side(row.current), side(row.destination), row.choice]];
+        }));
+    }
+
+    /** What the field of `key` writes as `text` is typed and committed. */
+    function typing(task: Task, key: Key, text: string): Partial<Task> | null {
+        if (key.startsWith('prop:')) {
+            const folded = key.slice('prop:'.length);
+            return TaskUpdateBuilder.customProperties(task, { ...task.properties, [folded]: { key: folded, value: { type: 'text', text, spelling: text } } });
+        }
+        if (key === 'color' || key === 'linestyle' || key === 'mask') return TaskUpdateBuilder.styleField(task, key, text);
+        return { [key]: text };
+    }
+
+    /** What emptying the field of `key` writes, the field showing the draft where the row goes (`FieldStates.emptied`). */
+    function emptying(task: Task, key: Key): Partial<Task> | null {
+        if (key.startsWith('prop:')) {
+            const folded = key.slice('prop:'.length);
+            const there = withPlace(task, { file: task.file, ...(to as Extract<MovePlace, { kind: 'note' }>).inheritance });
+            const row = PropertyRows.of({ task: there, findings: [], locked: () => false }).find(one => one.folded === folded)!;
+            const props = { ...task.properties };
+            delete props[folded];
+            switch (FieldStates.emptied(row.state, FieldKinds.property)) {
+                case 'nothing': return null;
+                case 'dropOwn': return TaskUpdateBuilder.customProperties(task, props);
+                case 'noValue': return TaskUpdateBuilder.customProperties(task, { ...props, [folded]: { key: folded, value: { type: 'null', spelling: '' } } });
+            }
+        }
+        if (key === 'color' || key === 'linestyle' || key === 'mask') return TaskUpdateBuilder.styleField(task, key, '');
+        return { [key]: undefined };
+    }
+
+    function typeAll(m: ReturnType<typeof rig>, keys: readonly Key[]) {
+        for (const key of keys) m.typed(typing(m.task(), key, TYPED[key]));
+    }
+
+    /** Each field emptied, those holding nothing of their own typed in first. */
+    function emptyAll(m: ReturnType<typeof rig>) {
+        typeAll(m, UNOWNED);
+        for (const key of KEYS) m.typed(emptying(m.task(), key));
+    }
+
+    const OPENED = {
+        startDate: ['2026-11-01', 'choice', '2026-11-01', '2026-12-01', 'current'],
+        startTime: ['10:00', 'choice', '10:00', 'none', 'current'],
+        endDate: ['none', 'fact', 'none', '2026-12-20', 'destination'],
+        due: ['2026-11-05', 'choice', '2026-11-05', 'none', 'current'],
+        color: ['red', 'choice', 'red', 'blue', 'current'],
+        linestyle: ['dotted', 'choice', 'dotted', 'none', 'current'],
+        mask: ['noValue', 'choice', 'noValue', 'm2', 'current'],
+        'prop:team': ['a', 'choice', 'a', 'b', 'current'],
+        'prop:crew': ['c', 'choice', 'c', 'none', 'current'],
+        'prop:area': ['noValue', 'choice', 'noValue', 'x', 'current'],
+    };
+    const EMPTIED = {
+        startDate: ['none', 'fact', 'none', '2026-12-01', 'destination'],
+        startTime: ['none', 'fact', 'none', 'none', 'destination'],
+        endDate: ['none', 'fact', 'none', '2026-12-20', 'destination'],
+        due: ['none', 'fact', 'none', 'none', 'destination'],
+        color: ['none', 'choice', 'noValue', 'blue', 'destination'],
+        linestyle: ['none', 'choice', 'noValue', 'none', 'destination'],
+        mask: ['none', 'choice', 'noValue', 'm2', 'destination'],
+        'prop:team': ['none', 'choice', 'noValue', 'b', 'destination'],
+        // The place gives no crew: emptied, the field keeps the key with no value.
+        'prop:crew': ['noValue', 'choice', 'noValue', 'none', 'current'],
+        'prop:area': ['none', 'choice', 'noValue', 'x', 'destination'],
+    };
+    /** After emptying, "current" written: no value of each key that may say it; nothing of a date. */
+    const EMPTIED_CURRENT = {
+        ...EMPTIED,
+        color: ['noValue', 'choice', 'noValue', 'blue', 'current'],
+        linestyle: ['noValue', 'choice', 'noValue', 'none', 'current'],
+        mask: ['noValue', 'choice', 'noValue', 'm2', 'current'],
+        'prop:team': ['noValue', 'choice', 'noValue', 'b', 'current'],
+        'prop:area': ['noValue', 'choice', 'noValue', 'x', 'current'],
+    };
+
+    it('as the place is answered', () => {
+        const m = opened();
+        expect(m.shown().rows.map(row => row.key)).toEqual(KEYS);
+        expect(table(m)).toEqual(OPENED);
+    });
+
+    it('a value typed is "current", of that value', () => {
+        const m = opened();
+        typeAll(m, KEYS);
+        expect(table(m)).toEqual(Object.fromEntries(KEYS.map(key => [key, [TYPED[key], 'choice', TYPED[key], OPENED[key][3], 'current']])));
+    });
+
+    it('"destination" takes the value out and keeps it on the current side, a date\'s among them', () => {
+        const m = opened();
+        typeAll(m, ['endDate']);
+        for (const key of KEYS) m.choose(key, 'destination');
+        expect(table(m)).toEqual(Object.fromEntries(KEYS.map(key => {
+            const current = key === 'endDate' ? TYPED.endDate : OPENED[key][2];
+            return [key, ['none', 'choice', current, OPENED[key][3], 'destination']];
+        })));
+    });
+
+    it('"current" chosen again writes back what "destination" left unused', () => {
+        const m = opened();
+        typeAll(m, ['endDate']);
+        for (const key of KEYS) m.choose(key, 'destination');
+        for (const key of KEYS) m.choose(key, 'current');
+        expect(table(m)).toEqual({ ...OPENED, endDate: [TYPED.endDate, 'choice', TYPED.endDate, '2026-12-20', 'current'] });
+    });
+
+    it('emptying a field empties the value now: a date is a fact, any other key no value', () => {
+        const m = opened();
+        emptyAll(m);
+        expect(table(m)).toEqual(EMPTIED);
+        expect(m.task().properties.crew.value.type).toBe('null');
+    });
+
+    it('"current" after emptying writes no value, and nothing of a date', () => {
+        const m = opened();
+        emptyAll(m);
+        for (const key of KEYS) m.choose(key, 'current');
+        expect(table(m)).toEqual(EMPTIED_CURRENT);
+        expect([...m.children()].sort()).toEqual(['- area::', '- crew::', '- team::', '- tv-color::', '- tv-linestyle::', '- tv-mask::']);
+    });
+
+    it('"current" for every row after emptying writes the same', () => {
+        const m = opened();
+        emptyAll(m);
+        m.chooseAll('current');
+        expect(table(m)).toEqual(EMPTIED_CURRENT);
     });
 });
 

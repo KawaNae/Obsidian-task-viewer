@@ -44,16 +44,26 @@ import { PropertyRows, type PropertyRow } from './fields/PropertyRows';
  *   choice, filled with no value, written as the field's menu writes it
  * - it had none and the place gives a date, a time or a due: a row that
  *   says what happens (`fact`), filled with nothing. A value typed in it
- *   makes it a row with a choice, until the draft has none of it again
+ *   makes it a row with a choice
  * - a tag it inherited that the place does not give: a row that says what
  *   happens, the tag written as the row's own. A tag the place adds is no
  *   row: it is said above [Move] (`MoveShown.added`)
  *
+ * Choosing "destination" leaves the value the row has now unused, not
+ * changed: it is remembered still, the row's current side shows it, and
+ * choosing "current" writes it back, of a date as of any key. Emptying a
+ * field changes it: the row's value now is none, and so is the one
+ * remembered. A date has no way of saying no value, so "current" writes
+ * nothing of it then, and the row only says what happens where the place
+ * gives one; any other key writes no value, as the field's menu does.
+ *
  * Each key's choice follows the row's draft: a draft with a value of its
- * own of a key that is a row is "current"; one with none is "destination".
- * Each row's own values of its keys are remembered, for choosing "current"
- * again: a child's are those the source writes in it. A key's choice and
- * values are kept while it is no row, for when it is one again.
+ * own (no value among them) of a key that is a row is "current"; one with
+ * none is "destination". The row's own values of its keys are remembered
+ * as the draft changes them, emptied ones as none; a child's are those the
+ * source writes in it, emptying one remembering nothing of it. A tag taken
+ * out is as "destination". A key's choice and values are kept while it is
+ * no row, for when it is one again.
  *
  * A new note (`newNote`) has no rows and fills nothing: what the rows
  * inherit is sent there another way.
@@ -86,11 +96,11 @@ export type MoveChoice = 'current' | 'destination';
 /**
  * A key's row.
  * - `kind`: `choice` where either side may be chosen; `fact` where the row
- *   only says what happens: a date the place gives and the row had none of,
- *   while nothing is typed in it, and a tag
+ *   only says what happens: a date whose current side is none (the row had
+ *   none and nothing is typed, or its field was emptied), and a tag
  * - `current`: the value the row has now: the draft's own, else the one
- *   remembered, else the one it is filled with; none for a date's fact row
- *   with nothing typed
+ *   remembered, else the one it is filled with; none for a date the row
+ *   had none of with nothing typed, or one emptied
  * - `destination`: what the place gives
  * - `choice`: "current" while the draft has a value of its own of the key
  */
@@ -116,7 +126,9 @@ export interface MoveShown {
 }
 
 type Value = string | PropertyValue;
-type Held = Exclude<OwnSide<Value>, { kind: 'none' }>;
+/** A value remembered of a key: a value, no value, or none, of a row's date emptied. */
+type Held = OwnSide<Value>;
+type Written = Exclude<OwnSide<Value>, { kind: 'none' }>;
 
 /**
  * The plan: the rows of the subtree as the disk holds them, the place it
@@ -129,7 +141,7 @@ export interface MovePlan {
     readonly place: MovePlace;
     /** The choice of each key the row made a row of; "current" before any. */
     readonly choices: ReadonlyMap<MoveKey, MoveChoice>;
-    /** For each row of the subtree, the value of its own of each of its keys last held; none before it held one. */
+    /** For each row of the subtree, the value of its own of each of its keys last held, the row's emptied as what emptying leaves; nothing before it held one. */
     readonly kept: ReadonlyMap<number, ReadonlyMap<MoveKey, Held>>;
     readonly seen: MoveRows;
 }
@@ -198,7 +210,10 @@ export const MovePlans = {
     /**
      * The draft changed (a field, the source): each key that is a row of a
      * row and whose own value there changed has the value remembered; of
-     * the row, it is "current" with a value and "destination" with none.
+     * the row, it is "current" with a value or no value, and "destination"
+     * with none, the field emptied: what is remembered of the row is then
+     * what emptying leaves (none of a date, else no value). A child's
+     * emptied, and a tag taken out, remember nothing.
      */
     drafted(plan: MovePlan, draft: MoveRows): MovePlan {
         let choices: Map<MoveKey, MoveChoice> | null = null;
@@ -214,9 +229,10 @@ export const MovePlans = {
                     choices ??= new Map(plan.choices);
                     choices.set(out.key, own.kind === 'none' ? 'destination' : 'current');
                 }
-                if (own.kind === 'none') continue;
+                const held = own.kind !== 'none' ? own : at === ROW ? emptiedOf(out) : null;
+                if (!held) continue;
                 kept ??= new Map(plan.kept);
-                kept.set(at, new Map(kept.get(at) ?? NOTHING_KEPT).set(out.key, own));
+                kept.set(at, new Map(kept.get(at) ?? NOTHING_KEPT).set(out.key, held));
             }
         }
         return { ...plan, choices: choices ?? plan.choices, kept: kept ?? plan.kept, seen: draft };
@@ -310,11 +326,20 @@ function chosen(plan: MovePlan, draft: MoveRows, outs: Outcomes, keys: readonly 
     return written({ ...plan, choices }, draft, writes);
 }
 
-/** What a key that is a row writes as "current": its remembered value, else what it is filled with; none where that is nothing (a date's fact row), or the choice is "destination". */
-function fillOf(choice: MoveChoice, kept: Held | undefined, out: Outcome): Held | null {
+/** What a key that is a row writes as "current": its remembered value, else what it is filled with; none where that is nothing (a date the row had none of, or one emptied), or the choice is "destination". */
+function fillOf(choice: MoveChoice, kept: Held | undefined, out: Outcome): Written | null {
     if (choice !== 'current') return null;
     const fill = kept ?? (out.type === 'tag' ? { kind: 'value', value: out.tag } as const : out.fills);
     return fill.kind === 'none' ? null : fill;
+}
+
+/** What emptying the row's field of a key leaves remembered: none of a date, which has no way of saying no value; no value of any other; nothing of a tag. */
+function emptiedOf(out: Outcome): Held | null {
+    switch (out.type) {
+        case 'date': return NONE;
+        case 'tag': return null;
+        default: return { kind: 'noValue' };
+    }
 }
 
 /** The writes put over the draft's rows one after another, as one change of each row; the plan reads the rows as they leave them. */
@@ -443,7 +468,7 @@ function shownOf(plan: MovePlan, draft: Task, out: Outcome): MoveRow {
     switch (out.type) {
         case 'date':
             return {
-                type: 'date', key: out.key, field: out.key, kind: out.fact && own.kind === 'none' ? 'fact' : 'choice',
+                type: 'date', key: out.key, field: out.key, kind: current.kind === 'none' ? 'fact' : 'choice',
                 current: current as OwnSide<string>, destination: out.destination, choice,
             };
         case 'style':

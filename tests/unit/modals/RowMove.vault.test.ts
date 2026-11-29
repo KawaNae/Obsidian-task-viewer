@@ -8,6 +8,7 @@ import { RowMove, type MoveHost, type MoveStart } from '../../../src/modals/hub/
 import type { FormIssue } from '../../../src/modals/form/FormIssue';
 import type { SendViewState } from '../../../src/modals/noteops/SendDialog';
 import { RowDraft } from '../../../src/services/data/RowDraft';
+import { TaskUpdateBuilder } from '../../../src/modals/form/TaskUpdateBuilder';
 import { MovePlace } from '../helpers/movePlace';
 import { MovePlans, type MovePlan } from '../../../src/modals/hub/MovePlan';
 
@@ -477,6 +478,17 @@ describe('whether there is a change to lose, with the draft filled', () => {
         expect(m.move.changed()).toBe(false);
     });
 
+    it('a field emptied of what the move filled it with is one', async () => {
+        // Opened on where a send of it goes, the fields answer a note there: filled, with no change made.
+        const m = await open(['# Here', '- tv-color:: red', '- [ ] Row', ''], 'defaults', { 'Row.md': ['# Tasks', '- tv-color:: blue', ''] });
+        expect(m.move.initial).toMatchObject({ heading: 'Tasks' });
+        expect(m.move.task()).toMatchObject({ color: 'red', file: 'Row.md' });
+        expect(m.move.changed()).toBe(false);
+        expect(m.move.put(TaskUpdateBuilder.styleField(m.move.task(), 'color', '')!)).toBe(true);
+        expect(m.move.task().color).toBeUndefined();
+        expect(m.move.changed()).toBe(true);
+    });
+
     it('a fill on opening is none', async () => {
         const m = await open(['- [ ] Row', '# Tasks', '- tv-color:: blue', ''], 'here');
         expect(m.move.task().color).toBeNull();
@@ -501,14 +513,15 @@ describe('thrown away', () => {
 });
 
 describe('the plan of the move, as a field changes the draft', () => {
-    it('reads the draft again: a value typed and then emptied is remembered, for the rows shown', async () => {
+    it('reads the draft again: a value typed is remembered, and the field emptied leaves no value remembered, for the rows shown', async () => {
         const m = await open(['# Tasks', '- tv-color:: red', '- [ ] Row', '# Done', ''], 'here');
         m.place.change({ ...m.move.initial, heading: 'Done' });
         await settle();
         const inner = m.move as unknown as { plan: MovePlan; draft: RowDraft };
         const color = () => MovePlans.shown(inner.plan, inner.draft.byLine()).rows.find(row => row.key === 'color');
         expect(m.move.put({ color: 'green' })).toBe(true);
+        expect(color()).toMatchObject({ choice: 'current', current: { kind: 'value', value: 'green' } });
         expect(m.move.put({ color: '' })).toBe(true);
-        expect(color()).toMatchObject({ choice: 'destination', current: { kind: 'value', value: 'green' } });
+        expect(color()).toMatchObject({ choice: 'destination', current: { kind: 'noValue' } });
     });
 });
