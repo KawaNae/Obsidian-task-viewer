@@ -743,6 +743,28 @@ describe('the rows of a move under the fields', () => {
         expect(line.nextElementSibling?.classes.has('tv-form__says--row')).toBe(true);
     });
 
+    it('a radio button reached by an arrow key chooses its side, the focus on it, and back by the arrow key the other way', async () => {
+        const h = await open(RED, { files: { 'Plan.md': BLUE } });
+        await h.begin();
+        await toPlan(h);
+        // The arrow key moves the focus and the check to the next radio button, and clicks it; its change follows.
+        const arrowTo = (side: 'current' | 'destination') => {
+            const one = radio(h, 'color', side);
+            one.focus();
+            one.click();
+            return one;
+        };
+        radio(h, 'color', 'current').focus();
+        const destination = arrowTo('destination');
+        expect(h.host.task()).toMatchObject({ color: undefined, cascadeContext: { color: 'blue' } });
+        expect(sides(h, 'color')).toEqual([[false, 'red'], [true, 'blue']]);
+        expect(destination.ownerDocument.activeElement).toBe(destination);
+        arrowTo('current');
+        expect(h.host.task().color).toBe('red');
+        expect(sides(h, 'color')).toEqual([[true, 'red'], [false, 'blue']]);
+        expect([radio(h, 'color', 'current').checked, radio(h, 'color', 'destination').checked]).toEqual([true, false]);
+    });
+
     it('a radio button chosen writes the choice into the draft, its children\'s too, the card, the fields and the source drawn from it', async () => {
         const h = await open(RED, { files: { 'Plan.md': BLUE } });
         await h.begin();

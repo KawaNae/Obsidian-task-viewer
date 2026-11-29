@@ -143,6 +143,20 @@ describe('MoveRowsView', () => {
         expect([current.checked, destination.checked]).toEqual([true, false]);
     });
 
+    it('a radio button reached by an arrow key asks the host once: the browser checks it and sends its click, then its change', () => {
+        const f = form();
+        f.view.show(shown([COLOR]), true);
+        const [current, destination] = f.root.find('task-hub__move-row')!.findAll('task-hub__move-radio');
+        let changes = 0;
+        destination.addEventListener('change', () => { changes++; });
+        current.focus();
+        // The arrow key moves the focus and the check to the next radio button, and clicks it.
+        destination.focus();
+        destination.click();
+        expect(changes).toBe(1);
+        expect(f.chosen).toEqual([['color', 'destination']]);
+    });
+
     it('disabled, its radio buttons take no press, and ask nothing', () => {
         const f = form();
         f.view.show(shown([COLOR]), false);
