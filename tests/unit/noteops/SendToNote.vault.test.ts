@@ -160,20 +160,17 @@ describe('to a new note', () => {
 });
 
 describe('to the end of a note', () => {
-    it('there: the rows in the order they stood, past its last line, the values above, a link in each row\'s place', async () => {
+    it('there: the rows in the order they stood, past its last line, a link in each row\'s place', async () => {
         const note = await open({
             'src.md': ['# s', '- [ ] A ^a', '    - [ ] a1', '- [ ] B', ''],
             'Plan.md': ['# Plan', '## Tasks', '- [ ] 既存', '', '## Notes', 'text', ''],
         });
 
-        const sent = await note.send([note.row('B'), note.row('A')], {
-            path: 'Plan.md', end: true,
-            values: [{ key: 'tv-color', to: 'frontmatter', lines: ['tv-color: "red"'] }, { key: 'owner', to: 'root', lines: ['- owner:: me'] }],
-        });
+        const sent = await note.send([note.row('B'), note.row('A')], { path: 'Plan.md', end: true });
 
         expect(sent).toMatchObject({ kind: 'done', landed: ['src.md'], refused: [], takenBack: true });
         expect(note.lines('Plan.md')).toEqual([
-            '---', 'tv-color: "red"', '---', '- owner:: me', '# Plan', '## Tasks', '- [ ] 既存', '', '## Notes', 'text', '- [ ] A ^a', '    - [ ] a1', '- [ ] B', '',
+            '# Plan', '## Tasks', '- [ ] 既存', '', '## Notes', 'text', '- [ ] A ^a', '    - [ ] a1', '- [ ] B', '',
         ]);
         expect(note.lines('src.md')).toEqual(['# s', '- [[Plan]]', '- [[Plan]]', '']);
         expect(note.writes).toEqual(['Plan.md', 'src.md']);
@@ -270,28 +267,6 @@ describe('the lines sent', () => {
 });
 
 describe('to a note there is', () => {
-    it('adds only the keys it has none of, and leaves those it has as they are', async () => {
-        const note = await open({
-            'src.md': ['- [ ] A', ''],
-            'dst.md': ['---', 'tags:', '  - old', 'k: 1', '---', '# d', ''],
-        });
-
-        await note.send([note.row('A')], {
-            path: 'dst.md',
-            values: [{ key: 'tags', to: 'frontmatter', lines: ['tags:', '  - new'] }, { key: 'j', to: 'frontmatter', lines: ['j: 2'] }],
-        });
-
-        expect(note.lines('dst.md')).toEqual(['---', 'tags:', '  - old', 'k: 1', 'j: 2', '---', '# d', '', '## Tasks', '- [ ] A', '']);
-    });
-
-    it('makes a frontmatter for the keys when it has none', async () => {
-        const note = await open({ 'src.md': ['- [ ] A', ''], 'dst.md': ['## Tasks', '- [ ] x', ''] });
-
-        await note.send([note.row('A')], { path: 'dst.md', values: [{ key: 'j', to: 'frontmatter', lines: ['j: 2'] }] });
-
-        expect(note.lines('dst.md')).toEqual(['---', 'j: 2', '---', '## Tasks', '- [ ] A', '- [ ] x', '']);
-    });
-
     it('at the head of a section with property lines: past them, and the row takes their values', async () => {
         const note = await open({ 'src.md': ['- [ ] A', ''], 'dst.md': ['### Section', '* tv-color:: #ffffff', '* [ ] x', ''] });
 
@@ -302,97 +277,6 @@ describe('to a note there is', () => {
         expect(sections.find(s => s.heading?.text === 'Section')?.properties.lines.map(line => line.key)).toEqual(['tv-color']);
         expect(note.task('A').cascadeContext?.color).toBe('ffffff');
         expect(note.task('x').cascadeContext?.color).toBe('ffffff');
-    });
-
-    it('writes a value above the first heading at the root\'s head: past the lines there, below a label written above them', async () => {
-        const note = await open({
-            'src.md': ['- [ ] A', ''],
-            'dst.md': ['---', 'tv-color: red', '---', 'Inherit properties:', '- area:: x', '', '## Tasks', '- [ ] x', ''],
-        });
-
-        await note.send([note.row('A')], {
-            path: 'dst.md',
-            values: [
-                { key: '時給', to: 'root', lines: ['- 時給:: 1450'] },
-                { key: 'who', to: 'root', lines: ['- who::', '    - a', '    - b'] },
-                { key: 'tv-mask', to: 'frontmatter', lines: ['tv-mask: "***"'] },
-            ],
-        });
-
-        expect(note.lines('dst.md')).toEqual([
-            '---', 'tv-color: red', 'tv-mask: "***"', '---',
-            'Inherit properties:', '- area:: x', '- 時給:: 1450', '- who::', '    - a', '    - b', '',
-            '## Tasks', '- [ ] A', '- [ ] x', '',
-        ]);
-        const props = note.task('A').cascadeContext?.properties;
-        expect(props?.['時給']?.value).toMatchObject({ type: 'number', number: 1450 });
-        expect(props?.who?.value).toMatchObject({ type: 'list' });
-        expect(props?.area?.value).toMatchObject({ text: 'x' });
-        expect(note.task('A').cascadeContext?.mask).toBe('***');
-    });
-
-    it('a value above the first heading where none is: below a label alone, or at the top of the body', async () => {
-        const note = await open({
-            'src.md': ['- [ ] A', '- [ ] B', ''],
-            'label.md': ['Inherit properties:', '', '## Tasks', ''],
-            'top.md': ['---', 'k: 1', '---', '## Tasks', '- [ ] x', ''],
-        });
-        const value = { key: '時給', to: 'root' as const, lines: ['- 時給:: 1450'] };
-
-        await note.send([note.row('A')], { path: 'label.md', values: [value] });
-        await note.send([note.row('B')], { path: 'top.md', values: [value] });
-
-        expect(note.lines('label.md')).toEqual(['Inherit properties:', '- 時給:: 1450', '', '## Tasks', '- [ ] A', '']);
-        expect(note.lines('top.md')).toEqual(['---', 'k: 1', '---', '- 時給:: 1450', '## Tasks', '- [ ] B', '- [ ] x', '']);
-        expect(note.task('A').cascadeContext?.properties?.['時給']).toBeDefined();
-        expect(note.task('B').cascadeContext?.properties?.['時給']).toBeDefined();
-    });
-
-    it('writes no value the note says already: a line above its first heading for either, its frontmatter for a built-in', async () => {
-        const note = await open({
-            'src.md': ['- [ ] A', ''],
-            'dst.md': ['---', 'tv-mask: x', 'area: fm', '---', '- 時給:: 1000', '- TV-COLOR:: blue', '', '## Tasks', '- tv-linestyle:: dotted', ''],
-        });
-
-        await note.send([note.row('A')], {
-            path: 'dst.md',
-            values: [
-                { key: '時給', to: 'root', lines: ['- 時給:: 1450'] },
-                { key: 'area', to: 'root', lines: ['- area:: lab'] },
-                { key: 'tv-color', to: 'frontmatter', lines: ['tv-color: red'] },
-                { key: 'tv-mask', to: 'frontmatter', lines: ['tv-mask: y'] },
-                { key: 'tv-linestyle', to: 'frontmatter', lines: ['tv-linestyle: dashed'] },
-            ],
-        });
-
-        expect(note.lines('dst.md')).toEqual([
-            '---', 'tv-mask: x', 'area: fm', 'tv-linestyle: dashed', '---',
-            '- 時給:: 1000', '- TV-COLOR:: blue', '- area:: lab', '',
-            '## Tasks', '- tv-linestyle:: dotted', '- [ ] A', '',
-        ]);
-    });
-
-    it('writes a value of the section under the heading the rows go to, past its property lines and above the rows, and none its section says already', async () => {
-        const note = await open({
-            'src.md': ['- [ ] A', ''],
-            'dst.md': ['- who:: root', '## Tasks', '- tv-linestyle:: dotted', '- [ ] x', ''],
-        });
-
-        await note.send([note.row('A')], {
-            path: 'dst.md',
-            values: [
-                { key: 'who', to: 'section', lines: ['- who::', '    - a'] },
-                { key: 'tv-color', to: 'section', lines: ['- tv-color:: red'] },
-                { key: 'TV-LINESTYLE', to: 'section', lines: ['- TV-LINESTYLE:: dashed'] },
-            ],
-        });
-
-        // The root's `who` does not say the section's: the section's wins there.
-        expect(note.lines('dst.md')).toEqual([
-            '- who:: root', '## Tasks', '- tv-linestyle:: dotted', '- who::', '    - a', '- tv-color:: red', '- [ ] A', '- [ ] x', '',
-        ]);
-        expect(note.task('A').cascadeContext).toMatchObject({ color: 'red', linestyle: 'dotted' });
-        expect(note.task('A').cascadeContext?.properties?.who?.value).toMatchObject({ type: 'list' });
     });
 
     it('with two headings of the name: refused before anything is written, told once', async () => {
@@ -476,7 +360,7 @@ describe('a note the rows came from, refused once the note is written', () => {
         const before = note.text('dst.md');
         note.beforeWrite('src.md', () => { throw new Error('EIO'); });
 
-        const sent = await note.send([note.row('A')], { path: 'dst.md', values: [{ key: 'j', to: 'frontmatter', lines: ['j: 2'] }] });
+        const sent = await note.send([note.row('A')], { path: 'dst.md' });
 
         expect(sent).toMatchObject({ kind: 'done', landed: [], refused: [{ file: 'src.md', reason: { kind: 'failed' } }], takenBack: true });
         expect(note.text('dst.md')).toBe(before);

@@ -1,22 +1,19 @@
 import { type App, TFile } from 'obsidian';
 import { indentUnit } from '../../../utils/ObsidianConfig';
-import { NoteSections } from '../../parsing/tree/NoteSections';
 import { Outline } from '../../parsing/utils/Outline';
-import { PropertyKey } from '../../parsing/utils/PropertyKey';
 import { TaskLineClassifier } from '../../parsing/utils/TaskLineClassifier';
 import { carryTo, putNumbered, subtreeBlock } from '../Carry';
 import {
-    editLines, fileGone, readInLine, splitLines, takeBack, UnfollowableDraft, withRefused,
+    editLines, fileGone, readInLine, splitLines, takeBack, withRefused,
     type LineDraft, type MarkedLine, type Refusal, type RowRef, type RowTarget, type TakeBack, type WriteChannel, type WriteChannels, type WriteSession,
 } from '../FileLines';
 import { createNote, noteSpot, noteWith, type NoteSpot, type NoteValue } from '../Notes';
 import { replaceSubtree } from '../ReplaceSubtree';
 import { firingTrials, type CompletionFire, type FiringOutcome } from '../FiringTrials';
 import type { SubtreeReplacement } from '../TaskOps';
-import { FrontmatterLineEditor } from '../utils/FrontmatterLineEditor';
 import { ListNumber } from '../utils/ListNumber';
 import { noteLink } from '../../../utils/NoteLink';
-import { Block, Placement, type PlacedLine, type Spot } from '../utils/Placement';
+import { Placement, type PlacedLine, type Spot } from '../utils/Placement';
 import type { InlineTaskWriter } from './InlineTaskWriter';
 
 /**
@@ -35,28 +32,8 @@ export interface SendTo {
     /** No note is at `path`, and the send makes one. */
     create: boolean;
     spot: NoteSpot;
-    /**
-     * Values to write into the note, each in its layer: into a note the send
-     * makes, as `Notes.noteWith` writes them; into one there is, each only
-     * where the note does not say its key already ({@link saidIn}).
-     */
+    /** Values to write into a note the send makes, each in its layer, as `Notes.noteWith` writes them; none into one there is. */
     values: readonly NoteValue[];
-}
-
-/**
- * Which values the note of `lines` says already, so that one written there
- * would add nothing a row of it reads: a root's value where a property line
- * of its root has the key, and a frontmatter's where its frontmatter or a
- * property line of its root has it, since the root's value wins over the
- * frontmatter's. A section's value wins over both, and is said only by
- * the section's own property lines, which the lines alone do not name:
- * `SendWriter.placeInNote` asks them once the rows are under the heading.
- * Keys are matched their case aside (`PropertyKey`).
- */
-export function saidIn(lines: readonly string[]): (value: NoteValue) => boolean {
-    const root = NoteSections.read(Outline.read(lines)).properties.lines;
-    return (value) => value.to !== 'section' && (root.some(line => PropertyKey.same(line.key, value.key))
-        || (value.to === 'frontmatter' && FrontmatterLineEditor.hasKey(lines, value.key)));
 }
 
 /** Whether a line rewritten completes its row, and the fire of a completed row of the note at `path` (the flow layer's). */
@@ -159,8 +136,8 @@ export class SendWriter {
      *    what goes to the note. Refused, nothing is written, and the refusal
      *    is told.
      * 2. The note is written: made of those rows, the values and its
-     *    heading (`Notes.createNote`), or written in one write, with the
-     *    values it does not say ({@link saidIn}) and its own rows carried. Refused,
+     *    heading (`Notes.createNote`, `Notes.noteWith`), or written in one
+     *    write, with its own rows carried. Refused,
      *    nothing is written anywhere, and the refusal is told.
      *
      *    A refusal of 1 or 2 is told as any write's is, through the channel
@@ -316,8 +293,8 @@ export class SendWriter {
     }
 
     /**
-     * Write the note `to`, one there is, in one write: the values it does
-     * not say, and the rows `items` makes of `own`, its own rows as their drafts
+     * Write the note `to`, one there is, in one write: the rows `items`
+     * makes of `own`, its own rows as their drafts
      * and fires leave them, carried, and every other one put. Or why it is
      * refused, told through `channel`: of the send's `subject`, the first
      * row's text, when the write refuses before it asks for a row of its own
@@ -352,26 +329,10 @@ export class SendWriter {
      * Inside the note's write: put the rows `items` makes where `to.spot`
      * says, in their order (see {@link send}). Into a note the send makes,
      * the values first, as `Notes.noteWith` writes a note, and the rows
-     * where it answers. Into one there is, the values it does not say
-     * ({@link saidIn}): the frontmatter's keys and then the root's lines
-     * at the root's head (`Placement.rootHead`), and, once the rows are
-     * there, the section's lines at the head of the section they went to,
-     * past its own property lines (`Placement.into`), those of keys it says
-     * already left out; to the note's end, the section's lines are the
-     * root's. Answers what the write leaves, or null when it is refused,
-     * the reason said through the session.
+     * where it answers. Answers what the write leaves, or null when it is
+     * refused, the reason said through the session.
      */
     private placeInNote(draft: LineDraft, session: WriteSession, items: readonly Item[], to: SendTo): Placed | null {
-        const said = saidIn(draft.lines);
-        const values = to.spot === 'end' ? to.values.map(one => one.to === 'section' ? { ...one, to: 'root' as const } : one) : to.values;
-        const missing = to.create ? [] : values.filter(one => !said(one));
-        const keys = missing.filter(one => one.to === 'frontmatter');
-        if (keys.length > 0) {
-            const fmEnd = FrontmatterLineEditor.ensureBlock(draft);
-            FrontmatterLineEditor.applyUpdates(draft, fmEnd, Object.fromEntries(keys.map(one => [one.key, [...one.lines]])));
-        }
-        const root = missing.filter(one => one.to === 'root').flatMap(one => one.lines);
-        if (root.length > 0) draft.put(Placement.rootHead(draft.reading(), root[0]), Block.read(root));
         // Where each row's first line is, once put: the row itself when it
         // was carried, the line marked when it was put new.
         const heads: RowTarget[] = [];
@@ -410,20 +371,6 @@ export class SendWriter {
                 const mark = session.mark(spot.at);
                 heads.push(mark);
                 puts.push({ from: item.from, mark, length: item.block.length });
-            }
-        }
-        const section = missing.filter(one => one.to === 'section');
-        if (section.length > 0 && to.spot !== 'end') {
-            const reading = draft.reading();
-            // The rows went under the heading, so the note has it, and one.
-            const found = Placement.heading(reading, to.spot.heading);
-            if (found.kind !== 'one') throw new UnfollowableDraft(`the heading '${to.spot.heading}' the rows went under is not one`);
-            const own = NoteSections.all(NoteSections.read(reading)).find(one => one.heading?.line === found.heading.line)?.properties.lines ?? [];
-            const lines = section.filter(one => !own.some(line => PropertyKey.same(line.key, one.key))).flatMap(one => one.lines);
-            if (lines.length > 0) {
-                const at = Placement.into(reading, { heading: to.spot.heading, side: 'head' }, lines[0]);
-                if (at.kind !== 'spot') throw new UnfollowableDraft(`the heading '${to.spot.heading}' the rows went under is not one`);
-                draft.put(at.spot, Block.read(lines));
             }
         }
         const blocks: { from: string; range: readonly [number, number] }[] = [];

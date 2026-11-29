@@ -627,7 +627,6 @@ describe('the hub on a row in a move', () => {
     const PREVIEW: SendPreview = {
         rows: [{ task: ROW, lines: LINES }],
         defaults: { note: { text: 'Plan', picked: null }, section: { heading: 'Tasks', level: 2, side: 'head' } },
-        candidates: [],
         links: [],
     };
 

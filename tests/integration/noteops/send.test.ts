@@ -80,7 +80,7 @@ describe('sending a row', () => {
         await writeIndexedTestFile(SRC, ['# 送り元', '- [ ] 設計 @2026-09-29 ^e2e', '    - [ ] 下書き', '    メモ', '- [ ] 残る', ''].join('\n'));
 
         const sent = send('設計', { note: { kind: 'new', path: `${NEW}.md` }, spot: SECTION },
-            [{ key: 'tv-color', to: 'frontmatter', lines: ['tv-color: "blue"'], from: [] }]);
+            [{ key: 'tv-color', to: 'frontmatter', lines: ['tv-color: "blue"'] }]);
 
         expect(sent.result).toEqual({ kind: 'done', note: `${NEW}.md` });
         expect(sent.notices).toHaveLength(1);
@@ -90,35 +90,18 @@ describe('sending a row', () => {
         deleteTestFile(`${NEW}.md`);
     });
 
-    it('to a note there is: only the keys it lacks added, the row at the head of its section', async () => {
+    it('to a note there is: none of the values written, the row at the head of its section', async () => {
         await writeIndexedTestFile(DST, ['---', 'tv-color: "red"', '---', '# 送り先', '', '## Tasks', '- [ ] 前からある', ''].join('\n'));
         await writeIndexedTestFile(SRC, ['1. [ ] 手順 ^s1', '    - [ ] 子', '2. [ ] 次', ''].join('\n'));
 
         const sent = send('手順', { note: { kind: 'existing', path: DST }, spot: SECTION }, [
-            { key: 'tv-color', to: 'frontmatter', lines: ['tv-color: "blue"'], from: [] },
-            { key: 'tags', to: 'frontmatter', lines: ['tags:', '  - e2e'], from: [] },
+            { key: 'tv-color', to: 'frontmatter', lines: ['tv-color: "blue"'] },
+            { key: 'tags', to: 'frontmatter', lines: ['tags:', '  - e2e'] },
         ]);
 
         expect(sent.result).toEqual({ kind: 'done', note: DST });
-        expect(readTestFile(DST)).toBe(['---', 'tv-color: "red"', 'tags:', '  - e2e', '---', '# 送り先', '', '## Tasks', '1. [ ] 手順 ^s1', '    - [ ] 子', '- [ ] 前からある', ''].join('\n'));
+        expect(readTestFile(DST)).toBe(['---', 'tv-color: "red"', '---', '# 送り先', '', '## Tasks', '1. [ ] 手順 ^s1', '    - [ ] 子', '- [ ] 前からある', ''].join('\n'));
         expect(readTestFile(SRC)).toBe([`1. [[${DST.replace(/\.md$/, '')}]]`, '2. [ ] 次', ''].join('\n'));
-    });
-
-    it('with the values it inherits: each in its layer, a heading\'s under the heading the row goes to as spelt, no value as none, what they hide and the frontmatter\'s custom keys none', async () => {
-        deleteTestFile(`${NEW}.md`);
-        await writeIndexedTestFile(SRC, ['---', 'tv-color: red', 'note-only: x', '---', '- area:: lab', '## S', '- area::', "- sq:: 'abc'", '- id:: "123"', '- tv-color:: null', '- [ ] 値', ''].join('\n'));
-
-        const candidates = obsidianEval(`(async () => {
-            const plugin = app.plugins.plugins['obsidian-task-viewer'];
-            const task = plugin.getIndex().getTasks().find(t => t.file === ${JSON.stringify(SRC)} && t.content === '値');
-            const preview = await plugin.getNoteOps().previewSend([task.id]);
-            return JSON.stringify(preview.candidates);
-        })()`) as unknown[];
-        const sent = send('値', { note: { kind: 'new', path: `${NEW}.md` }, spot: SECTION }, candidates);
-
-        expect(sent.result).toEqual({ kind: 'done', note: `${NEW}.md` });
-        expect(readTestFile(`${NEW}.md`)).toBe(['## Tasks', '- tv-color:: null', '- area::', "- sq:: 'abc'", '- id:: "123"', '- [ ] 値', ''].join('\n'));
-        deleteTestFile(`${NEW}.md`);
     });
 
     it('to a heading of its own note: carried in one write, and not told', async () => {
@@ -396,6 +379,51 @@ describe('a row moved from the hub the card\'s menu opens', () => {
             return JSON.stringify({ color: row.cascadeContext?.color ?? null, props: Object.keys(row.cascadeContext?.properties ?? {}).sort() });
         `);
         expect(read).toEqual({ color: 'red', props: ['who', '時給'] });
+        deleteTestFile(`${NEW}.md`);
+    });
+
+    /** Move the row `name` of `SRC` to the new note `NEW`, under `heading` (empty: its end), as the user does: typed in the fields, [Move] clicked. */
+    function moveToNew(name: string, heading: string): void {
+        expect(openDialog(name).open).toBe(true);
+        onDialog<boolean>(`
+            const [note, field] = inputs();
+            note.value = ${JSON.stringify(NEW)};
+            note.dispatchEvent(new Event('input', { bubbles: true }));
+            field.value = ${JSON.stringify(heading)};
+            field.dispatchEvent(new Event('input', { bubbles: true }));
+            await until(() => state().canSend && state().noteSays);
+            await sleep(300);
+            act().click();
+            await until(() => !panel());
+            await sleep(300);
+            return 'true';
+        `);
+    }
+
+    it('to a new note: each value as spelt in its layer, a heading\'s under the heading typed, no value as none, what they hide and the frontmatter\'s custom keys none', async () => {
+        deleteTestFile(`${NEW}.md`);
+        await writeIndexedTestFile(SRC, ['---', 'tv-color: red', 'note-only: x', '---', '- area:: lab', '## S', '- area::', "- sq:: 'abc'", '- id:: "123"', '- tv-color:: null', '- [ ] 値', ''].join('\n'));
+
+        moveToNew('値', 'Tasks');
+
+        expect(readTestFile(`${NEW}.md`)).toBe(['## Tasks', '- tv-color:: null', '- area::', "- sq:: 'abc'", '- id:: "123"', '- [ ] 値', ''].join('\n'));
+        deleteTestFile(`${NEW}.md`);
+    });
+
+    it('to a new note\'s end: the values above the first heading and those under a heading as one layer above the row, a date of one and a time of the other one line, the tags of both', async () => {
+        deleteTestFile(`${NEW}.md`);
+        await writeIndexedTestFile(SRC, ['- tv-start:: 2026-12-01', '- tags:: #a', '- team:: core', '## S', '- tv-start:: 11:00', '- tags:: #b', '- team:: web', '- [ ] 末尾へ', ''].join('\n'));
+
+        moveToNew('末尾へ', '');
+
+        expect(readTestFile(`${NEW}.md`)).toBe(['- tv-start:: 2026-12-01 11:00', '- tags:: #a #b', '- team:: web', '- [ ] 末尾へ', ''].join('\n'));
+        const read = onDialog<{ startDate: unknown; startTime: unknown; tags: unknown; team: unknown } | null>(`
+            const task = () => plugin.getIndex().getTasks().find(t => t.file === ${JSON.stringify(`${NEW}.md`)} && t.content === '末尾へ');
+            await until(() => task());
+            const cc = task().cascadeContext ?? {};
+            return JSON.stringify({ startDate: cc.startDate, startTime: cc.startTime, tags: cc.tags, team: cc.properties?.team?.value?.text });
+        `);
+        expect(read).toEqual({ startDate: '2026-12-01', startTime: '11:00', tags: ['a', 'b'], team: 'web' });
         deleteTestFile(`${NEW}.md`);
     });
 
