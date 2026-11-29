@@ -327,14 +327,10 @@
     border: 1px dashed var(--tv-text-faint);
 }
 
-/* --- A custom property's row: the key, then the field, its menu button
- * (…) over the field's end (`_form.css`). The key is cut short. --- */
-.task-hub__prop-label {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-}
-
+/* --- A custom property's row: the key, marked with its value's type's icon
+ * as a built-in's label is (`.tv-form__label--with-icon`), then the field,
+ * its menu button (…) over the field's end (`_form.css`). The key is cut
+ * short in what the icon leaves of the label. --- */
 .task-hub__prop-key {
     min-width: 0;
     overflow: hidden;
