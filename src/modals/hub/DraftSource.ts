@@ -1,6 +1,6 @@
 import { t } from '../../i18n';
 import type { DraftMark, RowDraft, RowDraftRefusal } from '../../services/data/RowDraft';
-import { refusalText } from '../../services/operations/WriteAnswer';
+import { refusalClause } from '../../services/core/RefusalClause';
 import { SubtreeFrame } from '../../services/persistence/utils/SubtreeFrame';
 import type { OpenSource, SeatRow, SeatView, SourceOpening, SourceSeat } from './TaskHubSource';
 
@@ -26,19 +26,23 @@ export interface DraftSourceHost {
     edited(): void;
 }
 
-/** What a refusal of a draft is said of: the note and the row a write refused for it would name, and what is said of a property's lines where the source does not open on the draft. */
+/** What a refusal of a draft is said of: the row a write refused for it would name, and what is said of a property's lines where the source does not open on the draft. */
 export interface DraftRefused {
-    file: string;
     subject: string;
     /** One level of indentation (`ObsidianConfig.indentUnit`): whether the source opens on the draft is read with it. */
     unit: string;
-    /** What is said of a property's lines, `key` and `line` as {@link draftRefusal} says them, where the source does not open on the draft. */
-    shut(vars: { key: string; line: string }): string;
+    /**
+     * What is said of a property's lines, `key` and `line` as
+     * {@link draftRefusal} says them, where the source does not open on the
+     * draft; none, they are mended in the source all the same (a draft whose
+     * lines the source always opens on).
+     */
+    shut?(vars: { key: string; line: string }): string;
 }
 
 /**
  * Why `draft` did not take a change in, as a write refused for it is said
- * (`refusalText`). A property's lines are told by where they stand under
+ * (`refusalNotice`). A property's lines are told by where they stand under
  * the row (`RowDraft.offsetOf`): the draft's lines are on no disk, and the
  * row's line in a note is not where they would be found. They are mended
  * in the source, or, where the source does not open on the draft, as the
@@ -48,9 +52,11 @@ export function draftRefusal(draft: RowDraft, refused: RowDraftRefusal, about: D
     if (refused.kind === 'not-task') return t('modal.hub.source.notTask');
     if (refused.kind === 'property') {
         const vars = { key: refused.key, line: String(draft.offsetOf(refused.line)) };
-        return SubtreeFrame.open(draft.subtree(), about.unit).open ? t('modal.hub.source.refusedProperty', vars) : about.shut(vars);
+        const { shut } = about;
+        if (shut && !SubtreeFrame.open(draft.subtree(), about.unit).open) return shut(vars);
+        return t('modal.hub.source.refusedProperty', vars);
     }
-    return refusalText({ file: about.file, reason: refused, subject: about.subject });
+    return t('notice.notWritten', { reason: refusalClause(refused), subject: about.subject });
 }
 
 /** The source as it is open on the draft, and the mark its drafts are taken in on. */

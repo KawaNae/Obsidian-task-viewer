@@ -80,7 +80,7 @@ const REAL = new CreatePlaces({ internalPlugins: { getPluginById: () => null } }
  * every other answer is to the last asking of the place the host made: under
  * a row (`facts`), or read again after a refusal (`readPlace`).
  */
-function rig(seed: ConstructorParameters<typeof DraftHost>[1] = {}, place: CreatePlace | null = PLACE) {
+function rig(seed: ConstructorParameters<typeof DraftHost>[1] = {}, place: CreatePlace | null = PLACE, { settings = DEFAULT_SETTINGS, unit = '\t' } = {}) {
     const answers: ((read: PlaceFacts | PlaceRead) => void)[] = [];
     const writes: ((answer: WriteAnswer) => void)[] = [];
     const rows: NewRow[] = [];
@@ -95,13 +95,14 @@ function rig(seed: ConstructorParameters<typeof DraftHost>[1] = {}, place: Creat
         }),
     };
     const readPlace = vi.fn((_at: CreatePlace) => new Promise<PlaceRead>(resolve => { answers.push(resolve as (read: PlaceFacts | PlaceRead) => void); }));
-    const host = new DraftHost(place, seed, { places, readPlace, settings: () => DEFAULT_SETTINGS, indentUnit: () => '\t' });
-    const form: HubForm & { said: (string | null)[]; place: (readonly FormIssue<never>[])[] } = {
+    const host = new DraftHost(place, seed, { places, readPlace, settings: () => settings, indentUnit: () => unit });
+    const form: HubForm & { said: (string | null)[]; place: (readonly FormIssue<never>[])[]; put: (string | null)[] } = {
         said: [],
         place: [],
+        put: [],
         refresh: vi.fn(() => { told.push('form'); }),
         showShut: vi.fn(() => { told.push(`shut:${host.shut() !== null}`); }),
-        sayPut: vi.fn(),
+        sayPut(refusal) { this.put.push(refusal); },
         sayWrite(refusal) { this.said.push(refusal); },
         sayPlace(issues) { this.place.push(issues); },
         showDraft: vi.fn(() => { told.push(`draft:${host.canCreate()}:${host.creating()}`); }),
@@ -411,8 +412,104 @@ describe('DraftHost', () => {
         expect(r.host.changed()).toBe(false);
     });
 
+    it('says it was given something while a child line says other than it opened with, as many lines as before', async () => {
+        const r = rig({ content: '会議', color: 'red' });
+        r.open();
+        await r.answer();
+        expect(r.host.changed()).toBe(false);
+        void r.host.put({ color: 'blue' });
+        expect(r.host.changed()).toBe(true);
+        void r.host.put({ color: 'red' });
+        expect(r.host.changed()).toBe(false);
+    });
+
     it('has no row to open', () => {
         expect(rig().host.openSource).toBeNull();
+    });
+});
+
+describe('DraftHost holding the task as its lines', () => {
+    it('reads a date block typed in the name as the start, gone from the name, as a written line reads it', async () => {
+        const r = rig();
+        r.open();
+        await r.answer();
+        expect(r.host.put({ content: '会議 @2031-01-20T10:00' })).toBe(true);
+        expect(r.host.task()).toMatchObject({ content: '会議', startDate: '2031-01-20', startTime: '10:00' });
+        r.host.create();
+        expect(r.rows[0]).toEqual({ line: '- [ ] 会議 @2031-01-20T10:00' });
+    });
+
+    it('writes the property lines in the order the fields gave them', async () => {
+        const r = rig({ content: '順' });
+        r.open();
+        await r.answer();
+        void r.host.put({ properties: byKey({ area: { type: 'text', text: 'lab', spelling: 'lab' } }) });
+        void r.host.put({ tags: ['plan'] });
+        void r.host.put({ color: 'red' });
+        r.host.create();
+        expect(r.rows[0]).toEqual({ line: '- [ ] 順', children: ['\t- area:: lab', '\t- tags:: #plan', '\t- tv-color:: red'] });
+    });
+
+    it('writes the property lines a level of the vault\'s unit under the line: spaces where it indents with spaces', async () => {
+        const r = rig({ content: '空白', color: 'red' }, PLACE, { unit: '    ' });
+        r.open();
+        await r.answer();
+        r.host.create();
+        expect(r.rows[0]).toEqual({ line: '- [ ] 空白', children: ['    - tv-color:: red'] });
+    });
+
+    it('reads the name as a name where the settings read Day Planner\'s and Tasks\' notations: the name and the date fields take', async () => {
+        const settings = { ...DEFAULT_SETTINGS, enableDayPlanner: true, enableTasksPlugin: true };
+        const r = rig({}, PLACE, { settings });
+        r.open();
+        await r.answer();
+        expect(r.host.put({ content: '10:00 - 11:00 会議' })).toBe(true);
+        expect(r.host.task()).toMatchObject({ content: '10:00 - 11:00 会議', parserId: 'tv-inline' });
+        expect(r.host.task().isReadOnly).toBeFalsy();
+        expect(r.host.put({ startDate: '2031-01-20' })).toBe(true);
+        expect(r.host.put({ content: '会議 📅 2031-01-21' })).toBe(true);
+        expect(r.host.task()).toMatchObject({ content: '会議 📅 2031-01-21', startDate: '2031-01-20', parserId: 'tv-inline' });
+        expect(r.host.task().due).toBeUndefined();
+        r.host.create();
+        expect(r.rows[0]).toEqual({ line: '- [ ] 会議 📅 2031-01-21 @2031-01-20' });
+    });
+
+    it('keeps its lines as the place moves and as the place is read again: what it inherits alone changes', async () => {
+        const r = rig({ content: '会議', color: 'red' });
+        r.open();
+        await r.answer();
+        const own = r.host.task();
+        r.host.answered(to({ path: 'other.md', inherits: { startDate: '2031-02-01' } }));
+        expect(r.host.task()).toMatchObject({ content: own.content, color: 'red', file: 'other.md', cascadeContext: { startDate: '2031-02-01' } });
+        r.host.reading();
+        r.host.answered(to({ path: 'other.md', inherits: { startDate: '2031-02-02', color: 'blue' } }));
+        expect(r.host.task()).toMatchObject({ content: own.content, color: 'red', cascadeContext: { startDate: '2031-02-02', color: 'blue' } });
+        expect(r.host.changed()).toBe(true);
+        r.host.create();
+        expect(r.rows[0]).toEqual({ line: '- [ ] 会議', children: ['\t- tv-color:: red'] });
+    });
+
+    it('refuses a value holding a line break, which no line holds: why said under the field, the field shows the draft\'s value again, the draft as it was', async () => {
+        const r = rig({ content: '会議' });
+        r.open();
+        await r.answer();
+        for (const updates of [{ content: '会議\n次' }, { properties: byKey({ memo: { type: 'text', text: 'a\rb', spelling: 'a\rb' } }) }]) {
+            expect(r.host.put(updates)).toBe('dropped');
+            expect(r.form.put.at(-1)).toBe(refusalText(null));
+            expect(r.host.task().content).toBe('会議');
+            expect(r.host.changed()).toBe(false);
+        }
+        expect(r.host.put({ content: '電話' })).toBe(true);
+        expect(r.form.put.at(-1)).toBeNull();
+    });
+
+    it('draws the card from its own rows: the task, by its name, where the place puts it', async () => {
+        const r = rig({ content: '会議' });
+        r.open();
+        await r.answer(daily({ inherits: { color: 'red' } }));
+        const rows = r.host.cardRows();
+        expect(rows(r.host.task().id)).toMatchObject({ content: '会議', file: '2031-01-15.md', cascadeContext: { color: 'red' } });
+        expect(rows('other')).toBeUndefined();
     });
 });
 
