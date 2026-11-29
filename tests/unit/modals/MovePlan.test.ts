@@ -1,0 +1,438 @@
+import { describe, it, expect } from 'vitest';
+import { FileParsePipeline } from '../../../src/services/parsing/FileParsePipeline';
+import { namesOutsideIndex } from '../../../src/services/core/RowNames';
+import { inheritanceAt } from '../../../src/services/data/Inheritance';
+import { RowDraft } from '../../../src/services/data/RowDraft';
+import type { PlaceAnswer, PlaceFound } from '../../../src/services/data/NotePlaces';
+import { TaskUpdateBuilder } from '../../../src/modals/form/TaskUpdateBuilder';
+import { MovePlans, type MoveChoice, type MoveKey, type MovePlace, type MovePlan, type MoveRow, type MoveStep } from '../../../src/modals/hub/MovePlan';
+import { DEFAULT_SETTINGS, type Task } from '../../../src/types';
+
+/**
+ * The plan of a move: which keys are rows, what the draft is filled with,
+ * and each key's choice and remembered value, as the place changes and the
+ * draft is typed in. The row is read of a note as the index reads it, the
+ * places are what a line put there inherits (`inheritanceAt`), and each
+ * change the plan answers is taken into a real draft of the row
+ * (`RowDraft`), read again as the plan's next input.
+ */
+
+const S = DEFAULT_SETTINGS;
+const FILE = 'here.md';
+
+/** Where the row stands: a note's dates, and a section's style, property and tags. */
+const HERE = [
+    '---',
+    'tv-start: 2026-11-01T10:00',
+    'tv-due: 2026-11-05',
+    '---',
+    '## Here',
+    '- tv-color:: red',
+    '- tv-linestyle:: dotted',
+    '- tv-mask:: m1',
+    '- team:: a',
+    '- tags:: #lost #shared',
+    '',
+    '- [ ] Row',
+    '',
+    '## Bare',
+    '',
+    '- [ ] Plain',
+    '',
+];
+
+/** Where it goes: another note's end, its section's values, and tags one of which the row had. */
+const THERE = [
+    '---',
+    'tv-end: 2026-11-20T18:00',
+    'tags: [shared, added]',
+    '---',
+    '## There',
+    '- tv-color:: blue',
+    '- tv-linestyle:: dashed',
+    '- tv-mask:: m2',
+    '- team:: b',
+    '- area:: x',
+    '',
+];
+
+function section(heading: string) {
+    return { heading, level: 2, side: S.sectionSide };
+}
+
+/** What a line put under `heading` of `lines` (the end for none) inherits there. */
+function placeIn(lines: readonly string[], heading?: string): MovePlace {
+    return { kind: 'note', inheritance: inheritanceAt(lines, heading ? section(heading) : 'end', S, 'there.md') };
+}
+
+/**
+ * A move of the row `content` of `lines`: the plan, a draft of the row each
+ * change the plan answers is taken into, and the draft read again by the
+ * plan after each, which it answers nothing new of (it read the change as
+ * it put it).
+ */
+function rig(lines: readonly string[], content: string) {
+    const saved = FileParsePipeline.parse(FILE, [...lines], S, namesOutsideIndex(FILE)).tasks.find(task => task.content === content)!;
+    const draft = RowDraft.of({ task: saved, lines }, S, '\t');
+    let plan: MovePlan = MovePlans.start(saved);
+    const take = (step: MoveStep): Partial<Task> | null => {
+        if (step.updates) expect(draft.apply(step.updates)).toBeNull();
+        plan = step.plan;
+        const read = MovePlans.drafted(plan, draft.task());
+        expect(read.memory).toBe(plan.memory);
+        plan = read;
+        return step.updates;
+    };
+    return {
+        draft,
+        saved,
+        task: () => draft.task(),
+        moved: (place: MovePlace) => take(MovePlans.moved(plan, draft.task(), place)),
+        choose: (key: MoveKey, choice: MoveChoice) => take(MovePlans.choose(plan, draft.task(), key, choice)),
+        chooseAll: (choice: MoveChoice) => take(MovePlans.chooseAll(plan, draft.task(), choice)),
+        /** A field's change, as the fields hand it on. */
+        typed: (updates: Partial<Task> | null) => {
+            expect(updates).not.toBeNull();
+            expect(draft.apply(updates!)).toBeNull();
+            plan = MovePlans.drafted(plan, draft.task());
+        },
+        shown: () => MovePlans.shown(plan, draft.task()),
+        row: (key: MoveKey): MoveRow | undefined => MovePlans.shown(plan, draft.task()).rows.find(row => row.key === key),
+        /** The row's child lines as the draft has them, dedented. */
+        children: () => draft.subtree().slice(1).map(line => line.trim()),
+    };
+}
+
+/** The rows as key, kind and choice; a tag's as whether the draft holds it. */
+function brief(rows: readonly MoveRow[]) {
+    return rows.map(row => row.type === 'tag' ? [row.key, row.kind, row.held] : [row.key, row.kind, row.choice]);
+}
+
+const DATE_KEYS = ['startDate', 'startTime', 'endDate', 'endTime', 'due'] as const;
+
+describe('which keys are rows, and what the draft is filled with', () => {
+    it('a key the row had a value of in effect, the place giving another, is a row filled with that value', () => {
+        const m = rig(HERE, 'Row');
+        m.moved(placeIn(THERE, 'There'));
+        expect(brief(m.shown().rows)).toEqual([
+            ['startDate', 'choice', 'current'],
+            ['startTime', 'choice', 'current'],
+            ['endDate', 'fact', 'destination'],
+            ['endTime', 'fact', 'destination'],
+            ['due', 'choice', 'current'],
+            ['color', 'choice', 'current'],
+            ['linestyle', 'choice', 'current'],
+            ['mask', 'choice', 'current'],
+            ['prop:team', 'choice', 'current'],
+            ['prop:area', 'choice', 'current'],
+            ['tag:lost', 'fact', true],
+        ]);
+        const task = m.task();
+        expect([task.startDate, task.startTime, task.endDate, task.endTime, task.due]).toEqual(['2026-11-01', '10:00', undefined, undefined, '2026-11-05']);
+        expect([task.color, task.linestyle, task.mask]).toEqual(['red', 'dotted', 'm1']);
+        expect(task.properties.team.value).toMatchObject({ type: 'text', text: 'a' });
+        expect(task.tags).toEqual(['lost']);
+        expect(m.task().content).toBe('Row');
+    });
+
+    it('a row of a key the row had a value of says it, and what the place gives', () => {
+        const m = rig(HERE, 'Row');
+        m.moved(placeIn(THERE, 'There'));
+        expect(m.row('color')).toMatchObject({ current: { kind: 'value', value: 'red' }, destination: { kind: 'value', value: 'blue', source: 'section' } });
+        expect(m.row('prop:team')).toMatchObject({ name: 'team', current: { kind: 'value', value: { text: 'a' } }, destination: { kind: 'value', value: { text: 'b' } } });
+        expect(m.row('startDate')).toMatchObject({ current: { kind: 'value', value: '2026-11-01' }, destination: { kind: 'none' } });
+    });
+
+    it('a key the row had none of, the place giving a value, is a row filled with no value, written as the field\'s menu writes it, where the key may say no value', () => {
+        const m = rig(HERE, 'Plain');
+        m.moved(placeIn(THERE, 'There'));
+        const rows = m.shown().rows;
+        for (const key of ['color', 'linestyle', 'mask', 'prop:team', 'prop:area'] as const) {
+            expect(rows.find(row => row.key === key)).toMatchObject({ kind: 'choice', choice: 'current', current: { kind: 'noValue' } });
+        }
+        const task = m.task();
+        expect([task.color, task.linestyle, task.mask]).toEqual([null, null, null]);
+        expect(task.properties.team.value.type).toBe('null');
+        expect(m.children()).toEqual(['- tv-color::', '- tv-linestyle::', '- tv-mask::', '- team::', '- area::']);
+        // The same as the menu's "no value" item writes on each.
+        const menu = rig(HERE, 'Plain');
+        for (const field of ['color', 'linestyle', 'mask'] as const) menu.typed(TaskUpdateBuilder.styleHidden(menu.task(), field));
+        menu.typed(TaskUpdateBuilder.customProperties(menu.task(), {
+            team: { key: 'team', value: { type: 'null', spelling: '' } },
+            area: { key: 'area', value: { type: 'null', spelling: '' } },
+        }));
+        expect(m.children()).toEqual(menu.children());
+    });
+
+    it('a date, a time or a due the place gives and the row had none of is a row that says so, filled with nothing', () => {
+        const m = rig(HERE, 'Plain');
+        m.moved(placeIn(THERE, 'There'));
+        expect(m.row('endDate')).toMatchObject({ kind: 'fact', choice: 'destination', current: { kind: 'none' }, destination: { kind: 'value', value: '2026-11-20' } });
+        expect(m.row('endTime')).toMatchObject({ kind: 'fact', current: { kind: 'none' }, destination: { kind: 'value', value: '18:00' } });
+        const plain = rig(['- [ ] Lone', ''], 'Lone');
+        plain.moved(placeIn(HERE, 'Here'));
+        expect(brief(plain.shown().rows).filter(([key]) => (DATE_KEYS as readonly string[]).includes(key as string))).toEqual([
+            ['startDate', 'fact', 'destination'],
+            ['startTime', 'fact', 'destination'],
+            ['due', 'fact', 'destination'],
+        ]);
+        expect([plain.task().startDate, plain.task().startTime, plain.task().due].filter(Boolean)).toEqual([]);
+    });
+
+    it('a key the row has a value of its own of is no row, whatever the place gives', () => {
+        const lines = [...HERE.slice(0, 11), '- [ ] Own #lost @2026-11-09T09:00>>2026-11-30', '\t- tv-color:: green', '\t- tv-mask::', '\t- team:: own', '\t- area:: mine', ''];
+        const m = rig(lines, 'Own #lost');
+        expect([m.saved.startDate, m.saved.startTime, m.saved.due, m.saved.color, m.saved.mask]).toEqual(['2026-11-09', '09:00', '2026-11-30', 'green', null]);
+        m.moved(placeIn(THERE, 'There'));
+        expect(brief(m.shown().rows)).toEqual([
+            ['endDate', 'fact', 'destination'],
+            ['endTime', 'fact', 'destination'],
+            ['linestyle', 'choice', 'current'],
+        ]);
+        expect(m.children()).toEqual(['- tv-color:: green', '- tv-mask::', '- team:: own', '- area:: mine', '- tv-linestyle:: dotted']);
+    });
+
+    it('a key whose value in effect is what the place gives is no row: no value and nothing count as one', () => {
+        const lines = ['---', 'tv-mask: m0', '---', '## H', '- tv-mask::', '- tv-color:: red', '- area::', '- tags:: #t', '', '- [ ] Row', ''];
+        const same = ['## S', '- tv-color:: red', '- tags:: #t', '', '## T', '- tv-color:: red', '- tags:: #t', '- area::', '- tv-linestyle::', ''];
+        for (const heading of ['S', 'T']) {
+            const m = rig(lines, 'Row');
+            expect(m.moved(placeIn(same, heading))).toBeNull();
+            expect(m.shown()).toEqual({ rows: [], added: [], newNote: false });
+        }
+    });
+
+    it('a tag the place adds is no row: it is said as added, unless the draft has it of its own', () => {
+        const m = rig(HERE, 'Row');
+        m.moved(placeIn(THERE, 'There'));
+        expect(m.shown().added).toEqual(['added']);
+        expect(m.row('tag:shared')).toBeUndefined();
+        m.typed(TaskUpdateBuilder.tags(m.task(), [...m.task().tags, 'added']));
+        expect(m.shown().added).toEqual([]);
+        expect(m.row('tag:added')).toBeUndefined();
+    });
+
+    it('a place the index does not read gives nothing: every key the row inherits is a row, and is written', () => {
+        const m = rig(HERE, 'Row');
+        m.moved(placeIn(['---', 'tv-ignore: true', 'tv-color: blue', '---', '## Tasks', ''], 'Tasks'));
+        expect(brief(m.shown().rows)).toEqual([
+            ['startDate', 'choice', 'current'],
+            ['startTime', 'choice', 'current'],
+            ['due', 'choice', 'current'],
+            ['color', 'choice', 'current'],
+            ['linestyle', 'choice', 'current'],
+            ['mask', 'choice', 'current'],
+            ['prop:team', 'choice', 'current'],
+            ['tag:lost', 'fact', true],
+            ['tag:shared', 'fact', true],
+        ]);
+        expect(m.children()).toEqual(['- tv-color:: red', '- tv-linestyle:: dotted', '- tv-mask:: m1', '- tags:: #lost #shared', '- team:: a']);
+        expect(m.task().startDate).toBe('2026-11-01');
+    });
+
+    it('a new note has no rows and fills nothing', () => {
+        const m = rig(HERE, 'Row');
+        expect(m.moved({ kind: 'newNote' })).toBeNull();
+        expect(m.shown()).toEqual({ rows: [], added: [], newNote: true });
+        expect(m.draft.subtree()).toEqual(m.saved.subtreeLines);
+    });
+
+    it('where the row stands, no key is a row', () => {
+        const m = rig(HERE, 'Row');
+        expect(m.shown().rows).toEqual([]);
+        expect(m.moved(placeIn(HERE, 'Here'))).toBeNull();
+        expect(m.shown().rows).toEqual([]);
+    });
+});
+
+describe('the place changes', () => {
+    it('a key that stops being a row loses the value it is filled with, and keeps one typed otherwise', () => {
+        const m = rig(HERE, 'Row');
+        m.moved(placeIn(THERE, 'There'));
+        m.typed(TaskUpdateBuilder.styleField(m.task(), 'color', 'green'));
+        m.moved(placeIn(HERE, 'Here'));
+        expect(m.shown().rows).toEqual([]);
+        expect(m.children()).toEqual(['- tv-color:: green']);
+        expect(m.task().startDate || undefined).toBeUndefined();
+        expect(m.task().tags).toEqual([]);
+    });
+
+    it('a key the place gives the same of stops being a row, the others staying', () => {
+        const m = rig(HERE, 'Row');
+        m.moved(placeIn(THERE, 'There'));
+        const halfway = ['---', 'tv-start: 2026-11-01T10:00', 'tv-due: 2026-11-05', '---', '## H', '- tv-color:: red', ''];
+        m.moved(placeIn(halfway, 'H'));
+        expect(brief(m.shown().rows)).toEqual([
+            ['linestyle', 'choice', 'current'],
+            ['mask', 'choice', 'current'],
+            ['prop:team', 'choice', 'current'],
+            ['tag:lost', 'fact', true],
+            ['tag:shared', 'fact', true],
+        ]);
+        expect(m.children()).toEqual(['- tv-linestyle:: dotted', '- tv-mask:: m1', '- tags:: #lost #shared', '- team:: a']);
+    });
+
+    it('a key that is a row again comes back as it was chosen', () => {
+        const m = rig(HERE, 'Row');
+        const there = placeIn(THERE, 'There');
+        m.moved(there);
+        m.choose('color', 'destination');
+        m.moved(placeIn(HERE, 'Here'));
+        m.moved(there);
+        expect(m.row('color')).toMatchObject({ choice: 'destination', current: { kind: 'value', value: 'red' } });
+        expect(m.task().color).toBeUndefined();
+        expect(m.row('linestyle')).toMatchObject({ choice: 'current' });
+        expect(m.task().linestyle).toBe('dotted');
+    });
+
+    it('a value typed while the key is a row comes back with it', () => {
+        const m = rig(HERE, 'Row');
+        const there = placeIn(THERE, 'There');
+        m.moved(there);
+        m.typed(TaskUpdateBuilder.customProperties(m.task(), { ...m.task().properties, team: { key: 'team', value: { type: 'text', text: 'c', spelling: 'c' } } }));
+        m.choose('prop:team', 'destination');
+        m.moved({ kind: 'newNote' });
+        m.moved(there);
+        expect(m.row('prop:team')).toMatchObject({ choice: 'destination', current: { kind: 'value', value: { text: 'c' } } });
+        m.choose('prop:team', 'current');
+        expect(m.task().properties.team.value).toMatchObject({ text: 'c' });
+    });
+
+    it('a key that becomes a row with a value of the draft\'s own keeps it, as current', () => {
+        const m = rig(HERE, 'Plain');
+        m.typed(TaskUpdateBuilder.styleField(m.task(), 'color', 'green'));
+        m.moved(placeIn(THERE, 'There'));
+        expect(m.row('color')).toMatchObject({ choice: 'current', current: { kind: 'value', value: 'green' } });
+        expect(m.task().color).toBe('green');
+    });
+
+    it('a new note takes out what the rows were filled with', () => {
+        const m = rig(HERE, 'Row');
+        m.moved(placeIn(THERE, 'There'));
+        m.moved({ kind: 'newNote' });
+        expect(m.draft.subtree()).toEqual(m.saved.subtreeLines);
+    });
+});
+
+describe('the choice and the value remembered', () => {
+    it('"destination" takes the value out, and "current" writes it back', () => {
+        const m = rig(HERE, 'Row');
+        m.moved(placeIn(THERE, 'There'));
+        m.choose('mask', 'destination');
+        expect(m.task().mask).toBeUndefined();
+        expect(m.row('mask')).toMatchObject({ choice: 'destination', current: { kind: 'value', value: 'm1' } });
+        m.choose('mask', 'current');
+        expect(m.task().mask).toBe('m1');
+    });
+
+    it('a no value it is filled with comes back as no value', () => {
+        const m = rig(HERE, 'Plain');
+        m.moved(placeIn(THERE, 'There'));
+        m.choose('prop:area', 'destination');
+        expect(m.task().properties.area).toBeUndefined();
+        m.choose('prop:area', 'current');
+        expect(m.children()).toContain('- area::');
+    });
+
+    it('a value typed is remembered, and so is it once emptied', () => {
+        const m = rig(HERE, 'Row');
+        m.moved(placeIn(THERE, 'There'));
+        m.typed(TaskUpdateBuilder.styleField(m.task(), 'color', 'pink'));
+        expect(m.row('color')).toMatchObject({ choice: 'current', current: { kind: 'value', value: 'pink' } });
+        m.choose('color', 'destination');
+        m.choose('color', 'current');
+        expect(m.task().color).toBe('pink');
+        m.typed(TaskUpdateBuilder.styleField(m.task(), 'color', ''));
+        expect(m.row('color')).toMatchObject({ choice: 'destination', current: { kind: 'value', value: 'pink' } });
+        m.choose('color', 'current');
+        expect(m.task().color).toBe('pink');
+    });
+
+    it('a custom property emptied as the field writes it with nothing above it is current, of no value', () => {
+        const lines = ['## H', '- team:: a', '', '- [ ] Row', ''];
+        const m = rig(lines, 'Row');
+        m.moved(placeIn(['## T', ''], 'T'));
+        expect(m.row('prop:team')).toMatchObject({ choice: 'current', current: { kind: 'value' } });
+        m.typed(TaskUpdateBuilder.customProperties(m.task(), { team: { key: 'team', value: { type: 'null', spelling: '' } } }));
+        expect(m.row('prop:team')).toMatchObject({ kind: 'choice', choice: 'current', current: { kind: 'noValue' } });
+    });
+
+    it('a date\'s fact row typed in is a row with a choice, and a fact again once emptied or left to the place', () => {
+        const m = rig(HERE, 'Row');
+        m.moved(placeIn(THERE, 'There'));
+        m.typed({ endDate: '2026-11-25' });
+        expect(m.row('endDate')).toMatchObject({ kind: 'choice', choice: 'current', current: { kind: 'value', value: '2026-11-25' } });
+        m.typed({ endDate: undefined });
+        expect(m.row('endDate')).toMatchObject({ kind: 'fact', choice: 'destination' });
+        m.typed({ endDate: '2026-11-26' });
+        m.choose('endDate', 'destination');
+        expect(m.task().endDate).toBeUndefined();
+        expect(m.row('endDate')).toMatchObject({ kind: 'fact', current: { kind: 'value', value: '2026-11-26' } });
+    });
+
+    it('every row chosen at once', () => {
+        const m = rig(HERE, 'Row');
+        m.moved(placeIn(THERE, 'There'));
+        m.typed({ endDate: '2026-11-25' });
+        m.chooseAll('destination');
+        expect(m.draft.subtree()).toEqual(m.saved.subtreeLines);
+        expect(m.shown().rows.every(row => row.type === 'tag' ? !row.held : row.choice === 'destination')).toBe(true);
+        m.chooseAll('current');
+        const task = m.task();
+        expect([task.startDate, task.endDate, task.color, task.tags]).toEqual(['2026-11-01', '2026-11-25', 'red', ['lost']]);
+        expect(m.row('endTime')).toMatchObject({ kind: 'fact' });
+    });
+});
+
+describe('tags', () => {
+    it('a tag the place does not give is written as it goes there, and taken out by its ×, it stays out as the place changes', () => {
+        const m = rig(HERE, 'Row');
+        m.moved(placeIn(THERE, 'There'));
+        expect(m.task().tags).toEqual(['lost']);
+        m.typed(TaskUpdateBuilder.tags(m.task(), m.task().tags.filter(tag => tag !== 'lost')));
+        expect(m.row('tag:lost')).toMatchObject({ held: false });
+        m.moved(placeIn(['## Other', '- tags:: #shared', ''], 'Other'));
+        expect(m.task().tags).toEqual([]);
+        expect(m.row('tag:lost')).toMatchObject({ held: false });
+        m.chooseAll('current');
+        expect(m.task().tags).toEqual(['lost']);
+        m.chooseAll('destination');
+        expect(m.task().tags).toEqual([]);
+    });
+
+    it('a tag the name holds stays with it', () => {
+        const m = rig(HERE, 'Row');
+        m.moved(placeIn(THERE, 'There'));
+        m.typed({ content: 'Row #lost' });
+        m.chooseAll('destination');
+        expect(m.task().tags).toEqual(['lost']);
+    });
+});
+
+describe('the place the fields answer', () => {
+    const base = {
+        path: 'there.md',
+        to: { note: { kind: 'existing', path: 'there.md' }, spot: section('There') },
+        heading: null,
+        headings: ['There'],
+        ignored: false,
+        inherits: { color: 'blue' },
+    } as const;
+    const existing: PlaceFound = { ...base, kind: 'existing', lines: THERE };
+
+    it('a place in a note is what a line put there inherits', () => {
+        expect(MovePlans.placeOf({ kind: 'to', place: existing })).toEqual({ kind: 'note', inheritance: { inherits: { color: 'blue' }, inheritedFrom: undefined } });
+    });
+
+    it('a note not there yet is a new note', () => {
+        const made: PlaceFound = { ...base, kind: 'new', by: 'name', folderMade: null, namesakes: [], seed: 'empty' };
+        expect(MovePlans.placeOf({ kind: 'to', place: made })).toEqual({ kind: 'newNote' });
+    });
+
+    it('no one place is none: the plan stays where it last went', () => {
+        const many: PlaceAnswer = { kind: 'to', place: { ...existing, heading: { kind: 'many', count: 2 } } };
+        expect(MovePlans.placeOf(many)).toBeNull();
+        expect(MovePlans.placeOf({ kind: 'unread' })).toBeNull();
+        expect(MovePlans.placeOf({ kind: 'ambiguous', name: 'x', files: [] })).toBeNull();
+    });
+});
