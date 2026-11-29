@@ -257,6 +257,17 @@ describe('a new row with its properties, put where each write puts a row', () =>
         expect(contents.get(FILE)!.split('\n')).toEqual(['# n', '## Tasks', '- [ ] 見出し', '- [ ] 既存', '', '## Last', 'text', '- [ ] 末尾', '']);
     });
 
+    it('is written as it is, a bullet, past an ordered item and at the head of an ordered row\'s children', async () => {
+        const { contents, session } = await open(['## Tasks', '1. [ ] a', '2. [ ] P', '']);
+
+        expect((await session.ops.putInNote(FILE, { heading: 'Tasks', level: 2, side: 'end' }, { line: '- [ ] 末尾' })).written).toBe(true);
+        await session.settle(FILE);
+        expect((await session.ops.insertLine(idOf(session, 'P'), { line: '- [ ] 子' }, 'firstChild')).written).toBe(true);
+        await session.settle(FILE);
+
+        expect(contents.get(FILE)!.split('\n')).toEqual(['## Tasks', '1. [ ] a', '2. [ ] P', '\t- [ ] 子', '- [ ] 末尾', '']);
+    });
+
     it('is told by its text, the spaces around it aside, when it is refused', async () => {
         const { session } = await open(['## Tasks', '- [ ] a', '## Tasks', '']);
 

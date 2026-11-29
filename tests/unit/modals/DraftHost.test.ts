@@ -16,6 +16,7 @@ import { refusalText, type WriteAnswer } from '../../../src/services/operations/
 import type { FormIssue } from '../../../src/modals/form/FormIssue';
 import { DEFAULT_SETTINGS } from '../../../src/types/Settings';
 import { t } from '../../../src/i18n';
+import { byKey } from '../helpers/properties';
 
 // A daily note's path is its day as the daily notes' format names it.
 vi.mock('obsidian', async () => {
@@ -377,6 +378,36 @@ describe('DraftHost', () => {
         r.host.create();
         await r.write({ written: false, refused: REFUSED });
         await r.answer(daily({ inherits: { color: 'blue' } }));
+        expect(r.host.changed()).toBe(false);
+    });
+
+    it('says it was given nothing once a style given is taken back, one said to be none among them', async () => {
+        const r = rig();
+        r.open();
+        await r.answer();
+        void r.host.put({ linestyle: 'dashed', mask: null });
+        expect(r.host.changed()).toBe(true);
+        void r.host.put({ linestyle: undefined, mask: undefined });
+        expect(r.host.changed()).toBe(false);
+    });
+
+    it('says it was given nothing once a property given is taken back', async () => {
+        const r = rig({ content: '会議' });
+        r.open();
+        await r.answer();
+        void r.host.put({ properties: byKey({ owner: { type: 'text', text: 'me', spelling: 'me' } }) });
+        expect(r.host.changed()).toBe(true);
+        void r.host.put({ properties: {} });
+        expect(r.host.changed()).toBe(false);
+    });
+
+    it('says it was given nothing once a tag given is taken back, the name\'s own tags aside', async () => {
+        const r = rig({ content: '会議 #work' });
+        r.open();
+        await r.answer();
+        void r.host.put({ tags: ['work', 'plan'] });
+        expect(r.host.changed()).toBe(true);
+        void r.host.put({ tags: ['work'] });
         expect(r.host.changed()).toBe(false);
     });
 
