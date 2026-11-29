@@ -292,6 +292,42 @@ describe('a radio button, and the label around it', () => {
         expect(s.doc.activeElement).toBe(s.field);
     });
 
+    it('drawn again by the commit from what is chosen, the same element, is chosen by its press, itself or by its label, once', () => {
+        for (const by of ['label', 'radio'] as const) {
+            const doc = new FocusDoc();
+            const panel = doc.root();
+            holdPresses(asEl(panel));
+            const field = panel.createEl('input', { type: 'text' });
+            let chosen: 'current' | 'destination' = 'current';
+            const heard: string[] = [];
+            const sides = (['current', 'destination'] as const).map(side => {
+                const label = panel.createEl('label');
+                const radio = label.createEl('input', { type: 'radio', attr: { name: 'color' } });
+                pressKey(asEl(radio), `row:color:${side}`);
+                const word = label.createSpan({ text: side });
+                radio.addEventListener('click', () => heard.push(`click ${side}`));
+                radio.addEventListener('change', () => { heard.push(`change ${side}`); if (radio.checked) chosen = side; draw(); });
+                return { radio, word };
+            });
+            /** The radio buttons drawn from what is chosen, as a form draws its lines on each change it takes. */
+            const draw = () => sides.forEach(({ radio }, i) => { radio.checked = chosen === (['current', 'destination'] as const)[i]; });
+            draw();
+            bindField(asEl(field), {
+                codec: { read: (t: string) => ({ ok: true as const, value: t }), show: (v: string) => v },
+                current: () => 'a',
+                commit: () => draw(),
+                issues: () => { },
+            });
+            field.focus();
+            field.type('b');
+            (by === 'label' ? sides[1].word : sides[1].radio).press();
+            expect(heard, by).toEqual(['click destination', 'change destination']);
+            expect(chosen, by).toBe('destination');
+            expect(sides.map(({ radio }) => radio.checked), by).toEqual([false, true]);
+            expect(doc.activeElement, by).toBe(field);
+        }
+    });
+
     it('is the browser\'s while no text field holds the focus: its label focuses it, and clicks it once', () => {
         const s = radios();
         s.label().press();
