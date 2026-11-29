@@ -1,4 +1,4 @@
-import type { PropertyValue, Task } from '../../types';
+import type { Properties, PropertyValue, Task } from '../../types';
 import type { Inheritance } from '../../services/data/Inheritance';
 import type { PlaceAnswer } from '../../services/data/NotePlaces';
 import { withPlace } from '../../services/data/TaskDraft';
@@ -70,6 +70,16 @@ import { PropertyRows, type PropertyRow } from './fields/PropertyRows';
  * out is as "destination". A key's choice and values are kept while it is
  * no row, for when it is one again.
  *
+ * While the row moves, its custom properties stand in the order the row
+ * has them as it stands (`propertyOrder`): its keys in the order of their
+ * values in effect there, then those the place alone gives, in the order
+ * it gives them. A key the draft has no line of is put in by it, of a
+ * choice or a field alike (`ordered`): just above the first key of the
+ * draft's own it ranks after, whatever order the sides are chosen in; a
+ * key it does not rank, one added in a field, goes past the last. The
+ * field's rows of the keys a move keeps read the same order
+ * (`MoveShown.propertyOrder`).
+ *
  * A new note is a place as any other: what a line put there inherits is
  * read of the note as the move makes it, the values the row inherits where
  * it stands written into it (`InheritedValues.valuesIn`), so the place
@@ -137,6 +147,8 @@ export interface MoveShown {
     readonly rows: readonly MoveRow[];
     readonly added: readonly string[];
     readonly allChosen: Readonly<Record<MoveChoice, boolean>>;
+    /** The row's custom property keys folded, in the order the move puts the row's own ones in. */
+    readonly propertyOrder: readonly string[];
 }
 
 type Value = string | PropertyValue;
@@ -220,7 +232,17 @@ export const MovePlans = {
             current: MovePlans.chooseAll(plan, draft, 'current').updates === null,
             destination: MovePlans.chooseAll(plan, draft, 'destination').updates === null,
         };
-        return { rows, added: addedTags(rowOf(plan.saved), plan.place.inheritance, row), allChosen };
+        return { rows, added: addedTags(rowOf(plan.saved), plan.place.inheritance, row), allChosen, propertyOrder: propertyOrder(rowOf(plan.saved), plan.place) };
+    },
+
+    /**
+     * `updates`, a change of the row in the draft `draft`, with the custom
+     * properties it puts in that the row has none of in the order the move
+     * keeps (`propertyOrder`), as the plan's own changes are.
+     */
+    ordered(plan: MovePlan, draft: MoveRows, updates: Partial<Task>): Partial<Task> {
+        if (!updates.properties) return updates;
+        return { ...updates, properties: ordered(rowOf(draft), updates.properties, propertyOrder(rowOf(plan.saved), plan.place)) };
     },
 
     /**
@@ -371,7 +393,7 @@ function written(plan: MovePlan, draft: MoveRows, writes: readonly Write[]): Mov
     let updates: Map<number, Partial<Task>> | null = null;
     for (const [at, out, own] of writes) {
         const task = next.get(at)!;
-        const update = writeOf(task, out, own);
+        const update = writeOf(task, out, own, propertyOrder(plan.saved.get(at)!, plan.place));
         if (!update) continue;
         updates ??= new Map();
         updates.set(at, { ...updates.get(at), ...update });
@@ -380,8 +402,12 @@ function written(plan: MovePlan, draft: MoveRows, writes: readonly Write[]): Mov
     return { plan: { ...plan, seen: next }, updates };
 }
 
-/** The change that makes `own` the key's own value in `task`: none, a value, or no value, as the fields write each. */
-function writeOf(task: Task, out: Outcome, own: OwnSide<Value>): Partial<Task> | null {
+/**
+ * The change that makes `own` the key's own value in `task`: none, a value,
+ * or no value, as the fields write each; a custom property `task` has none
+ * of put in as `order` ranks it.
+ */
+function writeOf(task: Task, out: Outcome, own: OwnSide<Value>, order: readonly string[]): Partial<Task> | null {
     switch (out.type) {
         case 'date': {
             const value = own.kind === 'value' ? own.value as string : undefined;
@@ -397,11 +423,9 @@ function writeOf(task: Task, out: Outcome, own: OwnSide<Value>): Partial<Task> |
         case 'property': {
             const props = { ...task.properties };
             const had = PropertyKey.get(props, out.folded);
-            delete props[out.folded];
-            if (own.kind !== 'none') {
-                props[out.folded] = { key: had?.key ?? out.name, value: own.kind === 'value' ? own.value as PropertyValue : NO_VALUE };
-            }
-            return TaskUpdateBuilder.customProperties(task, props);
+            if (own.kind === 'none') delete props[out.folded];
+            else props[out.folded] = { key: had?.key ?? out.name, value: own.kind === 'value' ? own.value as PropertyValue : NO_VALUE };
+            return TaskUpdateBuilder.customProperties(task, ordered(task, props, order));
         }
         case 'tag': {
             if (own.kind !== 'none') return TaskUpdateBuilder.tags(task, [...task.tags, out.tag]);
@@ -448,7 +472,7 @@ function outcomes(saved: Task, place: MovePlace): Map<MoveKey, Outcome> {
     }
     const before = propertyRows(saved);
     const after = propertyRows(there);
-    for (const folded of new Set([...before.keys(), ...after.keys()])) {
+    for (const folded of propertyOrderOf(before, after)) {
         const was = before.get(folded);
         if (was && was.state.own.kind !== 'none') continue;
         const wasSide = was?.state.inherited ?? NONE;
@@ -464,6 +488,32 @@ function outcomes(saved: Task, place: MovePlace): Map<MoveKey, Outcome> {
         found.set(`tag:${tag}`, { type: 'tag', key: `tag:${tag}`, tag });
     }
     return found;
+}
+
+/**
+ * The order the move keeps the custom properties of `saved` in where
+ * `place` is, by the key folded: its keys as it stands, in the order of
+ * its rows there (`PropertyRows.of`: of the values in effect), then the
+ * keys the place alone gives, in the order of their rows there.
+ */
+function propertyOrder(saved: Task, place: MovePlace): string[] {
+    return propertyOrderOf(propertyRows(saved), propertyRows(withPlace(saved, { file: saved.file, ...place.inheritance })));
+}
+
+function propertyOrderOf(before: ReadonlyMap<string, PropertyRow>, after: ReadonlyMap<string, PropertyRow>): string[] {
+    return [...new Set([...before.keys(), ...after.keys()])];
+}
+
+/**
+ * `props`, the custom properties wanted of `task`, with those `task` has
+ * none of put among the others as `order` ranks them (`PropertyRows.placed`),
+ * in the order they come; those it has stay in the order they come.
+ */
+function ordered(task: Task, props: Properties, order: readonly string[]): Properties {
+    const has = (folded: string) => Object.prototype.hasOwnProperty.call(task.properties, folded);
+    let keys = Object.keys(props).filter(has);
+    for (const folded of Object.keys(props)) if (!has(folded)) keys = PropertyRows.placed(keys, folded, order);
+    return Object.fromEntries(keys.map(folded => [folded, props[folded]]));
 }
 
 /** What a key the saved row had nothing of its own of is filled with: the value it had in effect, else no value. */

@@ -278,7 +278,7 @@ export class PropertiesFieldGroup implements ClosingPart {
             task: this.ctx.task(),
             findings: this.ctx.findings(),
             locked: (field) => this.ctx.locked(field),
-            kept: this.ctx.keptProperties(),
+            move: this.ctx.moveProperties(),
         });
     }
 

@@ -22,6 +22,9 @@
  * - The source open: every radio button disabled, a press doing nothing.
  * - The start date the row had none of: a line with no radio button, which
  *   one becomes once a date is typed.
+ * - Custom properties left to the destination and put back in another
+ *   order: the field's rows, the card's lines and the lines [Move] writes
+ *   stay in the row's order.
  *
  * Every press is the mouse's, through Electron (`REAL_INPUT`), so that the
  * browser does with a press on a `label` what it does with a person's.
@@ -474,5 +477,49 @@ describe('a date the row had none of and the destination gives', () => {
             before: { fact: [[false, NONE], [true, '2026-12-01']], radios: 0, line: false },
             after: { sides: [[true, '2026-11-30'], [false, '2026-12-01']], checked: 'current', fact: false },
         });
+    });
+});
+
+describe('the order of the custom properties as their radio buttons are pressed', () => {
+    /** The row inherits three keys; the destination gives the first alone, another value. */
+    const NOTE_ORDER = ['---', 'tv-color: red', '---', '# 予定', '- team:: a', '- area:: x', '- size:: s', '', '- [ ] 動かす行', ''].join('\n');
+    const KEYS = ['team', 'area', 'size'];
+
+    it('keeps the field\'s rows, the card\'s lines and the note written in the row\'s order, whichever key is put back first', async () => {
+        writeTestFile(DEST_FILE, DEST);
+        run(`
+            await until(() => app.metadataCache.getCache(${JSON.stringify(DEST_FILE)})?.frontmatter?.['tv-start'], 8000, 'the destination not read as written');
+            return 'true';
+        `);
+        await writeIndexedTestFile(TEST_FILE, NOTE_ORDER);
+        const seen = run<Record<string, unknown>>(`
+            await beginMove();
+            await tabTo('detail');
+            const propKeys = ${JSON.stringify(KEYS)};
+            const listed = () => [...hub().querySelectorAll('.task-hub__props .task-hub__prop-key')].map(el => el.textContent);
+            /** The keys the card's lines say, in the order they stand. */
+            const carded = () => {
+                const text = card().textContent;
+                return propKeys.filter(key => text.includes(key + '::')).sort((a, b) => text.indexOf(a + '::') - text.indexOf(b + '::'));
+            };
+            const at = () => ({ list: listed(), card: carded() });
+            const filled = at();
+            await pressed(radio('prop:area', 'destination'));
+            const areaLeft = at();
+            await pressed(radio('prop:team', 'destination'));
+            await pressed(radio('prop:team', 'current'));
+            await pressed(radio('prop:area', 'current'));
+            const back = at();
+            await pressed(act());
+            await until(() => !hub(), 5000);
+            return JSON.stringify({ filled, areaLeft, back });
+        `);
+        expect(seen).toEqual({
+            filled: { list: KEYS, card: KEYS },
+            areaLeft: { list: KEYS, card: ['team', 'size'] },
+            back: { list: KEYS, card: KEYS },
+        });
+        expect(readTestFile(DEST_FILE)).toBe(['---', 'tv-start: 2026-12-01', '---', '# 移動先', '- tv-color:: blue', '- team:: b',
+            '- [ ] 動かす行', '\t- tv-color:: red', '\t- team:: a', '\t- area:: x', '\t- size:: s', ''].join('\n'));
     });
 });

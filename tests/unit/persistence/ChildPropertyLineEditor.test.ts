@@ -132,6 +132,20 @@ describe('ChildPropertyLineEditor', () => {
             expect(lines).toEqual(['- [ ] task', '    * a:: 3']);
         });
 
+        it('adds a line above the line of the property its op names, spelled as that line, past the last where none has that key', () => {
+            const lines = [
+                '- [ ] task',
+                '    - a:: 1',
+                '    * c:: 3',
+                '        - item',
+            ];
+            apply(lines, 0, [
+                { key: 'b', op: 'set', value: { text: '2' }, before: 'C' },
+                { key: 'z', op: 'hide', before: 'gone' },
+            ]);
+            expect(lines).toEqual(['- [ ] task', '    - a:: 1', '    - b:: 2', '    * c:: 3', '        - item', '    - z::']);
+        });
+
         it('writes no value with hide, the spaces after `::` dropped', () => {
             const lines = [
                 '- [ ] task',

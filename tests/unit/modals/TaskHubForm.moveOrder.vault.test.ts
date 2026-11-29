@@ -1,0 +1,176 @@
+import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest';
+import type { VaultSession } from '../helpers/vaultSession';
+import { openMoveHub, stubMoveHubGlobals, settle, tick } from '../helpers/moveHub';
+
+/**
+ * The order of a moved row's custom properties: the rows of the custom
+ * properties' field, the card's lines and the lines [Move] writes, as the
+ * radio buttons under the fields and above [Move] are pressed, and as the
+ * fields are typed in. While the row moves, the order is the row's as it
+ * stands, whatever order the sides are chosen in; the keys the place gives
+ * come first in the field, as they do out of a move. The host, the move and
+ * the form are real (`openMoveHub`).
+ */
+
+const lives: VaultSession[] = [];
+beforeAll(stubMoveHubGlobals);
+afterAll(() => vi.unstubAllGlobals());
+afterEach(() => { while (lives.length) lives.pop()!.dispose(); vi.restoreAllMocks(); });
+
+type Hub = Awaited<ReturnType<typeof openMoveHub>>;
+
+const SOURCE = ['## Heading', '- prop-a:: a', '- prop-b:: b', '- [ ] Row', ''];
+/** A note whose heading gives both keys other values, and whose end makes a heading `Tasks` that gives none. */
+const AFTER = ['## Heading', '- prop-a:: A', '- prop-b:: B', '- [ ] Row2', ''];
+
+/** A hub on the row of `source` moving to `heading` of after.md (`after`). */
+async function open(heading: string, source = SOURCE, after = AFTER): Promise<Hub> {
+    const h = await openMoveHub(s => { lives.push(s); }, source, { files: { 'after.md': after } });
+    await h.begin();
+    h.placeInputs()[0].type('after');
+    await settle(); await settle();
+    h.placeInputs()[1].type(heading);
+    await settle(); await settle();
+    return h;
+}
+
+/** The keys of the custom properties' field, as its rows stand. */
+const list = (h: Hub) => h.root.find('task-hub__props')!.findAll('task-hub__prop-key').map(el => el.text);
+/** The keys of the draft's own properties, in the order the draft holds them. */
+const own = (h: Hub) => Object.values(h.host.task().properties).map(p => p.key);
+const card = (h: Hub) => h.host.task().subtreeLines;
+const press = (h: Hub, key: string, side: 'current' | 'destination') => {
+    const el = [...h.root.findAll('task-hub__move-radio'), ...h.foot.findAll('task-hub__move-radio')].find(one => one.dataset.press === `move:${key}:${side}`);
+    if (!el) throw new Error(`no radio ${key}:${side}`);
+    el.click();
+};
+/** Press [Move], and let the notes be written. */
+const move = async (h: Hub) => {
+    h.click(h.act());
+    await tick(30);
+    return h.contents.get('after.md')!.split('\n');
+};
+const valueField = (h: Hub, key: string) => h.root.find('task-hub__props')!.findAll('tv-form__row')
+    .find(row => row.find('task-hub__prop-key')?.text === key)!.find('task-hub__value')!;
+
+describe('the order of a moved row\'s custom properties', () => {
+    it('to a place that gives both keys: the card and the note in the row\'s order, whichever is put back first', async () => {
+        const h = await open('Heading');
+        expect([list(h), own(h)]).toEqual([['prop-a', 'prop-b'], ['prop-a', 'prop-b']]);
+        press(h, 'prop:prop-a', 'destination');
+        press(h, 'prop:prop-b', 'destination');
+        expect([list(h), own(h)]).toEqual([['prop-a', 'prop-b'], []]);
+        press(h, 'prop:prop-b', 'current');
+        expect([list(h), own(h)]).toEqual([['prop-a', 'prop-b'], ['prop-b']]);
+        press(h, 'prop:prop-a', 'current');
+        expect([list(h), own(h)]).toEqual([['prop-a', 'prop-b'], ['prop-a', 'prop-b']]);
+        expect(card(h)).toEqual(['- [ ] Row', '    - prop-a:: a', '    - prop-b:: b']);
+        expect(await move(h)).toEqual(['## Heading', '- prop-a:: A', '- prop-b:: B', '- [ ] Row', '    - prop-a:: a', '    - prop-b:: b', '- [ ] Row2', '']);
+    });
+
+    it('to a place that gives none: a key left to the place keeps its row where it stood, and is put back there', async () => {
+        const h = await open('Tasks');
+        press(h, 'prop:prop-a', 'destination');
+        expect([list(h), own(h)]).toEqual([['prop-a', 'prop-b'], ['prop-b']]);
+        press(h, 'prop:prop-a', 'current');
+        expect([list(h), own(h)]).toEqual([['prop-a', 'prop-b'], ['prop-a', 'prop-b']]);
+        expect(card(h)).toEqual(['- [ ] Row', '    - prop-a:: a', '    - prop-b:: b']);
+        press(h, 'all', 'destination');
+        press(h, 'prop:prop-b', 'current');
+        expect([list(h), own(h)]).toEqual([['prop-a', 'prop-b'], ['prop-b']]);
+        press(h, 'prop:prop-a', 'current');
+        expect([list(h), own(h)]).toEqual([['prop-a', 'prop-b'], ['prop-a', 'prop-b']]);
+        const written = await move(h);
+        expect(written.slice(written.indexOf('## Tasks'))).toEqual(['## Tasks', '- [ ] Row', '    - prop-a:: a', '    - prop-b:: b', '']);
+    });
+
+    it('every key put back at once, and one by one after, keeps the row\'s order', async () => {
+        const h = await open('Tasks');
+        press(h, 'prop:prop-a', 'destination');
+        press(h, 'all', 'current');
+        expect([list(h), own(h)]).toEqual([['prop-a', 'prop-b'], ['prop-a', 'prop-b']]);
+        press(h, 'all', 'destination');
+        press(h, 'all', 'current');
+        expect([list(h), own(h)]).toEqual([['prop-a', 'prop-b'], ['prop-a', 'prop-b']]);
+        expect(card(h)).toEqual(['- [ ] Row', '    - prop-a:: a', '    - prop-b:: b']);
+    });
+
+    it('to a place that gives one key of three: the field has the key it gives first, as out of a move, the card and the note the row\'s order, and neither changes as the sides are chosen', async () => {
+        const source = ['## Heading', '- prop-a:: a', '- prop-b:: b', '- prop-c:: c', '- [ ] Row', ''];
+        const after = ['## Heading', '- prop-b:: B', '- [ ] Row2', ''];
+        const h = await open('Heading', source, after);
+        const rows = ['- [ ] Row', '    - prop-a:: a', '    - prop-b:: b', '    - prop-c:: c'];
+        expect([list(h), card(h)]).toEqual([['prop-b', 'prop-a', 'prop-c'], rows]);
+        for (const key of ['prop-a', 'prop-c', 'prop-b']) press(h, `prop:${key}`, 'destination');
+        expect([list(h), own(h)]).toEqual([['prop-b', 'prop-a', 'prop-c'], []]);
+        for (const key of ['prop-c', 'prop-b', 'prop-a']) press(h, `prop:${key}`, 'current');
+        expect([list(h), card(h)]).toEqual([['prop-b', 'prop-a', 'prop-c'], rows]);
+        press(h, 'prop:prop-b', 'destination');
+        expect([list(h), own(h)]).toEqual([['prop-b', 'prop-a', 'prop-c'], ['prop-a', 'prop-c']]);
+        press(h, 'prop:prop-b', 'current');
+        const written = await move(h);
+        expect(written).toEqual(['## Heading', '- prop-b:: B', '- [ ] Row', ...rows.slice(1), '- [ ] Row2', '']);
+    });
+
+    it('a value typed in the field of a key left to the place puts it back where it stood', async () => {
+        const h = await open('Tasks');
+        press(h, 'prop:prop-a', 'destination');
+        const field = valueField(h, 'prop-a');
+        field.focus();
+        field.type('x');
+        field.enter();
+        await settle();
+        expect([list(h), own(h)]).toEqual([['prop-a', 'prop-b'], ['prop-a', 'prop-b']]);
+        expect(card(h)).toEqual(['- [ ] Row', '    - prop-a:: x', '    - prop-b:: b']);
+    });
+
+    it('a key the place gives, its field emptied and "current" chosen again: its line of no value back where it stood', async () => {
+        const source = ['## Heading', '- prop-a:: a', '- prop-b:: b', '- prop-c:: c', '- [ ] Row', ''];
+        const h = await open('Heading', source, ['## Heading', '- prop-b:: B', '- [ ] Row2', '']);
+        const field = valueField(h, 'prop-b');
+        field.focus();
+        field.type('');
+        field.enter();
+        await settle();
+        expect([list(h), own(h)]).toEqual([['prop-b', 'prop-a', 'prop-c'], ['prop-a', 'prop-c']]);
+        press(h, 'prop:prop-b', 'current');
+        expect(card(h)).toEqual(['- [ ] Row', '    - prop-a:: a', '    - prop-b::', '    - prop-c:: c']);
+    });
+
+    it('a property added from the add row stands after the row\'s keys as they are left to the place and put back', async () => {
+        const h = await open('Tasks');
+        const [keyInput, valueInput] = h.root.find('task-hub__prop-add')!.findAll('tv-ctrl__text-input');
+        keyInput.focus();
+        keyInput.type('prop-d');
+        valueInput.focus();
+        valueInput.type('d');
+        valueInput.enter();
+        await settle();
+        expect([list(h), own(h)]).toEqual([['prop-a', 'prop-b', 'prop-d'], ['prop-a', 'prop-b', 'prop-d']]);
+        press(h, 'prop:prop-a', 'destination');
+        expect(list(h)).toEqual(['prop-a', 'prop-b', 'prop-d']);
+        press(h, 'prop:prop-a', 'current');
+        expect([list(h), own(h)]).toEqual([['prop-a', 'prop-b', 'prop-d'], ['prop-a', 'prop-b', 'prop-d']]);
+        expect(card(h)).toEqual(['- [ ] Row', '    - prop-a:: a', '    - prop-b:: b', '    - prop-d:: d']);
+    });
+});
+
+describe('the order of a moved row\'s tags', () => {
+    it('the tags it inherited, taken out by their × and put back by "all current", in one order whichever goes first', async () => {
+        const h = await open('Tasks', ['## Heading', '- tags:: #y #x', '- [ ] Row', '']);
+        const filled = card(h);
+        const remove = async (tag: string) => {
+            h.root.findAll('tv-icon-btn').find(one => one.dataset.press === `tags:${tag}:remove`)!.click();
+            await settle();
+        };
+        await remove('x');
+        await remove('y');
+        press(h, 'all', 'current');
+        expect(card(h)).toEqual(filled);
+        await remove('y');
+        await remove('x');
+        press(h, 'all', 'current');
+        expect(card(h)).toEqual(filled);
+        expect(filled).toEqual(['- [ ] Row', '    - tags:: #x #y']);
+    });
+});

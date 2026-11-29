@@ -265,7 +265,12 @@ export class TaskHubForm implements HubForm {
                 this.issues.redraw();
                 this.moveRows.redraw();
             },
-            keptProperties: () => (this.host.moveRows()?.rows ?? []).flatMap(row => (row.type === 'property' ? [{ folded: row.field, key: row.name }] : [])),
+            moveProperties: () => {
+                const shown = this.host.moveRows();
+                if (!shown) return undefined;
+                const kept = shown.rows.flatMap(row => (row.type === 'property' ? [{ folded: row.field, key: row.name }] : []));
+                return { kept, order: shown.propertyOrder };
+            },
             findings: () => this.findings,
             locked: (field) => this.locks.has(field),
         };

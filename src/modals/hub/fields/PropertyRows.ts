@@ -24,8 +24,8 @@ import {
  *
  * A row with neither is a property a finding locks and that has no value to
  * show (a key written twice, nothing inherited): it stands so that what is
- * wrong is said where the property would be. Or it is a key kept
- * (`PropertyRowsInput.kept`): an empty field, a value typed in it written
+ * wrong is said where the property would be. Or it is a key a move keeps
+ * (`PropertyRowsMove.kept`): an empty field, a value typed in it written
  * as the row's own.
  */
 export interface PropertyRow {
@@ -45,13 +45,25 @@ export interface PropertyRowsInput {
     findings: readonly HubFinding[];
     /** Whether a finding locks the field. */
     locked: (field: FindingField) => boolean;
+    /** What a move of the task says of its custom properties; none out of a move. */
+    move?: PropertyRowsMove;
+}
+
+/** What a move of the task says of its custom properties' rows. */
+export interface PropertyRowsMove {
     /**
      * Keys that have a row though the task has nothing of them, by the key
      * folded and as the row shows it: a move's choice of a key the row had
      * and the place does not give stands under the key's field, which
      * "destination" chosen leaves with nothing.
      */
-    kept?: readonly { readonly folded: string; readonly key: string }[];
+    readonly kept: readonly { readonly folded: string; readonly key: string }[];
+    /**
+     * The keys folded in the order the move puts the task's own ones in
+     * (`MoveShown.propertyOrder`): a key kept stands where its own value
+     * would.
+     */
+    readonly order: readonly string[];
 }
 
 /**
@@ -101,26 +113,36 @@ export const PropertyRows = {
     /**
      * The rows, in the order of the values in effect (what is inherited
      * first, as the layers above give it, overridden in place; then the
-     * row's own), then a row of each key kept that has none, then a locked
-     * row for each property a finding names that has none.
+     * row's own: `getEffectiveProperties`), a key a move keeps that has
+     * none standing among the row's own where the move would put its own
+     * value (`placed`); then a locked row for each property a finding names
+     * that has none.
      */
     of(input: PropertyRowsInput): PropertyRow[] {
-        const { task, findings, locked, kept = [] } = input;
+        const { task, findings, locked, move } = input;
         const inherited = task.cascadeContext?.properties;
-        const rows: PropertyRow[] = [];
-        for (const [folded, { key }] of Object.entries(getEffectiveProperties(task))) {
+        const effective = getEffectiveProperties(task);
+        const keptKey = new Map<string, string>();
+        let folds = Object.keys(effective);
+        for (const { folded, key } of move?.kept ?? []) {
+            if (folds.includes(folded)) continue;
+            keptKey.set(folded, key);
+            const above = folds.filter(one => PropertyKey.get(inherited, one));
+            const own = folds.filter(one => !PropertyKey.get(inherited, one));
+            folds = [...above, ...PropertyRows.placed(own, folded, move!.order)];
+        }
+        const rows: PropertyRow[] = folds.map(folded => {
+            const kept = keptKey.get(folded);
+            if (kept !== undefined) return { folded, key: kept, state: { own: NONE, inherited: NONE }, locked: locked(`prop:${folded}`) };
+            const { key } = effective[folded];
             const above = PropertyKey.get(inherited, folded)?.value;
-            rows.push({
+            return {
                 folded,
                 key,
                 state: { own: ownSide(PropertyKey.get(task.properties, folded)?.value), inherited: inheritedSide(task, key, above) },
                 locked: locked(`prop:${folded}`),
-            });
-        }
-        for (const { folded, key } of kept) {
-            if (rows.some(row => row.folded === folded)) continue;
-            rows.push({ folded, key, state: { own: NONE, inherited: NONE }, locked: locked(`prop:${folded}`) });
-        }
+            };
+        });
         for (const finding of findings) {
             if (!finding.field.startsWith('prop:')) continue;
             const folded = finding.field.slice('prop:'.length);
@@ -128,6 +150,18 @@ export const PropertyRows = {
             rows.push({ folded, key: finding.key, state: { own: NONE, inherited: NONE }, locked: true });
         }
         return rows;
+    },
+
+    /**
+     * The keys folded `keys` with `key` put among them as `order` ranks the
+     * keys: just above the first of them it ranks after `key`; past the
+     * last where it ranks none so, or does not rank `key`. A key it does not
+     * rank is passed over, and stays where it stands among them.
+     */
+    placed(keys: readonly string[], key: string, order: readonly string[]): string[] {
+        const rank = order.indexOf(key);
+        const at = rank < 0 ? -1 : keys.findIndex(one => order.indexOf(one) > rank);
+        return at < 0 ? [...keys, key] : [...keys.slice(0, at), key, ...keys.slice(at)];
     },
 
     /** The field the row is edited or shown by. */
