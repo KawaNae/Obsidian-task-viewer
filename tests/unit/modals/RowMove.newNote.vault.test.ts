@@ -1,4 +1,5 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
+import { TFile } from 'obsidian';
 import { openLiveVault, type VaultSession } from '../helpers/vaultSession';
 import { DEFAULT_SETTINGS, type PropertyValue, type Task } from '../../../src/types';
 import { NoteOps } from '../../../src/services/data/NoteOps';
@@ -8,6 +9,7 @@ import {
     getEffectiveColor, getEffectiveLinestyle, getEffectiveMask, getEffectiveProperties, getEffectiveTags,
 } from '../../../src/services/data/EffectiveProperties';
 import { MovePlace } from '../helpers/movePlace';
+import { refusalNotice } from '../../../src/services/core/RefusalClause';
 
 /**
  * A row moved by the hub (`RowMove`) to a note the move makes, over a vault:
@@ -57,8 +59,8 @@ function meaning(property: PropertyValue): unknown {
     }
 }
 
-async function open(lines: string[]) {
-    const { contents, session } = await openLiveVault({ [FILE]: lines }, s => { live = s; });
+async function open(lines: string[], others: Record<string, string[]> = {}) {
+    const { contents, session } = await openLiveVault({ [FILE]: lines, ...others }, s => { live = s; });
     const getSettings = () => ({ ...DEFAULT_SETTINGS });
     const ops = new NoteOps(session.app, session.ops, getSettings, {
         places: new NotePlaces(session.app, getSettings),
@@ -172,6 +174,58 @@ describe('moved to a new note with its subtree', () => {
             expect(r.draft).toEqual(TREE.slice(TREE.indexOf('- [ ] Row'), -1));
         });
     }
+});
+
+describe('a new note read, made elsewhere before the move', () => {
+    const SRC = ['# Plan', '- tv-color:: red', '- tags:: #a', '- [ ] Row', '    - [ ] Kid', ''];
+
+    it('is not moved to, nothing written; read again as the note there is, the keys are rows, and moved then, the rows keep their values', async () => {
+        const m = await open(SRC);
+        const before = ['Row', 'Kid'].map(name => inEffect(m.named(name)!));
+        m.place.change({ note: { text: 'Fresh', picked: null }, heading: 'Tasks' });
+        await settle();
+        expect(m.move.rows().rows).toEqual([]);
+        await m.session.app.vault.create(NEW, 'made by someone\n');
+        await settle();
+
+        m.move.write();
+        await vi.waitFor(() => expect(m.move.canWrite()).toBe(true));
+        expect(m.host.close).not.toHaveBeenCalled();
+        expect(m.file(NEW)).toEqual(['made by someone', '']);
+        expect(m.named('Row')?.file).toBe(FILE);
+        expect(m.place.drawn.at(-1)?.issues).toContainEqual({
+            at: 'form', tone: 'error',
+            text: refusalNotice({ file: NEW, reason: { kind: 'changed' }, subject: 'Row' }),
+        });
+        // Read again as the note there is: the values the row had from where it stood are rows to choose.
+        expect(m.move.rows().rows.map(row => row.key)).toEqual(expect.arrayContaining(['color', 'tag:a']));
+
+        m.move.write();
+        await vi.waitFor(() => expect(m.host.close).toHaveBeenCalled());
+        expect(['Row', 'Kid'].map(name => {
+            expect(m.named(name)?.file).toBe(NEW);
+            return inEffect(m.named(name)!);
+        })).toEqual(before);
+    });
+
+    it('a note there is read, taken away before the move: not moved to, nothing written, and read again as a new note', async () => {
+        const m = await open(SRC, { 'Other.md': ['# Tasks', ''] });
+        m.place.change({ note: { text: 'Other', picked: null }, heading: 'Tasks' });
+        await settle();
+        expect(m.move.rows().rows).not.toEqual([]);
+        await m.session.app.fileManager.trashFile(m.session.app.vault.getAbstractFileByPath('Other.md') as TFile);
+        await settle();
+
+        m.move.write();
+        await vi.waitFor(() => expect(m.move.rows().rows).toEqual([]));
+        expect(m.host.close).not.toHaveBeenCalled();
+        expect(m.file('Other.md')).toBeUndefined();
+        expect(m.file(FILE)).toEqual(SRC);
+        expect(m.place.drawn.at(-1)?.issues).toContainEqual({
+            at: 'form', tone: 'error',
+            text: refusalNotice({ file: 'Other.md', reason: { kind: 'gone' }, subject: 'Row' }),
+        });
+    });
 });
 
 describe('while the move lasts, to a new note', () => {
