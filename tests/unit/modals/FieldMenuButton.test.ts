@@ -50,7 +50,7 @@ describe('FieldMenuButton', () => {
         button.dispatchEvent(new Event('click'));
         const shown = menus.last()!;
         expect(shown.items.map(item => [item.title, item.disabled])).toEqual([
-            ['Inherited from section', true],
+            ['Inherited from heading', true],
             ['Inherited value: sales', true],
             ['The inherited value is overridden', true],
             ['Open inherited line', true],
@@ -116,14 +116,14 @@ describe('FieldMenus.heads: the greyed lines at the head of a field\'s menu', ()
 
     it('says where the value is inherited from and what it is, and that the field\'s own line overrides it where it does', () => {
         expect(titles({ source: 'section', inherited: { kind: 'value', text: 'sales' }, overridden: false }))
-            .toEqual(['Inherited from section', 'Inherited value: sales']);
+            .toEqual(['Inherited from heading', 'Inherited value: sales']);
         expect(titles({ source: 'file', inherited: { kind: 'value', text: 'sales' }, overridden: true }))
             .toEqual(['Inherited from file', 'Inherited value: sales', 'The inherited value is overridden']);
     });
 
     it('says an inherited no value as the fields say it', () => {
         expect(titles({ source: 'section', inherited: { kind: 'noValue' }, overridden: true }))
-            .toEqual(['Inherited from section', 'Inherited value: No value', 'The inherited value is overridden']);
+            .toEqual(['Inherited from heading', 'Inherited value: No value', 'The inherited value is overridden']);
     });
 
     it('cuts a value longer than the line holds, by characters, and ends it in …', () => {

@@ -106,6 +106,6 @@ describe('CascadeSource', () => {
 
     it('labels a value of the note as the file\'s, and one of a heading\'s section as the section\'s', () => {
         expect(CascadeSource.label('file')).toBe('inherited: file');
-        expect(CascadeSource.label('section')).toBe('inherited: section');
+        expect(CascadeSource.label('section')).toBe('inherited: heading');
     });
 });

@@ -87,7 +87,7 @@ describe('where an inherited value comes from', () => {
         expect(f.actions).toHaveLength(1);
         // The menu's head says where the value is written.
         expect(f.menuOf('Color')[0]).toMatchObject({ title: 'Inherited from file', disabled: true });
-        expect(f.menuOf('Line style')[0]).toMatchObject({ title: 'Inherited from section', disabled: true });
+        expect(f.menuOf('Line style')[0]).toMatchObject({ title: 'Inherited from heading', disabled: true });
 
         for (const el of [f.tag, ...f.actions]) click(el);
         for (const item of f.opens()) item.click!();
