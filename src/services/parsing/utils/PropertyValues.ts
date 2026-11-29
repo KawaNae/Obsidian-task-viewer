@@ -128,6 +128,23 @@ export const PropertyValues = {
     },
 
     /**
+     * Whether `a` and `b` mean the same value, however each is spelled:
+     * `3` and `3.0`, a quoted `"x"` and `x`, `null` and `- key::`. Values
+     * of other types are not the same: the number 3 and the text "3"
+     * differ to a filter and a sort. A list is the same where its items
+     * are, one by one.
+     */
+    same(a: PropertyValue, b: PropertyValue): boolean {
+        switch (a.type) {
+            case 'text': return b.type === 'text' && a.text === b.text;
+            case 'number': return b.type === 'number' && (a.number === b.number || (Number.isNaN(a.number) && Number.isNaN(b.number)));
+            case 'boolean': return b.type === 'boolean' && a.boolean === b.boolean;
+            case 'null': return b.type === 'null';
+            case 'list': return b.type === 'list' && a.items.length === b.items.length && a.items.every((item, i) => PropertyValues.same(item, b.items[i]));
+        }
+    },
+
+    /**
      * Whether the value is the boolean true: YAML's `true`, or a line's
      * `true`/`True`/`TRUE`. The one answer to "is this set", for `tv-ignore`
      * as for any reader.

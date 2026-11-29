@@ -98,7 +98,8 @@ export interface MoveDeps {
  *   name (`withPlace`): what it inherits there, in that note. Each place
  *   they answer fills the draft as the plan of the move says (`MovePlan`):
  *   a value the row had from where it stands and the place does not give
- *   is written as the row's own, so the row keeps it. While the fields name
+ *   is written as the row's own, so the row keeps it; so is one each of
+ *   its children and theirs had, which inherit nothing of the row. While the fields name
  *   no one place (no note, more than one, a heading written more than
  *   once, a note not read, or being read), the draft is shown, and filled,
  *   as at the last place they named. A new note fills nothing: every value
@@ -181,7 +182,7 @@ export class RowMove implements HubDraft, SendHost, SendSurface, PlaceFieldsHost
         const snapshot = preview.rows[0];
         this.row = snapshot.task;
         this.draft = RowDraft.of(snapshot, deps.settings, deps.unit);
-        this.plan = MovePlans.start(this.row);
+        this.plan = MovePlans.start(this.draft.byLine());
         this.untouched = { draft: RowDraft.of(snapshot, deps.settings, deps.unit), plan: this.plan };
         this.at = { file: this.row.file, ...standing(this.row) };
         const stands: RowStand = {
@@ -255,7 +256,7 @@ export class RowMove implements HubDraft, SendHost, SendSurface, PlaceFieldsHost
 
     /** The draft changed: the plan reads it, the last refusal is taken back, and the card, the fields and where the row goes read it. */
     private drafted(): void {
-        this.plan = MovePlans.drafted(this.plan, this.draft.task());
+        this.plan = MovePlans.drafted(this.plan, this.draft.byLine());
         this.deps.host.refuse(null);
         this.deps.host.drafted();
         this.dialog.draftsChanged();
@@ -343,7 +344,7 @@ export class RowMove implements HubDraft, SendHost, SendSurface, PlaceFieldsHost
      */
     private fill(found: PlaceFound, place: MovePlace): 'filled' | 'waits' | 'failed' {
         try {
-            const step = MovePlans.moved(this.plan, this.draft.task(), place);
+            const step = MovePlans.moved(this.plan, this.draft.byLine(), place);
             // The source's drafts are taken in on the mark it opened on, which a fill would end. The fields are
             // shut meanwhile, but a place is read again after a move not made, and may give otherwise now:
             // it is read again once the source has gone back, and filled for then.
@@ -351,8 +352,8 @@ export class RowMove implements HubDraft, SendHost, SendSurface, PlaceFieldsHost
                 this.unfilled = true;
                 return 'waits';
             }
-            const refused = step.updates ? this.draft.apply(step.updates) : null;
-            this.plan = MovePlans.drafted(step.plan, this.draft.task());
+            const refused = step.updates ? this.draft.applyRows(step.updates) : null;
+            this.plan = MovePlans.drafted(step.plan, this.draft.byLine());
             this.at = { file: found.path, ...(place.kind === 'note' ? place.inheritance : standing(this.row)) };
             this.unfilled = false;
             if (refused) this.deps.host.refuse(this.refusalOf(refused));
@@ -374,9 +375,9 @@ export class RowMove implements HubDraft, SendHost, SendSurface, PlaceFieldsHost
     private fillUntouched(place: MovePlace): void {
         const { draft, plan } = this.untouched;
         try {
-            const step = MovePlans.moved(plan, draft.task(), place);
-            if (step.updates) draft.apply(step.updates);
-            this.untouched.plan = MovePlans.drafted(step.plan, draft.task());
+            const step = MovePlans.moved(plan, draft.byLine(), place);
+            if (step.updates) draft.applyRows(step.updates);
+            this.untouched.plan = MovePlans.drafted(step.plan, draft.byLine());
         } catch (e) {
             logWarn(`[RowMove] the draft as the move alone has it could not be filled: ${e instanceof Error ? e.message : String(e)}`);
         }

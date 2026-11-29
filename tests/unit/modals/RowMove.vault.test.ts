@@ -9,6 +9,7 @@ import type { FormIssue } from '../../../src/modals/form/FormIssue';
 import type { SendViewState } from '../../../src/modals/noteops/SendDialog';
 import { RowDraft } from '../../../src/services/data/RowDraft';
 import { MovePlace } from '../helpers/movePlace';
+import { MovePlans, type MovePlan } from '../../../src/modals/hub/MovePlan';
 
 /**
  * The hub moving a row (`RowMove`) over a vault: the draft is a real
@@ -403,7 +404,7 @@ describe('the draft filled with the values the row has now, for where the fields
         const m = await open(['---', 'tv-color: red', '---', '# Tasks', '- [ ] Row', ''], 'here', { 'Plan.md': BLUE });
         const before = m.move.task();
         const placed = vi.mocked(m.host.placed).mock.calls.length;
-        const apply = vi.spyOn(RowDraft.prototype, 'apply').mockImplementation(() => { throw new Error('broken'); });
+        const apply = vi.spyOn(RowDraft.prototype, 'applyRows').mockImplementation(() => { throw new Error('broken'); });
         m.place.change(PLAN);
         await settle();
         apply.mockRestore();
@@ -417,10 +418,10 @@ describe('the draft filled with the values the row has now, for where the fields
         const m = await open(['---', 'tv-color: red', '---', '# Tasks', '- [ ] Row', ''], 'here', { 'Plan.md': BLUE });
         // The draft the fields change, apart from the one the move compares it with.
         const draft = (m.move as unknown as { draft: RowDraft }).draft;
-        const apply = RowDraft.prototype.apply;
-        const broken = vi.spyOn(RowDraft.prototype, 'apply').mockImplementation(function (this: RowDraft, updates) {
+        const apply = RowDraft.prototype.applyRows;
+        const broken = vi.spyOn(RowDraft.prototype, 'applyRows').mockImplementation(function (this: RowDraft, changes) {
             if (this === draft) throw new Error('broken');
-            return apply.call(this, updates);
+            return apply.call(this, changes);
         });
         m.place.change(PLAN);
         await settle();
@@ -431,16 +432,26 @@ describe('the draft filled with the values the row has now, for where the fields
         expect(m.move.changed()).toBe(false);
     });
 
-    it('the children shown inheriting where the row goes, in that note', async () => {
+    it('the children shown inheriting where the row goes, in that note, each written what it had and the note does not give', async () => {
         const m = await open(['---', 'tv-color: red', '---', '# Tasks', '- [ ] Row', '    - [ ] Child', '        - [ ] Grandchild', ''], 'here', { 'Plan.md': BLUE });
         m.place.change(PLAN);
         await settle();
         const rows = m.move.cardRows();
         const child = rows(m.move.task().childIds[0])!;
-        expect(child).toMatchObject({ content: 'Child', file: 'Plan.md', cascadeContext: { color: 'blue' } });
-        expect(rows(child.childIds[0])).toMatchObject({ content: 'Grandchild', file: 'Plan.md', cascadeContext: { color: 'blue' } });
+        expect(child).toMatchObject({ content: 'Child', file: 'Plan.md', color: 'red', cascadeContext: { color: 'blue' } });
+        expect(rows(child.childIds[0])).toMatchObject({ content: 'Grandchild', file: 'Plan.md', color: 'red', cascadeContext: { color: 'blue' } });
+        expect(m.move.changed()).toBe(true);
+        m.place.change({ ...m.move.initial });
+        await settle();
+        // Filled alone, and taken out again: nothing to lose.
+        expect(m.move.changed()).toBe(false);
+        expect(m.move.cardRows()(m.move.task().childIds[0])?.color).toBeUndefined();
+        m.place.change(PLAN);
+        await settle();
         await moved(m);
-        expect(m.file('Plan.md')).toEqual([...BLUE.slice(0, -1), '- [ ] Row', '    - tv-color:: red', '    - [ ] Child', '        - [ ] Grandchild', '']);
+        expect(m.file('Plan.md')).toEqual([
+            ...BLUE.slice(0, -1), '- [ ] Row', '    - tv-color:: red', '    - [ ] Child', '        - tv-color:: red', '        - [ ] Grandchild', '            - tv-color:: red', '',
+        ]);
     });
 
     it('on a row above the note\'s first heading: filled as it opens for the note\'s end, which is in the last heading\'s section, as [Move] moves it there', async () => {
@@ -472,5 +483,32 @@ describe('whether there is a change to lose, with the draft filled', () => {
         expect(m.move.changed()).toBe(false);
         m.move.put({ color: 'green' });
         expect(m.move.changed()).toBe(true);
+    });
+});
+
+describe('thrown away', () => {
+    it('takes no answer that comes after: the draft is not filled, and nothing is drawn', async () => {
+        const m = await open(['---', 'tv-color: red', '---', '# Tasks', '- [ ] Row', ''], 'here', { 'Plan.md': ['---', 'tv-color: blue', '---', '# Tasks', ''] });
+        const before = m.move.task();
+        const placed = vi.mocked(m.host.placed).mock.calls.length;
+        m.place.change({ note: { text: 'Plan', picked: 'Plan.md' }, heading: 'Tasks' });
+        m.move.dispose();
+        await settle();
+        await settle();
+        expect(m.move.task()).toEqual(before);
+        expect(m.host.placed).toHaveBeenCalledTimes(placed);
+    });
+});
+
+describe('the plan of the move, as a field changes the draft', () => {
+    it('reads the draft again: a value typed and then emptied is remembered, for the rows shown', async () => {
+        const m = await open(['# Tasks', '- tv-color:: red', '- [ ] Row', '# Done', ''], 'here');
+        m.place.change({ ...m.move.initial, heading: 'Done' });
+        await settle();
+        const inner = m.move as unknown as { plan: MovePlan; draft: RowDraft };
+        const color = () => MovePlans.shown(inner.plan, inner.draft.byLine()).rows.find(row => row.key === 'color');
+        expect(m.move.put({ color: 'green' })).toBe(true);
+        expect(m.move.put({ color: '' })).toBe(true);
+        expect(color()).toMatchObject({ choice: 'destination', current: { kind: 'value', value: 'green' } });
     });
 });

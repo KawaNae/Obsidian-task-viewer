@@ -575,7 +575,7 @@ describe('the fields, the card and the source of a move, filled for where the fi
     /** The value field of the custom property `key`. */
     const valueOf = (h: Hub, key: string) => rowOf(h, key)!.find('task-hub__value')!;
 
-    it('shows the row where it goes: a value it had and the note does not give as its own, in the card and the source too', async () => {
+    it('shows the row where it goes: a value it had and the note does not give as its own, its child\'s too, in the card and the source', async () => {
         const h = await open(RED, { files: { 'Plan.md': BLUE } });
         await h.begin();
         expect(h.field('color').value).toBe('');
@@ -584,7 +584,8 @@ describe('the fields, the card and the source of a move, filled for where the fi
         expect(h.field('color').value).toBe('red');
         expect(h.host.task()).toMatchObject({ file: 'Plan.md', color: 'red', cascadeContext: { color: 'blue' } });
         await h.source.enter();
-        expect(h.editor().children.map(line => line.text)).toEqual(['- tv-color:: red', '- [ ] a']);
+        // The child inherits nothing of the row: what it had is written to it.
+        expect(h.editor().children.map(line => line.text)).toEqual(['- tv-color:: red', '- [ ] a', '    - tv-color:: red']);
     });
 
     it('draws the place answered as a task to make does: the fields take the row, the row of buttons, then the card', async () => {
