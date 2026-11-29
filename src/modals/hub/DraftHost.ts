@@ -1,6 +1,6 @@
 import { Notice } from 'obsidian';
 import { t } from '../../i18n';
-import type { ScopeKeys, Task } from '../../types';
+import type { Task, TaskViewerSettings } from '../../types';
 import { samePlace, type CreatePlace, type CreatePlaces, type PlaceFacts, type PlaceInNote } from '../../services/data/CreatePlaces';
 import type { NoteRead, PlaceAnswer, PlaceFound, PlaceRead } from '../../services/data/NotePlaces';
 import { applyToDraft, draftTask, newRowOf, withPlace, type DraftAt, type DraftSeed } from '../../services/data/TaskDraft';
@@ -20,8 +20,10 @@ export interface DraftHostDeps {
     places: Pick<CreatePlaces, 'facts' | 'noteOf' | 'create' | 'fromDestination'>;
     /** What a place in a note is, read as the place fields read what they name, at the place's own spot (`NotePlaces.readPlaceAt`): read again after a write refused. */
     readPlace: (place: PlaceInNote) => Promise<PlaceRead>;
-    /** The keys the row's property lines are written with, read as a write is made. */
-    scopeKeys: () => ScopeKeys;
+    /** The settings the row's lines are read and written with, read as a write is made. */
+    settings: () => TaskViewerSettings;
+    /** One level of indentation (`ObsidianConfig.indentUnit`): the row's property lines go a level under it. Read as a write is made. */
+    indentUnit: () => string;
 }
 
 /**
@@ -228,7 +230,12 @@ export class DraftHost implements PanelHost {
 
     changed(): boolean {
         return !same(this.place, this.openedOn)
-            || !sameRow(newRowOf(this.value, this.deps.scopeKeys()), newRowOf(this.opened, this.deps.scopeKeys()));
+            || !sameRow(this.rowOf(this.value), this.rowOf(this.opened));
+    }
+
+    /** The row a write puts in for `task` (`newRowOf`). */
+    private rowOf(task: Task): NewRow {
+        return newRowOf(task, this.deps.settings(), this.deps.indentUnit());
     }
 
     /**
@@ -252,7 +259,7 @@ export class DraftHost implements PanelHost {
         const place = this.place;
         if (!place) return;
         making.writing = true;
-        const row = newRowOf(this.value, this.deps.scopeKeys());
+        const row = this.rowOf(this.value);
         void this.deps.places.create(place, row, { tellRefusal: false })
             .catch((e: unknown) => {
                 logError(`[DraftHost] create failed: ${e instanceof Error ? e.message : String(e)}`);
@@ -490,9 +497,10 @@ function same(a: CreatePlace | null, b: CreatePlace | null): boolean {
     return a === null || b === null ? a === b : samePlace(a, b);
 }
 
-/** Whether two rows write the same: the line, and the property lines' ops. */
+/** Whether two rows write the same lines. */
 function sameRow(a: NewRow, b: NewRow): boolean {
-    return a.line === b.line && JSON.stringify(a.properties?.ops ?? []) === JSON.stringify(b.properties?.ops ?? []);
+    const children = (row: NewRow) => row.children ?? [];
+    return a.line === b.line && children(a).length === children(b).length && children(a).every((line, i) => line === children(b)[i]);
 }
 
 /**

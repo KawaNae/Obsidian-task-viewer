@@ -1,10 +1,9 @@
-import type { Properties, ScopeKeys, Task } from '../../types';
+import type { Properties, Task, TaskViewerSettings } from '../../types';
 import type { Inheritance } from './Inheritance';
 import { createTempTask } from './createTempTask';
 import { TagExtractor } from '../parsing/utils/TagExtractor';
-import { formatTaskLine } from '../parsing/TaskLineFormat';
-import { PropertyUpdatePlanner } from '../persistence/PropertyUpdatePlanner';
 import type { NewRow } from '../persistence/NewRow';
+import { RowDraft } from './RowDraft';
 
 /**
  * A task not written yet, as a `Task`: what the fields of a hub on it show
@@ -107,15 +106,16 @@ export function withPlace(task: Task, at: DraftAt): Task {
 
 /**
  * The row a write puts in for the draft: its line, and the property lines
- * of its own values, each as a write to a row would put it
- * (`PropertyUpdatePlanner.plan`). A value it has none of has no line: a
- * style left empty, no tags beyond the name's, a property not there. A
- * style or property it says it has none of hides what it would inherit; one
- * it says alike to what it would inherit is written all the same, as its
- * own. No property line, no `properties`.
+ * of its own values, each as a field's change writes it to a draft of a
+ * row no note holds yet (`RowDraft.blank`, `RowDraft.apply`), a level of
+ * `unit` under the line. A value it has none of has no line: a style left
+ * empty, no tags beyond the name's, a property not there. A style or
+ * property it says it has none of hides what it would inherit; one it says
+ * alike to what it would inherit is written all the same, as its own. No
+ * property line, no `children`.
  */
-export function newRowOf(task: Task, keys: ScopeKeys): NewRow {
-    const line = formatTaskLine({
+export function newRowOf(task: Task, settings: TaskViewerSettings, unit: string): NewRow {
+    const own: Partial<Task> = {
         statusChar: task.statusChar,
         content: task.content,
         startDate: task.startDate,
@@ -123,8 +123,7 @@ export function newRowOf(task: Task, keys: ScopeKeys): NewRow {
         endDate: task.endDate,
         endTime: task.endTime,
         due: task.due,
-    });
-    const own: Partial<Task> = {};
+    };
     for (const field of STYLE_FIELDS) {
         const value = task[field];
         if (value === null || (value !== undefined && value.trim() !== '')) own[field] = value;
@@ -132,8 +131,10 @@ export function newRowOf(task: Task, keys: ScopeKeys): NewRow {
     if (TagExtractor.declaredTags(task.tags, task.content).length > 0) own.tags = task.tags;
     if (Object.keys(task.properties).length > 0) own.properties = task.properties;
 
-    const before: Task = { ...createTempTask({ id: DRAFT_ID }), content: task.content };
-    // A new row has no line to take out.
-    const ops = PropertyUpdatePlanner.plan(before, own, keys).filter(op => op.op !== 'delete');
-    return ops.length > 0 ? { line, properties: { ops, keys } } : { line };
+    const draft = RowDraft.blank(settings, unit);
+    const refused = draft.apply(own);
+    // A blank row has no property line to find wrong, and each key is written once.
+    if (refused) throw new Error(`a draft's own values were refused on a blank row: ${refused.kind}`);
+    const row = draft.replacement()!;
+    return row.children.length > 0 ? { line: row.text, children: row.children.map(child => child.text) } : { line: row.text };
 }

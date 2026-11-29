@@ -12,7 +12,8 @@ import {
 import { Block, Placement, type PlacedLine, type SectionLookup, type Spot } from './utils/Placement';
 import { FrontmatterLineEditor } from './utils/FrontmatterLineEditor';
 import { rowBlock, type NewRow } from './NewRow';
-import { indentUnit } from '../../utils/ObsidianConfig';
+import { putNumbered } from './Carry';
+import { ListNumber } from './utils/ListNumber';
 
 /**
  * Notes as a write takes them whole: a note made with lines put in it, and a
@@ -204,8 +205,8 @@ async function makeNote(
  * Put `row` in the note at `path`, where `where` says: in a section
  * ({@link sectionSpot}), its heading made when the note has none by the
  * name and the row put nowhere when it has more than one (`headings`); or
- * at the end. The row goes with its property lines, as one block
- * (`rowBlock`), or not at all (`property`). A note there is written in
+ * at the end. The row goes with its children, as one block (`rowBlock`),
+ * an ordered row numbered where it lands (`putNumbered`). A note there is written in
  * place (`processLines`). A note not there is made with the row in it when
  * `create` says what it holds before ({@link createNote}'s seed;
  * {@link seedOf} for a {@link NoteSeed}), in one write; without `create`, or
@@ -227,12 +228,12 @@ export function putInNote(
     return inCreationLineOf(path, async (): Promise<NotePut> => {
         const subject = put.row.line.trim();
         let at = -1;
+        const block = rowBlock(put.row);
         const edit: DraftEdit = (draft, _eol, session) => {
-            const spot = noteSpot(draft, put.where, put.row.line);
+            // Asked with the row as it can stand anywhere, and numbered where it lands, as a send's new row is.
+            const spot = noteSpot(draft, put.where, ListNumber.first(block[0].text));
             if ('kind' in spot) return session.refuse(spot);
-            const block = rowBlock(put.row, indentUnit(app));
-            if (!Array.isArray(block)) return session.refuse({ ...block, line: spot.at + block.line });
-            draft.put(spot, block);
+            putNumbered(draft, spot, block);
             at = spot.at;
             return true;
         };

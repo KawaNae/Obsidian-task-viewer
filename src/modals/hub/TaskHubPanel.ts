@@ -488,7 +488,8 @@ export function draftHostOf(
     const host = new DraftHost(place, seed, {
         places: deps.places,
         readPlace: (at) => deps.notePlaces.readPlaceAt({ note: deps.places.askOf(at).note, spot: at.spot }, newFolder(), seedFor),
-        scopeKeys: () => deps.settings().scopeKeys,
+        settings: deps.settings,
+        indentUnit: () => indentUnit(app),
     });
     const initial: DestinationAsk | null = place === null
         ? { note: { text: '', picked: null }, heading: deps.settings().taskHeading }

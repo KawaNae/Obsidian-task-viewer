@@ -1,6 +1,6 @@
 import { type App, TFile } from 'obsidian';
 import { collectFlowLineIndices } from '../../parsing/utils/FlowLineScanner';
-import { carryTo } from '../Carry';
+import { carryTo, putNumbered } from '../Carry';
 import { Block, Placement, type InSection, type Spot } from '../utils/Placement';
 import { ListNumber } from '../utils/ListNumber';
 import { renderFlowInstance } from '../FlowInstanceLines';
@@ -207,13 +207,12 @@ export class InlineTaskWriter {
                 return true;
             }
             case 'insert': {
-                // A new row beside the row, spelled as the item next to it,
-                // with its property lines in the one block.
-                const unit = indentUnit(this.app);
-                const spot = Placement[op.place](draft.reading(), line, op.row.line, unit);
-                const block = rowBlock(op.row, unit);
-                if (!Array.isArray(block)) return session.refuse({ ...block, line: spot.at + block.line });
-                draft.put(spot, block);
+                // A new row beside the row, with its children in the one
+                // block. The spot is asked with the row as it can stand
+                // anywhere, numbered where it lands when ordered.
+                const block = rowBlock(op.row);
+                const spot = Placement[op.place](draft.reading(), line, ListNumber.first(block[0].text), indentUnit(this.app));
+                putNumbered(draft, spot, block);
                 return true;
             }
             case 'copies': {

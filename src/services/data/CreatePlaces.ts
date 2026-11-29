@@ -141,7 +141,7 @@ export class CreatePlaces {
     }
 
     /**
-     * Write `row`, with its property lines, in `place`: where the spot says
+     * Write `row`, with the lines under it, in `place`: where the spot says
      * in the note, the note made of what its place says when it is not there
      * (`Operations.putInNote`), or at the head of the row's children
      * (`insertLine`). Whether it was written, and why not, as the write

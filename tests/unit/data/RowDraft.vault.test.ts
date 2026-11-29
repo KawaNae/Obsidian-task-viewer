@@ -6,8 +6,10 @@ import { PropertyValues } from '../../../src/services/parsing/utils/PropertyValu
 import { SubtreeFrame } from '../../../src/services/persistence/utils/SubtreeFrame';
 import { indentUnit } from '../../../src/utils/ObsidianConfig';
 import { UnfollowableDraft } from '../../../src/services/persistence/FileLines';
-import { DEFAULT_SETTINGS, type Task } from '../../../src/types';
+import { DEFAULT_SETTINGS, type PropertyScalar, type Task } from '../../../src/types';
 import type { SubtreeReplacement } from '../../../src/services/persistence/TaskOps';
+import { DRAFT_ID } from '../../../src/services/data/TaskDraft';
+import { byKey } from '../helpers/properties';
 
 /**
  * A draft of a row in a note, which no write holds (`RowDraft`): a field's
@@ -19,6 +21,7 @@ import type { SubtreeReplacement } from '../../../src/services/persistence/TaskO
  */
 
 const FILE = 'note.md';
+const text = (s: string): PropertyScalar => ({ type: 'text', text: s, spelling: s });
 
 /** A row with what the fields do not show: a numbered marker, a date block that does not read, `==>`, `^id`, a child line that is no property, a child task. */
 const NOTE = [
@@ -700,5 +703,57 @@ describe('the draft\'s replacement', () => {
         expect(draft.replacement()).not.toBeNull();
         expect(draft.apply({ color: 'red' })).toBeNull();
         expect(draft.replacement()).toBeNull();
+    });
+});
+
+describe('a draft of a row no note holds yet', () => {
+    const UNIT = '\t';
+
+    it('reads as the checkbox alone, under the name of a draft, in no note', () => {
+        const draft = RowDraft.blank(DEFAULT_SETTINGS, UNIT);
+        expect(draft.subtree()).toEqual(['- [ ] ']);
+        expect(draft.lines()).toEqual(['- [ ] ']);
+        expect(draft.task()).toMatchObject({ id: DRAFT_ID, file: '', line: 0, content: '', statusChar: ' ' });
+        expect(draft.descendants()).toEqual([]);
+        expect([...draft.byLine().keys()]).toEqual([0]);
+    });
+
+    it('takes its first values in as a field\'s change, its property lines a level of the unit under it', () => {
+        const draft = RowDraft.blank(DEFAULT_SETTINGS, '    ');
+        expect(draft.apply({ content: '会議', startDate: '2031-02-01', color: 'ff0000', properties: byKey({ owner: text('me') }) })).toBeNull();
+        expect(draft.subtree()).toEqual(['- [ ] 会議 @2031-02-01', '    - tv-color:: ff0000', '    - owner:: me']);
+        expect(draft.task()).toMatchObject({ content: '会議', startDate: '2031-02-01', color: 'ff0000' });
+    });
+
+    it('takes the source\'s child lines in, each one it made', () => {
+        const draft = RowDraft.blank(DEFAULT_SETTINGS, UNIT);
+        const mark = draft.mark();
+        expect(draft.take(sourceOf(mark, UNIT, '- [ ] 新', [['- メモ', null], ['- [ ] 子', null]]), mark)).toBeNull();
+        expect(draft.subtree()).toEqual(['- [ ] 新', '\t- メモ', '\t- [ ] 子']);
+        expect(draft.descendants().map(row => [row.content, row.parentId])).toEqual([['子', DRAFT_ID]]);
+        expect([...draft.byLine().keys()]).toEqual([0]);
+    });
+
+    it('is written whole: every line, each child line one the draft made', () => {
+        const draft = RowDraft.blank(DEFAULT_SETTINGS, UNIT);
+        expect(draft.replacement()).toEqual({ text: '- [ ] ', children: [] });
+        expect(draft.apply({ content: '新', mask: null })).toBeNull();
+        expect(draft.replacement()).toEqual({ text: '- [ ] 新', children: [{ text: '\t- tv-mask::', was: null }] });
+    });
+
+    it('takes no source whose line is no task: the space past the checkbox taken out', () => {
+        const draft = RowDraft.blank(DEFAULT_SETTINGS, UNIT);
+        const mark = draft.mark();
+        expect(draft.take({ text: '- [ ]', children: [] }, mark)).toEqual({ kind: 'not-task' });
+        expect(draft.subtree()).toEqual(['- [ ] ']);
+    });
+
+    it('refuses a field\'s change of a property whose lines the source made wrong, and stays as it was', () => {
+        const draft = RowDraft.blank(DEFAULT_SETTINGS, UNIT);
+        const mark = draft.mark();
+        expect(draft.take(sourceOf(mark, UNIT, '- [ ] 新', [['- tv-linestyle:: dashed', null], ['- tv-linestyle:: dotted', null]]), mark)).toBeNull();
+        const before = draft.subtree();
+        expect(draft.apply({ linestyle: 'solid' })).toEqual({ kind: 'property', key: 'tv-linestyle', line: 1 });
+        expect(draft.subtree()).toBe(before);
     });
 });

@@ -2,11 +2,13 @@ import type { Task, TaskViewerSettings } from '../../types';
 import { namesOutsideIndex } from '../core/RowNames';
 import type { RowSnapshot } from '../operations/Operations';
 import { FileParsePipeline } from '../parsing/FileParsePipeline';
+import { formatTaskLine } from '../parsing/TaskLineFormat';
 import { Outline, type OutlineReading } from '../parsing/utils/Outline';
 import { draftOver, replayEdits, UnfollowableDraft, type RefusalReason } from '../persistence/FileLines';
 import type { SubtreeReplacement } from '../persistence/TaskOps';
 import { planUpdate } from '../persistence/UpdatePlan';
 import { updateRow } from '../persistence/UpdateRow';
+import { DRAFT_ID } from './TaskDraft';
 import type { PropertyRefusal } from '../persistence/utils/ChildPropertyLineEditor';
 
 /**
@@ -51,16 +53,21 @@ interface DraftReading {
 }
 
 /**
- * A draft of a row that is in a note, and of its subtree, which no write
- * holds: what the fields and the source write of it while nothing is
- * written, and the replacement of the row on the disk that writes it all
- * at once (`SubtreeReplacement`, for `Operations.replaceSubtree` and a
- * send's row, `SendRow.draft`).
+ * A draft of a row and of its subtree, which no write holds: what the
+ * fields and the source write of it while nothing is written, and what a
+ * write is handed to write it all at once. A draft of a row that is in a
+ * note ({@link RowDraft.of}) is the replacement of the row on the disk
+ * (`SubtreeReplacement`, for `Operations.replaceSubtree` and a send's row,
+ * `SendRow.draft`); a draft of a row no note holds yet
+ * ({@link RowDraft.blank}) is the lines a write puts in for it, every one
+ * new.
  *
  * It holds the note's lines as they were read when it was opened, the
  * row's lines now in place of the row's subtree, and for each child line
  * the line of the subtree on the disk it is (`SubtreeLine.was`, null for a
- * line the draft made). The lines around the row's subtree never change.
+ * line the draft made). The lines around the row's subtree never change. A
+ * draft of a row no note holds has no lines around it and no subtree on
+ * the disk: it is read by itself, and every child line is one it made.
  *
  * A field's change is written to the lines as a write to the note writes
  * it (`planUpdate`, `updateRow`), over the whole note's lines: the row is
@@ -124,6 +131,17 @@ export class RowDraft {
         );
     }
 
+    /**
+     * A draft of a row no note holds yet: the checkbox alone
+     * (`formatTaskLine` of nothing), under the name of a draft
+     * (`DRAFT_ID`), read by itself in no note, with no subtree on the disk.
+     * What it is given goes in as a field's change does ({@link apply}),
+     * and the whole of it is new ({@link replacement}).
+     */
+    static blank(settings: TaskViewerSettings, unit: string): RowDraft {
+        return new RowDraft(settings, unit, DRAFT_ID, '', [], [], [], [formatTaskLine({ statusChar: ' ', content: '' })], []);
+    }
+
     /** The row's line in the note. */
     private get line(): number {
         return this.above.length;
@@ -173,7 +191,8 @@ export class RowDraft {
      * The rows of the draft that are rows of the subtree on the disk, by
      * where each stands in it (its line less the row's; 0 the row), however
      * the draft's lines have moved them: a row the source made is none of
-     * these, and one it took out is not there.
+     * these, and one it took out is not there. Of a row no note holds, the
+     * row alone.
      */
     byLine(): ReadonlyMap<number, Task> {
         const { task, descendants } = this.read();
@@ -298,7 +317,8 @@ export class RowDraft {
 
     /**
      * The draft as the replacement of the row and its subtree on the disk:
-     * null when its lines are the disk's, and there is nothing to write.
+     * null when its lines are the disk's, and there is nothing to write. Of
+     * a row no note holds, every line, each child line one the draft made.
      */
     replacement(): SubtreeReplacement | null {
         if (this.rows.length === this.base.length && this.rows.every((text, i) => text === this.base[i])) return null;

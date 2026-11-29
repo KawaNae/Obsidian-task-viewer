@@ -26,7 +26,7 @@ export type InsertPlace = 'firstChild' | 'afterSubtree' | 'afterCompletedRun';
  *   children are carried, not copied: they are the rows they were (see
  *   `LineEdits.carry`).
  * - `remove`: the row and its children are taken out.
- * - `insert`: `row`, a new row with its property lines (`rowBlock`), goes
+ * - `insert`: `row`, a new row with the lines under it (`rowBlock`), goes
  *   in beside the row where `place` says (`Placement`, of the same name):
  *   at the head of its children (`firstChild`), as its next sibling past
  *   its subtree (`afterSubtree`), or past the completed siblings that follow
