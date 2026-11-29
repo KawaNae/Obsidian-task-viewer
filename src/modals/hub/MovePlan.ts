@@ -70,14 +70,20 @@ import { PropertyRows, type PropertyRow } from './fields/PropertyRows';
  * out is as "destination". A key's choice and values are kept while it is
  * no row, for when it is one again.
  *
- * While the row moves, its custom properties stand in the order the row
- * has them as it stands (`propertyOrder`): its keys in the order of their
+ * While the row moves, the draft's lines of its custom properties hold
+ * their order: a line stays where it is, wherever the draft has it, the
+ * source's order as the fields'. A key the draft has no line of goes back
+ * where its line last stood among the others (`MovePlan.lines`, read of
+ * the draft each time the plan reads it); one it never had a line of
+ * stands as the row has it where it stands, its keys in the order of their
  * values in effect there, then those the place alone gives, in the order
- * it gives them. A key the draft has no line of is put in by it, of a
- * choice or a field alike (`ordered`): just above the first key of the
- * draft's own it ranks after, whatever order the sides are chosen in; a
- * key it does not rank, one added in a field, goes past the last. The
- * field's rows of the keys a move keeps read the same order
+ * it gives them (`placeOrder`). Each row of the subtree holds its own.
+ * That order (`propertyOrder`) puts a key in, of a choice or a field alike
+ * (`ordered`): just above the first key it ranks after; a key it does not
+ * rank, one added in a field, goes past the last, and ranks after every
+ * other once the plan reads it. Which keys have lines is the choices, so
+ * the same choices stand in the same order, whatever order the sides are
+ * chosen in. The field's rows of the keys a move keeps read the same order
  * (`MoveShown.propertyOrder`).
  *
  * A new note is a place as any other: what a line put there inherits is
@@ -169,6 +175,12 @@ export interface MovePlan {
     readonly choices: ReadonlyMap<MoveKey, MoveChoice>;
     /** For each row of the subtree, the value of its own of each of its keys last held, the row's emptied as what emptying leaves; nothing before it held one. */
     readonly kept: ReadonlyMap<number, ReadonlyMap<MoveKey, Held>>;
+    /**
+     * For each row of the subtree, its custom property keys folded in the
+     * order of its lines as the plan last read the draft, a key with no
+     * line then where its line last stood; nothing before the plan read it.
+     */
+    readonly lines: ReadonlyMap<number, readonly string[]>;
     readonly seen: MoveRows;
 }
 
@@ -208,6 +220,7 @@ export const MovePlans = {
             place: { inheritance: { inherits: row.cascadeContext ?? {}, inheritedFrom: row.inheritedFrom } },
             choices: new Map(),
             kept: new Map(),
+            lines: new Map(),
             seen: saved,
         };
     },
@@ -232,7 +245,7 @@ export const MovePlans = {
             current: MovePlans.chooseAll(plan, draft, 'current').updates === null,
             destination: MovePlans.chooseAll(plan, draft, 'destination').updates === null,
         };
-        return { rows, added: addedTags(rowOf(plan.saved), plan.place.inheritance, row), allChosen, propertyOrder: propertyOrder(rowOf(plan.saved), plan.place) };
+        return { rows, added: addedTags(rowOf(plan.saved), plan.place.inheritance, row), allChosen, propertyOrder: propertyOrder(plan, ROW, row) };
     },
 
     /**
@@ -242,7 +255,8 @@ export const MovePlans = {
      */
     ordered(plan: MovePlan, draft: MoveRows, updates: Partial<Task>): Partial<Task> {
         if (!updates.properties) return updates;
-        return { ...updates, properties: ordered(rowOf(draft), updates.properties, propertyOrder(rowOf(plan.saved), plan.place)) };
+        const row = rowOf(draft);
+        return { ...updates, properties: ordered(row, updates.properties, propertyOrder(plan, ROW, row)) };
     },
 
     /**
@@ -251,15 +265,18 @@ export const MovePlans = {
      * the row, it is "current" with a value or no value, and "destination"
      * with none, the field emptied: what is remembered of the row is then
      * what emptying leaves (none of a date, else no value). A child's
-     * emptied, and a tag taken out, remember nothing.
+     * emptied, and a tag taken out, remember nothing. Each row's custom
+     * property lines are remembered in the order the draft has them.
      */
     drafted(plan: MovePlan, draft: MoveRows): MovePlan {
         let choices: Map<MoveKey, MoveChoice> | null = null;
         let kept: Map<number, ReadonlyMap<MoveKey, Held>> | null = null;
+        const lines = new Map(plan.lines);
         for (const [at, outs] of subtreeOutcomes(plan.saved, plan.place)) {
             const now = draft.get(at);
             const was = plan.seen.get(at) ?? plan.saved.get(at);
             if (!now || !was) continue;
+            lines.set(at, linesOf(plan, at, now));
             for (const out of outs.values()) {
                 const own = ownOf(now, out);
                 if (sameOwn(ownOf(was, out), own)) continue;
@@ -273,7 +290,7 @@ export const MovePlans = {
                 kept.set(at, new Map(kept.get(at) ?? NOTHING_KEPT).set(out.key, held));
             }
         }
-        return { ...plan, choices: choices ?? plan.choices, kept: kept ?? plan.kept, seen: draft };
+        return { ...plan, choices: choices ?? plan.choices, kept: kept ?? plan.kept, lines, seen: draft };
     },
 
     /**
@@ -393,7 +410,7 @@ function written(plan: MovePlan, draft: MoveRows, writes: readonly Write[]): Mov
     let updates: Map<number, Partial<Task>> | null = null;
     for (const [at, out, own] of writes) {
         const task = next.get(at)!;
-        const update = writeOf(task, out, own, propertyOrder(plan.saved.get(at)!, plan.place));
+        const update = writeOf(task, out, own, propertyOrder(plan, at, task));
         if (!update) continue;
         updates ??= new Map();
         updates.set(at, { ...updates.get(at), ...update });
@@ -491,13 +508,36 @@ function outcomes(saved: Task, place: MovePlace): Map<MoveKey, Outcome> {
 }
 
 /**
- * The order the move keeps the custom properties of `saved` in where
- * `place` is, by the key folded: its keys as it stands, in the order of
- * its rows there (`PropertyRows.of`: of the values in effect), then the
- * keys the place alone gives, in the order of their rows there.
+ * The order the move puts the custom properties of the row of the subtree
+ * at `at` in, by the key folded, `task` that row in the draft: the keys it
+ * has lines of in the order of their lines, then each key it has none of
+ * where its line last stood (`linesOf`), then each it never had a line of
+ * as the row ranks it where the plan's place is (`placeOrder`).
  */
-function propertyOrder(saved: Task, place: MovePlace): string[] {
+function propertyOrder(plan: MovePlan, at: number, task: Task): string[] {
+    return merged(linesOf(plan, at, task), placeOrder(plan.saved.get(at)!, plan.place));
+}
+
+/** The keys of `task`'s lines in their order, with those the plan remembers of the row at `at` that `task` has no line of where they last stood among them. */
+function linesOf(plan: MovePlan, at: number, task: Task): string[] {
+    return merged(Object.keys(task.properties), plan.lines.get(at) ?? []);
+}
+
+/**
+ * The order the custom properties of `saved` stand in where `place` is,
+ * by the key folded: its keys as it stands, in the order of its rows there
+ * (`PropertyRows.of`: of the values in effect), then the keys the place
+ * alone gives, in the order of their rows there.
+ */
+function placeOrder(saved: Task, place: MovePlace): string[] {
     return propertyOrderOf(propertyRows(saved), propertyRows(withPlace(saved, { file: saved.file, ...place.inheritance })));
+}
+
+/** `first`, with each key of `then` it has not put among them as `then` ranks them (`PropertyRows.placed`). */
+function merged(first: readonly string[], then: readonly string[]): string[] {
+    let keys = [...first];
+    for (const key of then) if (!keys.includes(key)) keys = PropertyRows.placed(keys, key, then);
+    return keys;
 }
 
 function propertyOrderOf(before: ReadonlyMap<string, PropertyRow>, after: ReadonlyMap<string, PropertyRow>): string[] {

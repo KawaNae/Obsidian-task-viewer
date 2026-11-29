@@ -155,6 +155,96 @@ describe('the order of a moved row\'s custom properties', () => {
     });
 });
 
+describe('the same choices stand in the same order, whatever order the sides are chosen in, after the lines are changed', () => {
+    const SOURCE3 = ['## Heading', '- prop-a:: a', '- prop-b:: b', '- prop-c:: c', '- [ ] Row', ''];
+    /** Where the row goes, and the keys it makes rows of: a key the place alone gives is ranked after the row's. */
+    const PLACES: [string, string, string[], string[]][] = [
+        ['to a place that gives none', 'Tasks', AFTER, []],
+        ['to a place that gives each key another value', 'Heading', ['## Heading', '- prop-a:: A', '- prop-b:: B', '- prop-c:: C', '- [ ] Row2', ''], []],
+        ['to a place that gives a key the row has none of', 'Heading', ['## Heading', '- prop-a:: A', '- prop-b:: B', '- prop-c:: C', '- prop-d:: D', '- [ ] Row2', ''], ['prop-d']],
+    ];
+
+    /** Change the lines under the row in the source, and back to the fields. */
+    const inSource = async (h: Hub, change: (lines: { text: string; was: number | null }[]) => { text: string; was: number | null }[]) => {
+        await h.source.enter();
+        h.editor().type({ children: change(h.editor().draft().children) });
+        h.source.back();
+        await settle();
+    };
+    const addProperty = async (h: Hub, key: string, value: string) => {
+        const [keyInput, valueInput] = h.root.find('task-hub__prop-add')!.findAll('tv-ctrl__text-input');
+        keyInput.focus();
+        keyInput.type(key);
+        valueInput.focus();
+        valueInput.type(value);
+        valueInput.enter();
+        await settle();
+    };
+    const lineOf = (key: string) => (line: { text: string }) => line.text.includes(`${key}::`);
+    const EDITS: [string, (h: Hub) => Promise<void>, string[]][] = [
+        ['a key added from the add row', h => addProperty(h, 'prop-x', 'x'), ['prop-a', 'prop-b', 'prop-c', 'prop-x']],
+        ['a key added from the add row while the last key is left to the place', async h => {
+            press(h, 'prop:prop-c', 'destination');
+            await addProperty(h, 'prop-x', 'x');
+        }, ['prop-a', 'prop-b', 'prop-c', 'prop-x']],
+        ['a value typed in the field of a key left to the place', async h => {
+            press(h, 'prop:prop-b', 'destination');
+            const field = valueField(h, 'prop-b');
+            field.focus();
+            field.type('z');
+            field.enter();
+            await settle();
+        }, ['prop-a', 'prop-b', 'prop-c']],
+        ['a line added above the others in the source', h => inSource(h, lines => [{ text: '- prop-y:: y', was: null }, ...lines]), ['prop-y', 'prop-a', 'prop-b', 'prop-c']],
+        ['a line taken out in the source', h => inSource(h, lines => lines.filter(line => !lineOf('prop-b')(line))), ['prop-a', 'prop-b', 'prop-c']],
+        ['two lines swapped in the source', h => inSource(h, lines => {
+            const a = lines.findIndex(lineOf('prop-a'));
+            const b = lines.findIndex(lineOf('prop-b'));
+            const swapped = [...lines];
+            [swapped[a], swapped[b]] = [lines[b], lines[a]];
+            return swapped;
+        }), ['prop-b', 'prop-a', 'prop-c']],
+    ];
+    const permutations = (keys: readonly string[]): string[][] => keys.length <= 1
+        ? [[...keys]]
+        : keys.flatMap((key, i) => permutations([...keys.slice(0, i), ...keys.slice(i + 1)]).map(rest => [key, ...rest]));
+    const seen = (h: Hub) => JSON.stringify({ list: list(h), own: own(h), card: card(h) });
+
+    for (const [where, heading, after, given] of PLACES) {
+        for (const [edit, change, lines] of EDITS) {
+            const keys = ['prop-a', 'prop-b', 'prop-c', ...given];
+            const at = lines.indexOf('prop-c') + 1;
+            const putBack = [...lines.slice(0, at), ...given, ...lines.slice(at)];
+            it(`${where}, ${edit}: each set of keys put back stands as every other order of putting them back has it, every key put back as the lines are left`, async () => {
+                const h = await open(heading, SOURCE3, after);
+                await change(h);
+                press(h, 'all', 'current');
+                expect(own(h)).toEqual(putBack);
+                const byChosen = new Map<string, string>();
+                for (const order of permutations(keys)) {
+                    press(h, 'all', 'destination');
+                    for (let n = 0; n <= order.length; n++) {
+                        if (n > 0) press(h, `prop:${order[n - 1]}`, 'current');
+                        const chosen = order.slice(0, n).sort().join(',');
+                        const now = seen(h);
+                        // Where the place gives none, the field's rows are the card's, a key left to the place where its line would be.
+                        if (heading === 'Tasks') expect(list(h)).toEqual(putBack);
+                        expect(now, `${order.slice(0, n)}`).toEqual(byChosen.get(chosen) ?? now);
+                        byChosen.set(chosen, now);
+                    }
+                }
+                expect(own(h)).toEqual(putBack);
+                press(h, 'all', 'destination');
+                press(h, 'all', 'current');
+                expect(seen(h)).toEqual(byChosen.get([...keys].sort().join(',')));
+                const written = await move(h);
+                const at = written.indexOf('- [ ] Row');
+                expect(written.slice(at, at + 1 + putBack.length)).toEqual(card(h));
+            });
+        }
+    }
+});
+
 describe('the order of a moved row\'s tags', () => {
     it('the tags it inherited, taken out by their × and put back by "all current", in one order whichever goes first', async () => {
         const h = await open('Tasks', ['## Heading', '- tags:: #y #x', '- [ ] Row', '']);

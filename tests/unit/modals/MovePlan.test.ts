@@ -113,6 +113,13 @@ function rig(lines: readonly string[], content: string) {
             expect(draft.applyRows(new Map([[at, change!]]))).toBeNull();
             plan = MovePlans.drafted(plan, rows());
         },
+        /** The lines under the row as the source leaves them, `change` given them as the source opens on them. */
+        sourced: (change: (lines: { text: string; was: number }[]) => { text: string; was: number }[]) => {
+            const mark = draft.mark();
+            const [text, ...children] = draft.subtree();
+            expect(draft.take({ text: text.trim(), children: change(children.map((line, i) => ({ text: line, was: i + 1 }))) }, mark)).toBeNull();
+            plan = MovePlans.drafted(plan, rows());
+        },
         shown: () => MovePlans.shown(plan, rows()),
         row: (key: MoveKey): MoveRow | undefined => MovePlans.shown(plan, rows()).rows.find(row => row.key === key),
         /** The row's child lines as the draft has them, dedented. */
@@ -805,6 +812,29 @@ describe('the order of the custom properties', () => {
         expect(m.children()).toEqual(filled);
     });
 
+    it('keeps the lines in the order the source left them, of the row and of its child each, as the keys are left to the place and put back', () => {
+        const m = rig(HERE, 'Row');
+        m.moved(placeIn(NONE, 'None'));
+        // Each pair of lines `a` and `b`, the row's and the child's, swapped.
+        m.sourced(lines => {
+            const swapped = [...lines];
+            for (let i = 0; i + 1 < lines.length; i++) {
+                if (lines[i].text.trim().startsWith('- a::') && lines[i + 1].text.trim().startsWith('- b::')) [swapped[i], swapped[i + 1]] = [lines[i + 1], lines[i]];
+            }
+            return swapped;
+        });
+        const left = ['- b:: 2', '- a:: 1', '- c:: 3', '- [ ] Kid', '- b:: 2', '- a:: 1'];
+        expect(m.children()).toEqual(left);
+        expect(m.shown().propertyOrder).toEqual(['b', 'a', 'c']);
+        m.chooseAll('destination');
+        m.choose('prop:a', 'current');
+        m.choose('prop:b', 'current');
+        expect(m.children()).toEqual(left);
+        m.chooseAll('destination');
+        m.chooseAll('current');
+        expect(m.children()).toEqual(left);
+    });
+
     it('ranks the keys the place alone gives after the row\'s, in the order the place gives them', () => {
         const m = rig(['## Here', '- a:: 1', '', '- [ ] Row', ''], 'Row');
         m.moved(placeIn(['## There', '- y:: Y', '- x:: X', ''], 'There'));
@@ -813,5 +843,16 @@ describe('the order of the custom properties', () => {
         m.choose('prop:y', 'destination');
         m.choose('prop:y', 'current');
         expect(m.children()).toEqual(['- a:: 1', '- y::', '- x::']);
+    });
+
+    it('puts the keys the move fills above a key typed before it, the place\'s among them', () => {
+        const m = rig(['## Here', '- a:: 1', '', '- [ ] Row', ''], 'Row');
+        m.typed(TaskUpdateBuilder.customProperties(m.task(), { ...m.task().properties, z: { key: 'z', value: { type: 'text', text: 'Z', spelling: 'Z' } } }));
+        m.moved(placeIn(['## There', '- y:: Y', '- x:: X', ''], 'There'));
+        expect(m.children()).toEqual(['- a:: 1', '- y::', '- x::', '- z:: Z']);
+        m.chooseAll('destination');
+        m.choose('prop:x', 'current');
+        m.choose('prop:a', 'current');
+        expect(m.children()).toEqual(['- a:: 1', '- x::', '- z:: Z']);
     });
 });

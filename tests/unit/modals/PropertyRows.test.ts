@@ -136,11 +136,13 @@ describe('PropertyRows.of, fieldOf and menuOf: what each row is, draws and offer
         expect(PropertyRows.emptiedOf(kept1)).toBe('nothing');
     });
 
-    it('a key placed among keys as an order ranks them: above the first ranked after it, past the last else, those unranked passed over', () => {
+    it('a key placed among keys as an order ranks them: above the first ranked after it, past the last else, those unranked ranked after every other', () => {
         const order = ['a', 'b', 'c', 'd'];
         expect(PropertyRows.placed(['b', 'd'], 'a', order)).toEqual(['a', 'b', 'd']);
         expect(PropertyRows.placed(['b', 'd'], 'c', order)).toEqual(['b', 'c', 'd']);
-        expect(PropertyRows.placed(['b', 'x', 'd'], 'c', order)).toEqual(['b', 'x', 'c', 'd']);
+        expect(PropertyRows.placed(['b', 'x', 'd'], 'c', order)).toEqual(['b', 'c', 'x', 'd']);
+        expect(PropertyRows.placed(['a', 'b', 'x'], 'c', order)).toEqual(['a', 'b', 'c', 'x']);
+        expect(PropertyRows.placed(['x'], 'a', order)).toEqual(['a', 'x']);
         expect(PropertyRows.placed(['a', 'b'], 'd', order)).toEqual(['a', 'b', 'd']);
         expect(PropertyRows.placed(['a', 'b'], 'x', order)).toEqual(['a', 'b', 'x']);
     });
