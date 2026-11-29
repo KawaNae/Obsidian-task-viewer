@@ -811,3 +811,83 @@ describe('the rows of a move under the fields', () => {
         expect(valuesOf(h.host.task().properties)).toEqual({ team: { type: 'text', text: 'a', spelling: 'a' } });
     });
 });
+
+describe('the row of every key of a move, above [Move]', () => {
+    const ROW = ['---', 'tv-color: red', 'tags: [x]', '---', '# Tasks', '- team:: a', '- [ ] Row', '    - [ ] a', '# Done', ''];
+    const PLAN = ['---', 'tv-color: blue', '---', '# Tasks', ''];
+    const toPlan = async (h: Hub) => {
+        h.placeInputs()[0].type('Plan');
+        await settle();
+        await settle();
+    };
+    const all = (h: Hub) => h.foot.find('task-hub__create-all')!;
+    const allRadio = (h: Hub, side: 'current' | 'destination') => all(h).findAll('task-hub__move-radio')
+        .find(one => one.dataset.press === `move:all:${side}`)!;
+    /** Whether each of the row of every key's radio buttons is checked: current, destination. */
+    const allChecked = (h: Hub) => [allRadio(h, 'current').checked, allRadio(h, 'destination').checked];
+    /** The keys under the fields with a choice, each with the side chosen. */
+    const chosen = (h: Hub) => h.root.findAll('task-hub__move-row')
+        .filter(line => line.getAttribute('role') === 'radiogroup')
+        .map(line => {
+            const radio = line.findAll('task-hub__move-radio').find(one => one.checked);
+            return radio?.dataset.press?.replace(/^move:/, '') ?? null;
+        });
+
+    it('counts the keys under the fields with a choice, and none of what only says what happens', async () => {
+        const h = await open(ROW, { files: { 'Plan.md': PLAN } });
+        await h.begin();
+        expect(all(h).hidden).toBe(true);
+        await toPlan(h);
+        expect(chosen(h)).toEqual(['color:current', 'prop:team:current']);
+        // The tag the row inherited is a line under the tags' field with no choice.
+        expect(h.root.findAll('task-hub__move-row').some(line => line.getAttribute('role') !== 'radiogroup')).toBe(true);
+        expect(all(h).hidden).toBe(false);
+        expect(all(h).find('task-hub__create-all-count')!.text).toBe(t('modal.hub.move.all.count', { count: '2' }));
+        expect(allChecked(h)).toEqual([true, false]);
+    });
+
+    it('chosen, sets every line under the fields and the draft, the source drawn from it; again, writes each back', async () => {
+        const h = await open(ROW, { files: { 'Plan.md': PLAN } });
+        await h.begin();
+        await toPlan(h);
+        expect(h.host.task().tags).toEqual(['x']);
+        allRadio(h, 'destination').click();
+        expect(chosen(h)).toEqual(['color:destination', 'prop:team:destination']);
+        // The tag kept is taken out with the rest.
+        expect(h.host.task().tags).toEqual([]);
+        expect(allChecked(h)).toEqual([false, true]);
+        expect(h.host.task().color).toBeUndefined();
+        expect(valuesOf(h.host.task().properties)).toEqual({});
+        await h.source.enter();
+        expect(h.editor().children.map(one => one.text)).toEqual(['- [ ] a']);
+        h.source.back();
+        allRadio(h, 'current').click();
+        expect(chosen(h)).toEqual(['color:current', 'prop:team:current']);
+        expect(allChecked(h)).toEqual([true, false]);
+        expect(h.host.task().color).toBe('red');
+        expect(valuesOf(h.host.task().properties)).toEqual({ team: { type: 'text', text: 'a', spelling: 'a' } });
+    });
+
+    it('chooses neither once a line under a field is set otherwise, and the side every line has again', async () => {
+        const h = await open(ROW, { files: { 'Plan.md': PLAN } });
+        await h.begin();
+        await toPlan(h);
+        const radio = h.root.findAll('task-hub__move-radio').find(one => one.dataset.press === 'move:color:destination')!;
+        radio.click();
+        expect(allChecked(h)).toEqual([false, false]);
+        h.root.findAll('task-hub__move-radio').find(one => one.dataset.press === 'move:prop:team:destination')!.click();
+        expect(allChecked(h)).toEqual([false, true]);
+    });
+
+    it('takes no choice while the source is open: its radio buttons disabled, and enabled as it goes back', async () => {
+        const h = await open(ROW, { files: { 'Plan.md': PLAN } });
+        await h.begin();
+        await toPlan(h);
+        await h.source.enter();
+        expect([allRadio(h, 'current').disabled, allRadio(h, 'destination').disabled]).toEqual([true, true]);
+        allRadio(h, 'destination').click();
+        expect(h.host.task().color).toBe('red');
+        h.source.back();
+        expect([allRadio(h, 'current').disabled, allRadio(h, 'destination').disabled]).toEqual([false, false]);
+    });
+});

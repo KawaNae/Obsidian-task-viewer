@@ -174,6 +174,8 @@ export interface TaskHubFormDeps {
  * （`MoveRowsView`、`HubHost.moveRows`）。値を取り込み直すたびと、欄を止めるか
  * 開くたびに描き、欄の部品が行を組み直したら（`FieldGroupContext.rebuilt`）、
  * 欄の下の文と一緒に描き直す。選んだら、ホストに選択を渡す（`HubHost.chooseMove`）。
+ * 同じ答えから、右のボタンの上の文の行に、全部のキーをまとめて選ぶ行と、移動先が
+ * 足すタグの文を出す（`CreateLine.showMove`）。どちらで選んでも、同じ描き直しで両方が変わる。
  *
  * 欄の DOM 構築とコミット/echo の取り込みは欄の部品が持つ: 名前、状態、
  * 日付、タグ、スタイル、プロパティで、どれも `fields/` 配下にある。
@@ -324,7 +326,7 @@ export class TaskHubForm implements HubForm {
         // write and the line are offered while the host holds something not
         // written yet, as it says each time the row is drawn; the write reads
         // as it says then (`renderActions`).
-        const createLine = new CreateLine(this.deps.foot);
+        const createLine = new CreateLine(this.deps.foot, (choice) => this.host.chooseMove('all', choice));
         this.createLine = createLine;
         this.actions = new FormActions(this.deps.foot, {
             lead: (row: HTMLElement) => createLine.drawToggle(row),
@@ -366,9 +368,17 @@ export class TaskHubForm implements HubForm {
         }
     }
 
-    /** Draw what a move says of each key under its field, its radio buttons taking a choice as the fields take an edit. */
+    /**
+     * Draw what a move says of each key under its field, and of the keys as
+     * a whole above the write, from the one answer of the host: a choice
+     * made in either is drawn in both. Their radio buttons take a choice as
+     * the fields take an edit.
+     */
     private showMoveRows(): void {
-        this.moveRows.show(this.host.moveRows(), this.reach === null);
+        const shown = this.host.moveRows();
+        const enabled = this.reach === null;
+        this.moveRows.show(shown, enabled);
+        this.createLine.showMove(shown, enabled);
     }
 
     // ==================== 所見 ====================

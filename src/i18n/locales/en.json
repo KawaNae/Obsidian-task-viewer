@@ -562,7 +562,13 @@
         "none": "None",
         "choiceOf": "{{field}} after the move",
         "tagsKept": "{{tags}} will be written to this task and kept",
-        "tagsAdded": "{{tags}} will be added by the destination"
+        "tagsAdded": "{{tags}} will be added by the destination",
+        "lineTagsAdded": "The destination adds the tags {{tags}}.",
+        "all": {
+          "count": "Properties that differ from the destination: {{count}}",
+          "current": "All current",
+          "destination": "All destination"
+        }
       },
       "actLine": {
         "hide": "Hide what {{act}} does",

@@ -260,17 +260,19 @@ export class RowMove implements HubDraft, SendHost, SendSurface, PlaceFieldsHost
     }
 
     /**
-     * Set the choice of `key` for the subtree, as a field's change is taken
-     * (`put`): what the plan answers is put into the draft's rows, all of it
-     * or none, and the card, the fields and where the row goes draw it. One
-     * the draft refuses is said, the plan reading the draft as it is, and the
-     * fields draw the choice it still holds. None while the move is under
-     * way, nor while the source is open: its drafts are taken in on the mark
-     * it opened on.
+     * Set the choice of `key` for the subtree, or of every key the row makes
+     * a row of (`'all'`), as a field's change is taken (`put`): what the plan
+     * answers is put into the draft's rows, all of it or none, and the card,
+     * the fields and where the row goes draw it. One the draft refuses is
+     * said, the plan reading the draft as it is, and the fields draw the
+     * choice it still holds. None while the move is under way, nor while the
+     * source is open: its drafts are taken in on the mark it opened on.
      */
-    choose(key: MoveKey, choice: MoveChoice): void {
+    choose(key: MoveKey | 'all', choice: MoveChoice): void {
         if (this.shut() !== null) return;
-        const step = MovePlans.choose(this.plan, this.draft.byLine(), key, choice);
+        const step = key === 'all'
+            ? MovePlans.chooseAll(this.plan, this.draft.byLine(), choice)
+            : MovePlans.choose(this.plan, this.draft.byLine(), key, choice);
         const refused = step.updates ? this.draft.applyRows(step.updates) : null;
         if (refused) {
             this.plan = MovePlans.drafted(step.plan, this.draft.byLine());

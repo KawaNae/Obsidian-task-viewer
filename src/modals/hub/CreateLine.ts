@@ -1,7 +1,8 @@
 import { setIcon } from 'obsidian';
 import { t } from '../../i18n';
-import { showsOnly } from '../../views/sharedUI/PressCommit';
+import { pressKey, showsOnly } from '../../views/sharedUI/PressCommit';
 import { IssueBoard, type FormIssue } from '../form/FormIssue';
+import type { MoveChoice, MoveShown } from './MovePlan';
 
 /** What the line above the create says, by where it comes from: where the task goes, and why a create was refused. */
 export type CreateLineSource = 'place' | 'write';
@@ -23,32 +24,48 @@ export type CreateLineSource = 'place' | 'write';
  * it is hidden the button reads as what it would show: a chevron up, or the
  * warning mark in the tone of the worst it hides (an error's red, a
  * warning's colour). Shown, it is a chevron down, whatever the line says,
- * since the line is in sight. Once hidden, the line shows again when what it
- * says changes (its sentences, their order, or a tone): a create refused,
- * the place read again into an error. What is said again unchanged leaves
- * it hidden.
+ * since the line is in sight. Once hidden, the line shows again when what
+ * the place or the write says changes (its sentences, their order, or a
+ * tone): a create refused, the place read again into an error. What is said
+ * again unchanged leaves it hidden.
+ *
+ * While the host moves the row ({@link showMove}), the line also holds what
+ * the move makes of the row's keys as a whole: a row that sets every key's
+ * choice at once, "3 properties differ from the destination ○ All current
+ * ○ All destination", while any key has a choice, and a sentence of the
+ * tags the place adds. Neither shows a hidden line again as it changes,
+ * which it does as the destination's note is typed: only the row of every
+ * key coming where there was none does.
  *
  * The sentences stand in a box of their own inside the line, where the
- * board lays them out (`IssueBoard`); the line itself takes no press.
+ * board lays them out (`IssueBoard`); the row of every key stands after the
+ * box, out of it. The line itself takes no press.
  */
 export class CreateLine {
     private readonly line: HTMLElement;
     /** The line's place among the foot's children, which it is put back at: nothing before it comes or goes. */
     private readonly at: number;
     private readonly says: IssueBoard<never>;
+    private readonly all: AllRow;
     private toggle: HTMLButtonElement | null = null;
     private shown = true;
     /** The label of the write the host holds, which the line is of; null while it holds none. */
     private act: string | null = null;
-    /** What the line says, as last drawn: a change shows the line again. */
+    /** What the place and the write say, as last drawn: a change shows the line again. */
     private said = '';
+    /** What the move says of the tags as last drawn, which is no part of what a change of shows the line again. */
+    private moveSays: readonly FormIssue<never>[] = [];
 
-    /** @param foot the overlay's foot: the line goes there, before the row of buttons. */
-    constructor(private readonly foot: HTMLElement) {
+    /**
+     * @param foot the overlay's foot: the line goes there, before the row of buttons.
+     * @param chooseAll the user chose `choice` of every key of the move (`HubHost.chooseMove`).
+     */
+    constructor(private readonly foot: HTMLElement, chooseAll: (choice: MoveChoice) => void) {
         this.at = foot.children.length;
         this.line = foot.createDiv({ cls: 'task-hub__create-line' });
         const texts = this.line.createDiv({ cls: 'tv-form__says task-hub__create-says' });
         this.says = new IssueBoard<never>({ field: () => null, form: texts });
+        this.all = new AllRow(this.line, chooseAll);
         // Out of the foot until the host is told to hold a write (`offer`), its place kept.
         foot.removeChild(this.line);
         this.render();
@@ -71,9 +88,33 @@ export class CreateLine {
     /** Say `issues` as what `source` says now, in place of what it said before; a change shows the line. */
     say(source: CreateLineSource, issues: readonly FormIssue<never>[]): void {
         this.says.set(source, issues);
-        const now = JSON.stringify(this.says.all().map(issue => [issue.tone, issue.text]));
+        const now = JSON.stringify(this.says.all()
+            .filter(issue => !this.moveSays.includes(issue))
+            .map(issue => [issue.tone, issue.text]));
         if (now !== this.said) this.shown = true;
         this.said = now;
+        this.render();
+    }
+
+    /**
+     * Draw what the move makes of the row's keys as a whole (`HubHost.moveRows`):
+     * the row of every key while any key has a choice, its radio buttons
+     * taking a choice as the fields take an edit (`enabled`), and the tags
+     * the place adds. None for null (no move, a new note). A hidden line
+     * shows again as the row of every key comes where there was none.
+     */
+    showMove(shown: MoveShown | null, enabled: boolean): void {
+        const choices = (shown?.rows ?? []).flatMap(row => (row.type !== 'tag' && row.kind === 'choice' ? [row.choice] : []));
+        if (choices.length > 0 && !this.all.present()) this.shown = true;
+        this.all.show(choices, enabled);
+        const added = shown?.added ?? [];
+        // The board keeps these very objects: what a change of shows the line again is read without them (`say`).
+        this.moveSays = added.length === 0 ? [] : [{
+            at: 'form',
+            tone: 'info',
+            text: t('modal.hub.move.lineTagsAdded', { tags: added.map(tag => `#${tag}`).join(t('modal.hub.fieldJoin')) }),
+        }];
+        this.says.set('move', this.moveSays);
         this.render();
     }
 
@@ -93,7 +134,7 @@ export class CreateLine {
 
     private render(): void {
         // Hidden by its attribute, which the overlay's foot reads to show or not (`OverlayFrame`).
-        this.line.hidden = !this.shown || this.says.all().length === 0;
+        this.line.hidden = !this.shown || (this.says.all().length === 0 && !this.all.present());
         const button = this.toggle;
         if (!button) return;
         const hidden = this.shown ? null
@@ -111,5 +152,57 @@ export class CreateLine {
                         : 'modal.hub.actLine.show',
             { act: this.act ?? '' },
         ));
+    }
+}
+
+let groups = 0;
+
+/**
+ * The row that sets the choice of every key of a move at once: how many
+ * keys have a choice, then "All current" and "All destination", each a
+ * radio button in a label holding its word. One is chosen while every key
+ * has that choice; neither while they differ. Both words read in the
+ * text's color however chosen: neither chosen, they still read as what may
+ * be pressed. Its radio buttons are keyed (`pressKey`) for a press a commit
+ * draws anew, and disabled while the fields are.
+ */
+class AllRow {
+    private readonly el: HTMLElement;
+    private readonly count: HTMLElement;
+    private readonly radios = {} as Record<MoveChoice, HTMLInputElement>;
+
+    constructor(line: HTMLElement, choose: (choice: MoveChoice) => void) {
+        this.el = line.createDiv({ cls: 'task-hub__create-all' });
+        this.el.setAttribute('role', 'radiogroup');
+        this.el.hidden = true;
+        this.count = this.el.createSpan({ cls: 'task-hub__create-all-count' });
+        const name = `tv-move-all-${++groups}`;
+        for (const side of ['current', 'destination'] as const) {
+            const box = this.el.createEl('label', { cls: `task-hub__create-all-side task-hub__create-all-side--${side}` });
+            const input = box.createEl('input', { type: 'radio', cls: 'task-hub__move-radio', attr: { name } });
+            pressKey(input, `move:all:${side}`);
+            input.addEventListener('change', () => { if (input.checked) choose(side); });
+            box.createSpan({ cls: 'task-hub__create-all-word', text: t(`modal.hub.move.all.${side}`) });
+            this.radios[side] = input;
+        }
+    }
+
+    /** Whether the row is drawn: any key of the move has a choice. */
+    present(): boolean {
+        return !this.el.hidden;
+    }
+
+    /** Draw the row for the choices of the keys that have one, none for none; `enabled`, whether its radio buttons take a choice. */
+    show(choices: readonly MoveChoice[], enabled: boolean): void {
+        this.el.hidden = choices.length === 0;
+        const count = t('modal.hub.move.all.count', { count: String(choices.length) });
+        this.count.setText(count);
+        this.el.setAttribute('aria-label', count);
+        for (const side of ['current', 'destination'] as const) {
+            const radio = this.radios[side];
+            radio.checked = choices.length > 0 && choices.every(choice => choice === side);
+            radio.disabled = !enabled;
+            radio.parentElement?.toggleClass('is-chosen', radio.checked);
+        }
     }
 }

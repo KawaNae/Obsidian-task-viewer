@@ -1,0 +1,196 @@
+import { describe, it, expect } from 'vitest';
+import { t } from '../../../src/i18n';
+import { CreateLine } from '../../../src/modals/hub/CreateLine';
+import type { MoveChoice, MoveRow, MoveShown } from '../../../src/modals/hub/MovePlan';
+import { FocusDoc, asEl, type FocusEl } from '../helpers/focusDom';
+
+/**
+ * The line above the write: what a move makes of the row's keys as a whole
+ * there, the row that sets every key's choice at once and the sentence of
+ * the tags the place adds; when the line is hidden for having nothing to
+ * say; and when a line the user hid shows again.
+ */
+
+function line() {
+    const doc = new FocusDoc();
+    const foot = doc.root();
+    const chosen: MoveChoice[] = [];
+    const created = new CreateLine(asEl(foot), (choice) => chosen.push(choice));
+    const row = foot.createDiv({ cls: 'buttons' });
+    const toggle = created.drawToggle(asEl(row)) as unknown as FocusEl;
+    created.offer('Move');
+    const el = foot.find('task-hub__create-line')!;
+    const all = () => el.find('task-hub__create-all')!;
+    const radio = (side: MoveChoice) => all().findAll('task-hub__move-radio').find(one => one.dataset.press === `move:all:${side}`)!;
+    /** Each side of the row of every key as [checked, chosen, word]. */
+    const sides = () => all().findAll('task-hub__create-all-side').map(side => [
+        side.find('task-hub__move-radio')!.checked,
+        side.classes.has('is-chosen'),
+        side.find('task-hub__create-all-word')!.text,
+    ]);
+    const says = () => el.find('task-hub__create-says')!.children.map(child => child.text);
+    return { created, el, all, radio, sides, says, toggle, chosen };
+}
+
+const style = (key: 'color' | 'linestyle' | 'mask', choice: MoveChoice): MoveRow => ({
+    type: 'style', key, field: key, kind: 'choice',
+    current: { kind: 'value', value: 'red' }, destination: { kind: 'value', value: 'blue', source: 'section' }, choice,
+});
+const FACT_DATE: MoveRow = {
+    type: 'date', key: 'startDate', field: 'startDate', kind: 'fact',
+    current: { kind: 'none' }, destination: { kind: 'value', value: '2026-12-01', source: 'section' }, choice: 'destination',
+};
+const TAG: MoveRow = { type: 'tag', key: 'tag:a', tag: 'a', kind: 'fact', held: true };
+
+function shown(rows: MoveRow[], added: string[] = []): MoveShown {
+    return { rows, added, newNote: false };
+}
+
+describe('CreateLine: the row of every key of a move', () => {
+    it('counts the keys with a choice, and stands after the box of sentences, out of it, each side a radio button in a label with its word', () => {
+        const l = line();
+        l.created.showMove(shown([style('color', 'current'), FACT_DATE, TAG, style('mask', 'current')]), true);
+        expect(l.el.children.map(child => [...child.classes][0])).toEqual(['tv-form__says', 'task-hub__create-all']);
+        expect(l.all().hidden).toBe(false);
+        expect(l.all().find('task-hub__create-all-count')!.text).toBe(t('modal.hub.move.all.count', { count: '2' }));
+        expect(l.all().getAttribute('role')).toBe('radiogroup');
+        expect(l.all().children.map(child => child.tagName)).toEqual(['SPAN', 'LABEL', 'LABEL']);
+        const radios = l.all().findAll('task-hub__move-radio');
+        expect(radios.map(one => [one.getAttribute('type'), one.dataset.press])).toEqual([['radio', 'move:all:current'], ['radio', 'move:all:destination']]);
+        expect(radios[0].getAttribute('name')).toBe(radios[1].getAttribute('name'));
+    });
+
+    it('chooses the side every key has, and neither while they differ', () => {
+        const l = line();
+        const words = [t('modal.hub.move.all.current'), t('modal.hub.move.all.destination')];
+        l.created.showMove(shown([style('color', 'current'), style('mask', 'current')]), true);
+        expect(l.sides()).toEqual([[true, true, words[0]], [false, false, words[1]]]);
+        l.created.showMove(shown([style('color', 'destination'), style('mask', 'destination')]), true);
+        expect(l.sides()).toEqual([[false, false, words[0]], [true, true, words[1]]]);
+        l.created.showMove(shown([style('color', 'current'), style('mask', 'destination')]), true);
+        expect(l.sides()).toEqual([[false, false, words[0]], [false, false, words[1]]]);
+    });
+
+    it('asks the side chosen of every key, and takes no choice while the fields take no edit', () => {
+        const l = line();
+        l.created.showMove(shown([style('color', 'current'), style('mask', 'destination')]), true);
+        l.radio('destination').click();
+        expect(l.chosen).toEqual(['destination']);
+        l.created.showMove(shown([style('color', 'current'), style('mask', 'destination')]), false);
+        expect([l.radio('current').disabled, l.radio('destination').disabled]).toEqual([true, true]);
+        l.radio('current').click();
+        expect(l.chosen).toEqual(['destination']);
+    });
+
+    it('is not drawn with no key that has a choice: facts alone, a new note, no move', () => {
+        const l = line();
+        l.created.showMove(shown([FACT_DATE, TAG]), true);
+        expect(l.all().hidden).toBe(true);
+        l.created.showMove(shown([style('color', 'current')]), true);
+        l.created.showMove({ rows: [], added: [], newNote: true }, true);
+        expect(l.all().hidden).toBe(true);
+        l.created.showMove(shown([style('color', 'current')]), true);
+        l.created.showMove(null, true);
+        expect(l.all().hidden).toBe(true);
+    });
+});
+
+describe('CreateLine: the tags a move\'s place adds', () => {
+    it('one sentence in the box of sentences, after what the place says, the tags joined', () => {
+        const l = line();
+        l.created.say('place', [{ at: 'form', tone: 'warning', text: 'a link' }]);
+        l.created.showMove(shown([], ['b', 'c']), true);
+        expect(l.says()).toEqual(['a link', t('modal.hub.move.lineTagsAdded', { tags: `#b${t('modal.hub.fieldJoin')}#c` })]);
+        l.created.showMove(shown([]), true);
+        expect(l.says()).toEqual(['a link']);
+    });
+
+    it('none for a new note, nor out of a move', () => {
+        const l = line();
+        l.created.showMove({ rows: [], added: [], newNote: true }, true);
+        expect(l.says()).toEqual([]);
+        l.created.showMove(shown([], ['b']), true);
+        l.created.showMove(null, true);
+        expect(l.says()).toEqual([]);
+    });
+});
+
+describe('CreateLine: hidden for having nothing to say', () => {
+    it('is hidden with no sentence and no row of every key, and shown with either', () => {
+        const l = line();
+        expect(l.el.hidden).toBe(true);
+        l.created.showMove(shown([style('color', 'current')]), true);
+        expect(l.el.hidden).toBe(false);
+        l.created.showMove(shown([FACT_DATE]), true);
+        expect(l.el.hidden).toBe(true);
+        l.created.showMove(shown([FACT_DATE], ['b']), true);
+        expect(l.el.hidden).toBe(false);
+        l.created.showMove(shown([FACT_DATE]), true);
+        l.created.say('place', [{ at: 'form', tone: 'warning', text: 'a link' }]);
+        expect(l.el.hidden).toBe(false);
+    });
+});
+
+describe('CreateLine: a line the user hid shows again', () => {
+    /** A line saying a warning of the place, the row of every key drawn, hidden by its button. */
+    function hidden() {
+        const l = line();
+        l.created.say('place', [{ at: 'form', tone: 'warning', text: 'a link' }]);
+        l.created.showMove(shown([style('color', 'current'), style('mask', 'current')]), true);
+        l.toggle.click();
+        expect(l.el.hidden).toBe(true);
+        return l;
+    }
+
+    it('not as the count of keys with a choice changes', () => {
+        const l = hidden();
+        l.created.showMove(shown([style('color', 'current')]), true);
+        expect(l.el.hidden).toBe(true);
+    });
+
+    it('not as a choice changes', () => {
+        const l = hidden();
+        l.created.showMove(shown([style('color', 'destination'), style('mask', 'current')]), true);
+        expect(l.el.hidden).toBe(true);
+    });
+
+    it('not as the sentence of the tags comes, changes or goes', () => {
+        const l = hidden();
+        const rows = [style('color', 'current'), style('mask', 'current')];
+        l.created.showMove(shown(rows, ['b']), true);
+        expect(l.el.hidden).toBe(true);
+        l.created.showMove(shown(rows, ['b', 'c']), true);
+        expect(l.el.hidden).toBe(true);
+        l.created.showMove(shown(rows), true);
+        expect(l.el.hidden).toBe(true);
+        // What the place says again unchanged, the sentence of the tags gone meanwhile, is no change.
+        l.created.say('place', [{ at: 'form', tone: 'warning', text: 'a link' }]);
+        expect(l.el.hidden).toBe(true);
+    });
+
+    it('not as the row of every key goes', () => {
+        const l = hidden();
+        l.created.showMove(shown([FACT_DATE]), true);
+        expect(l.el.hidden).toBe(true);
+    });
+
+    it('as the row of every key comes where there was none', () => {
+        const l = hidden();
+        l.created.showMove({ rows: [], added: [], newNote: true }, true);
+        expect(l.el.hidden).toBe(true);
+        l.created.showMove(shown([style('color', 'current')]), true);
+        expect(l.el.hidden).toBe(false);
+    });
+
+    it('as what the place says changes, and as a write is refused, the row of every key there all along', () => {
+        const l = hidden();
+        l.created.say('place', [{ at: 'form', tone: 'error', text: 'not read' }]);
+        expect(l.el.hidden).toBe(false);
+        l.toggle.click();
+        l.created.say('write', [{ at: 'form', tone: 'error', text: 'refused' }]);
+        expect(l.el.hidden).toBe(false);
+        l.toggle.click();
+        l.created.say('write', [{ at: 'form', tone: 'error', text: 'refused' }]);
+        expect(l.el.hidden).toBe(true);
+    });
+});
