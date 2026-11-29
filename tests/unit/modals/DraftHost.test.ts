@@ -95,7 +95,7 @@ function rig(seed: ConstructorParameters<typeof DraftHost>[1] = {}, place: Creat
         }),
     };
     const readPlace = vi.fn((_at: CreatePlace) => new Promise<PlaceRead>(resolve => { answers.push(resolve as (read: PlaceFacts | PlaceRead) => void); }));
-    const host = new DraftHost(place, seed, { places, readPlace, scopeKeys: () => DEFAULT_SETTINGS.scopeKeys });
+    const host = new DraftHost(place, seed, { places, readPlace, settings: () => DEFAULT_SETTINGS, indentUnit: () => '\t' });
     const form: HubForm & { said: (string | null)[]; place: (readonly FormIssue<never>[])[] } = {
         said: [],
         place: [],
@@ -283,7 +283,7 @@ describe('DraftHost', () => {
         expect(r.places.create.mock.calls[0][0]).toEqual(PLACE);
         expect(r.places.create.mock.calls[0][2]).toEqual({ tellRefusal: false });
         expect(r.rows[0].line).toBe('- [ ] 電話 @2031-01-15T10:00');
-        expect(r.rows[0].properties?.ops).toEqual([expect.objectContaining({ op: 'set', key: 'tv-color' })]);
+        expect(r.rows[0].children).toEqual(['\t- tv-color:: red']);
 
         await r.write({ written: true });
         expect(r.panel.close).toHaveBeenCalledTimes(1);

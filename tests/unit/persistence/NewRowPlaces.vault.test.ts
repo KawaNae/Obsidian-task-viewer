@@ -3,9 +3,8 @@ import realMoment from 'moment';
 import { openVault, type VaultSession } from '../helpers/vaultSession';
 import { valuesOf } from '../helpers/properties';
 import { rowBlock, type NewRow } from '../../../src/services/persistence/NewRow';
-import type { PropertyOp } from '../../../src/services/persistence/PropertyUpdatePlanner';
 import { CreatePlaces } from '../../../src/services/data/CreatePlaces';
-import { DEFAULT_SCOPE_KEYS, DEFAULT_SETTINGS } from '../../../src/types';
+import { DEFAULT_SETTINGS } from '../../../src/types';
 
 vi.mock('obsidian', async () => {
     const actual = await vi.importActual<typeof import('../mocks/obsidian')>('../mocks/obsidian');
@@ -13,10 +12,10 @@ vi.mock('obsidian', async () => {
 });
 
 /**
- * A new row with its property lines, put by each write that adds a row:
- * the row and its property lines go in as one block (`rowBlock`), the write's
+ * A new row with the lines under it, put by each write that adds a row:
+ * the row and its children go in as one block (`rowBlock`), the write's
  * check takes it wherever the row goes, and the index reads back from the
- * note the values the row was handed.
+ * note the values its property lines give it.
  */
 
 const FILE = 'note.md';
@@ -27,20 +26,7 @@ const LS = String.fromCharCode(0x2028);
 const TASKS = { heading: 'Tasks', level: 2, side: 'head' } as const;
 const MADE = { heading: 'Made', level: 2, side: 'head' } as const;
 
-/** One of each kind of property a row's own lines write. */
-const OPS: PropertyOp[] = [
-    { key: 'tv-color', op: 'set', value: { text: 'ff0000' } },
-    { key: 'tv-linestyle', op: 'set', value: { text: 'dashed' } },
-    { key: 'tv-mask', op: 'set', value: { text: '***' } },
-    { key: 'tags', op: 'set', value: { tags: ['a', 'b'] } },
-    { key: 'owner', op: 'set', value: { text: 'me' } },
-    { key: 'items', op: 'set', value: { items: ['x', 'y'] } },
-    { key: 'empty', op: 'hide' },
-];
-
-const row = (line: string): NewRow => ({ line, properties: { ops: OPS, keys: DEFAULT_SCOPE_KEYS } });
-
-/** The lines {@link OPS} write under a row, a level of `unit` under it, before the block goes at its spot. */
+/** A property line of each kind under a row, a level of `unit` under it, as they stand under the row once put at `at`. */
 const propertyLines = (unit: string, at = '') => [
     `${at}${unit}- tv-color:: ff0000`,
     `${at}${unit}- tv-linestyle:: dashed`,
@@ -53,24 +39,23 @@ const propertyLines = (unit: string, at = '') => [
     `${at}${unit}- empty::`,
 ];
 
+/** A row with {@link propertyLines} under it, a level of `unit`. */
+const row = (line: string, unit = '\t'): NewRow => ({ line, children: propertyLines(unit) });
+
 describe('rowBlock', () => {
-    it('is the row alone when it has no properties, read with no indentation', () => {
-        expect(rowBlock({ line: '\t- [ ] 新' }, '\t')).toEqual([{ text: '- [ ] 新', kind: 'item', under: 'spot' }]);
+    it('is the row alone when it has no children, read with no indentation', () => {
+        expect(rowBlock({ line: '\t- [ ] 新' })).toEqual([{ text: '- [ ] 新', kind: 'item', under: 'spot' }]);
     });
 
-    it('puts each property line under the row, a level of the unit, and a list\'s items a level under their line', () => {
-        const block = rowBlock(row('- [ ] 新'), '    ');
-        expect(Array.isArray(block) && block.map(line => line.text)).toEqual(['- [ ] 新', ...propertyLines('    ')]);
-        expect(Array.isArray(block) && block.map(line => line.under)).toEqual(['spot', 0, 0, 0, 0, 0, 0, 6, 6, 0]);
+    it('puts the children under the row as they stand, each under the line it stands in', () => {
+        const block = rowBlock(row('- [ ] 新', '    '));
+        expect(block.map(line => line.text)).toEqual(['- [ ] 新', ...propertyLines('    ')]);
+        expect(block.map(line => line.under)).toEqual(['spot', 0, 0, 0, 0, 0, 0, 6, 6, 0]);
     });
 
-    it('answers why not when the properties cannot be written, its line that of the block', () => {
-        const ops: PropertyOp[] = [
-            { key: 'tv-linestyle', op: 'set', value: { text: 'wavy' } },
-            { key: 'tv-linestyle', op: 'set', value: { text: 'dashed' } },
-        ];
-        expect(rowBlock({ line: '- [ ] 新', properties: { ops, keys: DEFAULT_SCOPE_KEYS } }, '\t'))
-            .toEqual({ kind: 'property', key: 'tv-linestyle', line: 1 });
+    it('reads the row\'s line with no indentation, and the children as they stand past it', () => {
+        expect(rowBlock({ line: '\t- [ ] 新', children: ['\t- メモ', '\t\t- 孫'] }).map(line => [line.text, line.under]))
+            .toEqual([['- [ ] 新', 'spot'], ['\t- メモ', 0], ['\t\t- 孫', 1]]);
     });
 });
 
@@ -108,7 +93,7 @@ function readBack(session: VaultSession, file: string, content: string) {
 
 const idOf = (session: VaultSession, content: string) => session.index.getTasks().find(task => task.content === content)!.id;
 
-describe('a new row with its properties, put where each write puts a row', () => {
+describe('a new row with its children, put where each write puts a row', () => {
     it('at the head of a section', async () => {
         const { contents, session } = await open(['# n', '## Tasks', '- [ ] 既存', '']);
 
@@ -123,7 +108,7 @@ describe('a new row with its properties, put where each write puts a row', () =>
     it('at the end of a section, past a subtree, in a note indented with spaces', async () => {
         const { contents, session } = await open(['# n', '## Tasks', '- [ ] 既存', '    - [ ] c', '## Other', ''], SPACES);
 
-        const out = await session.ops.putInNote(FILE, { heading: 'Tasks', level: 2, side: 'end' }, row('- [ ] 新'));
+        const out = await session.ops.putInNote(FILE, { heading: 'Tasks', level: 2, side: 'end' }, row('- [ ] 新', '    '));
         expect(out.written).toBe(true);
         await session.settle(FILE);
 
@@ -197,7 +182,7 @@ describe('a new row with its properties, put where each write puts a row', () =>
         it(`at the head of a row's children (\`insertLine\`): ${name}`, async () => {
             const { contents, session } = await open([...lines], config ? { ...config } : undefined);
 
-            expect((await session.ops.insertLine(idOf(session, 'P'), row('- [ ] 新'), 'firstChild')).written).toBe(true);
+            expect((await session.ops.insertLine(idOf(session, 'P'), row('- [ ] 新', unit), 'firstChild')).written).toBe(true);
             await session.settle(FILE);
 
             expect(contents.get(FILE)!.split('\n')).toEqual([lines[0], `${at}- [ ] 新`, ...propertyLines(unit, at), ...lines.slice(1)]);
@@ -276,20 +261,14 @@ describe('a new row with its properties, put where each write puts a row', () =>
         expect(put.written ? null : put.refused).toEqual({ file: FILE, reason: { kind: 'headings', name: 'Tasks', count: 2 }, subject: '- [ ] 新' });
     });
 
-    it('is not written when its properties cannot be, and the user hears which line', async () => {
-        const { contents, session } = await open(['# n', '## Tasks', '- [ ] P', '']);
-        const before = contents.get(FILE);
-        const ops: PropertyOp[] = [
-            { key: 'tv-linestyle', op: 'set', value: { text: 'wavy' } },
-            { key: 'tv-linestyle', op: 'set', value: { text: 'dashed' } },
-        ];
-        const bad = { line: '- [ ] 新', properties: { ops, keys: DEFAULT_SCOPE_KEYS } };
+    it('numbers an ordered row where it lands: past an ordered item, the number after it; else 1', async () => {
+        const { contents, session } = await open(['## Tasks', '1. [ ] a', '', '## Other', 'text', '']);
 
-        const put = await session.ops.putInNote(FILE, TASKS, bad);
-        const child = await session.ops.insertLine(idOf(session, 'P'), bad, 'firstChild');
+        expect((await session.ops.putInNote(FILE, { heading: 'Tasks', level: 2, side: 'end' }, { line: '5. [ ] 次', children: ['\t- メモ'] })).written).toBe(true);
+        await session.settle(FILE);
+        expect((await session.ops.putInNote(FILE, { heading: 'Other', level: 2, side: 'end' }, { line: '5. [ ] 段落の後' })).written).toBe(true);
+        await session.settle(FILE);
 
-        expect(put.written ? null : put.refused?.reason).toEqual({ kind: 'property', key: 'tv-linestyle', line: 3 });
-        expect(child.written ? null : child.refused?.reason).toEqual({ kind: 'property', key: 'tv-linestyle', line: 4 });
-        expect(contents.get(FILE)).toBe(before);
+        expect(contents.get(FILE)!.split('\n')).toEqual(['## Tasks', '1. [ ] a', '2. [ ] 次', '\t- メモ', '', '## Other', 'text', '1. [ ] 段落の後', '']);
     });
 });

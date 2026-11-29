@@ -722,7 +722,7 @@ export class Operations {
     }
 
     /**
-     * A new row put in beside the row with its property lines, where
+     * A new row put in beside the row with the lines under it, where
      * `place` says (`TaskOp` `insert`):
      * a child at the head of the row's children, added from a card's menu,
      * the API or the CLI; a timer's first session line or record there, the
@@ -842,7 +842,7 @@ export class Operations {
     // ===== ノートの書き込み =====
 
     /**
-     * Put `row`, with its property lines, in the note at `path`, where
+     * Put `row`, with the lines under it, in the note at `path`, where
      * `where` says (`Notes.putInNote`): in a section, its heading made when
      * the note has none by the name, or at the end of the note. A note not
      * there is made of `opts.seed` (`Notes.seedOf`) with the row in it, in one write; without

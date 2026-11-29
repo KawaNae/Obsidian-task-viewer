@@ -7,7 +7,8 @@ import { NotePlaces } from '../../../src/services/data/NotePlaces';
 import { readPlaceIn } from '../helpers/placeRead';
 import { draftTask, newRowOf, type DraftSeed } from '../../../src/services/data/TaskDraft';
 import type { NoteSpot } from '../../../src/services/persistence/Notes';
-import { DEFAULT_SCOPE_KEYS, DEFAULT_SETTINGS, type PropertyScalar, type Task } from '../../../src/types';
+import { indentUnit } from '../../../src/utils/ObsidianConfig';
+import { DEFAULT_SETTINGS, type PropertyScalar, type Task } from '../../../src/types';
 
 vi.mock('obsidian', async () => {
     const actual = await vi.importActual<typeof import('../mocks/obsidian')>('../mocks/obsidian');
@@ -119,7 +120,7 @@ async function putDraft(s: Awaited<ReturnType<typeof open>>, place: CreatePlace,
     const { inherits, inheritedFrom } = place.kind === 'childOf' ? await s.places.facts(place) : await readPlaceIn(s.places, s.notePlaces, place);
     const draft = draftTask({ file: s.places.noteOf(place)!, inherits, ...(inheritedFrom && { inheritedFrom }) }, seed);
     const before = new Set(s.session.index.getTasks().map(task => task.id));
-    const answer = await s.places.create(place, newRowOf(draft, DEFAULT_SCOPE_KEYS), { tellRefusal: false });
+    const answer = await s.places.create(place, newRowOf(draft, DEFAULT_SETTINGS, indentUnit(s.session.app)), { tellRefusal: false });
     expect(answer.written).toBe(true);
     await s.session.settle(file);
     const made = s.session.index.getTasks().filter(task => task.file === file && !before.has(task.id) && task.content === draft.content);

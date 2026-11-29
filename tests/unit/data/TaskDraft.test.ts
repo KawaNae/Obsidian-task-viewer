@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { applyToDraft, draftTask, newRowOf, withPlace, DRAFT_ID, type DraftAt } from '../../../src/services/data/TaskDraft';
 import type { ResolvedSources } from '../../../src/services/parsing/tree/Sections';
-import { DEFAULT_SCOPE_KEYS, type PropertyScalar } from '../../../src/types';
+import { DEFAULT_SETTINGS, type PropertyScalar } from '../../../src/types';
 import { statedDates } from '../../../src/utils/TaskDates';
 import { getEffectiveColor } from '../../../src/services/data/EffectiveProperties';
 import { byKey } from '../helpers/properties';
@@ -91,12 +91,12 @@ describe('withPlace', () => {
 
 describe('newRowOf', () => {
     it('is the line alone for a draft with nothing of its own', () => {
-        expect(newRowOf(draftTask(AT), DEFAULT_SCOPE_KEYS)).toEqual({ line: '- [ ] ' });
+        expect(newRowOf(draftTask(AT), DEFAULT_SETTINGS, '\t')).toEqual({ line: '- [ ] ' });
     });
 
     it('writes the line of the status, the name and the dates', () => {
         const task = draftTask(AT, { statusChar: 'x', content: '会議', startDate: '2031-02-01', startTime: '10:00', endTime: '11:00', due: '2031-02-10' });
-        expect(newRowOf(task, DEFAULT_SCOPE_KEYS).line).toBe('- [x] 会議 @2031-02-01T10:00>11:00>2031-02-10');
+        expect(newRowOf(task, DEFAULT_SETTINGS, '\t').line).toBe('- [x] 会議 @2031-02-01T10:00>11:00>2031-02-10');
     });
 
     it('writes a line for each value of its own, hides what it says it has none of, and writes one alike to what it inherits', () => {
@@ -107,18 +107,23 @@ describe('newRowOf', () => {
             mask: null,
             properties: byKey({ area: text('lab'), items: { type: 'list', items: [text('a'), text('b')] }, empty: { type: 'null', spelling: '' } }),
         });
-        expect(newRowOf(task, DEFAULT_SCOPE_KEYS).properties?.ops).toEqual([
-            { key: 'tv-color', op: 'set', value: { text: 'ff0000' } },
-            { key: 'tv-mask', op: 'hide' },
-            { key: 'tags', op: 'set', value: { tags: ['plan'] } },
-            { key: 'area', op: 'set', value: { text: 'lab' } },
-            { key: 'items', op: 'set', value: { items: ['a', 'b'] } },
-            { key: 'empty', op: 'hide' },
-        ]);
+        expect(newRowOf(task, DEFAULT_SETTINGS, '    ')).toEqual({
+            line: '- [ ] 会議 #work',
+            children: [
+                '    - tv-color:: ff0000',
+                '    - tv-mask::',
+                '    - tags:: #plan',
+                '    - area:: lab',
+                '    - items::',
+                '        - a',
+                '        - b',
+                '    - empty::',
+            ],
+        });
     });
 
     it('writes no line for a value it has none of: an empty style, the name\'s tags alone, a list of nothing', () => {
         const task = draftTask(AT, { content: '#work', tags: ['work'], color: '', linestyle: '  ', properties: byKey({ none: { type: 'list', items: [] } }) });
-        expect(newRowOf(task, DEFAULT_SCOPE_KEYS)).toEqual({ line: '- [ ] #work' });
+        expect(newRowOf(task, DEFAULT_SETTINGS, '\t')).toEqual({ line: '- [ ] #work' });
     });
 });
