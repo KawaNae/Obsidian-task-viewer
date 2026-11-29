@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeAll } from 'vitest';
 import realMoment from 'moment';
 import { TFile, TFolder } from 'obsidian';
-import { dailyNotes, dateOfPath, findNote, label, linkTarget, notePath, periodicNotes, type PeriodicNote } from '../../../src/utils/PeriodicNotes';
+import { dailyNotes, dateOfPath, findNote, label, linkTarget, notePath, periodicNotes, templateOf, type PeriodicNote } from '../../../src/utils/PeriodicNotes';
 import { registerWeekStartLocales } from '../../../src/utils/momentWeekLocale';
 
 /**
@@ -125,5 +125,23 @@ describe('findNote', () => {
         expect(findNote(app, desc, '2026-08-22')).toBe(file);
         expect(findNote(app, desc, '2026-08-23')).toBeNull();
         expect(findNote(app, desc, '2026-08-24')).toBeNull();
+    });
+});
+
+describe('templateOf', () => {
+    const withTemplate = (template: string): PeriodicNote => ({ ...daily('YYYY-MM-DD'), template });
+
+    it('finds the template note at its path, or at its path with .md', () => {
+        const file = makeFile('Templates/Daily.md');
+        const app = makeApp({ files: { 'Templates/Daily.md': file } });
+        expect(templateOf(app, withTemplate('Templates/Daily.md'))).toBe(file);
+        expect(templateOf(app, withTemplate('Templates/Daily'))).toBe(file);
+    });
+
+    it('answers nothing for a folder at the template\'s path, as for none there', () => {
+        const folder = Object.assign(new TFolder(), { path: 'Templates/Daily' });
+        const app = makeApp({ files: { 'Templates/Daily': folder } });
+        expect(templateOf(app, withTemplate('Templates/Daily'))).toBeNull();
+        expect(templateOf(app, withTemplate('Templates/None'))).toBeNull();
     });
 });
