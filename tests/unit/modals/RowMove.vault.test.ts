@@ -206,6 +206,51 @@ describe('the row changed outside', () => {
     });
 });
 
+describe('what the row inherits while the fields name another note', () => {
+    it('is what it inherits where it stands: the draft and the card are not read again for the note named', async () => {
+        const lines = ['---', 'tv-color: red', '---', '# Tasks', '- [ ] Row', '    - [ ] Child', ''];
+        const m = await open(lines, 'here', { 'Plan.md': ['---', 'tv-color: blue', '---', '# Tasks', ''] });
+        expect(m.move.task().cascadeContext).toMatchObject({ color: 'red' });
+        m.move.fieldsChanged({ note: { text: 'Plan', picked: 'Plan.md' }, heading: 'Tasks' });
+        await settle();
+
+        expect(m.move.canWrite()).toBe(true);
+        expect(m.move.task()).toMatchObject({ file: FILE, cascadeContext: { color: 'red' } });
+        const rows = m.move.cardRows();
+        expect(rows(m.move.task().childIds[0])).toMatchObject({ file: FILE, cascadeContext: { color: 'red' } });
+    });
+});
+
+describe('whether there is a change to lose', () => {
+    it('the fields alone moved to another note: a change', async () => {
+        const m = await open(NOTE, 'here', { 'Plan.md': ['# Tasks', ''] });
+        m.move.fieldsChanged({ note: { text: 'Plan', picked: 'Plan.md' }, heading: 'Tasks' });
+        await settle();
+        expect(m.move.task().content).toBe('Row');
+        expect(m.move.changed()).toBe(true);
+    });
+
+    it('the draft alone changed, the fields where they opened: a change', async () => {
+        const m = await open();
+        m.move.put({ startDate: '2026-11-27' });
+        expect(m.move.initial).toEqual({ note: { text: 'note', picked: FILE }, heading: 'Tasks' });
+        expect(m.move.changed()).toBe(true);
+    });
+
+    it('both changed and put back as they opened: none', async () => {
+        const m = await open(NOTE, 'here', { 'Plan.md': ['# Tasks', ''] });
+        m.move.put({ content: 'Renamed' });
+        m.move.fieldsChanged({ note: { text: 'Plan', picked: 'Plan.md' }, heading: 'Done' });
+        await settle();
+        expect(m.move.changed()).toBe(true);
+
+        m.move.put({ content: 'Row' });
+        m.move.fieldsChanged({ ...m.move.initial });
+        await settle();
+        expect(m.move.changed()).toBe(false);
+    });
+});
+
 describe('throwing it away', () => {
     it('is the host\'s leave; a field changed back to where it opened leaves nothing to lose', async () => {
         const m = await open();
