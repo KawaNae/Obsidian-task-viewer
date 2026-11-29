@@ -391,7 +391,7 @@ export class TaskHubForm implements HubForm {
      * anything it was given, and what is asked about is the whole task. Saved, the host
      * answers (`HubHost.closing`). While the whole form is shut nothing is
      * saved and nothing asked: the host answers at once (a create under way
-     * is waited for). While only the row's values are, their fields are not
+     * is waited for). While only the fields are, they are not
      * saved, and what the host holds is asked of.
      */
     beforeClose(): CloseAnswer {
@@ -427,7 +427,7 @@ export class TaskHubForm implements HubForm {
      * being written, and takes the focus (why is said under it); what is
      * typed and reads is put in first, as a close saves it. A question a
      * close put is withdrawn: writing is acting on what it was about. While
-     * the row's values are shut their fields are neither seen nor put in:
+     * the fields are shut they are neither seen nor put in:
      * the host's write is asked as it holds them.
      */
     write(): void {
@@ -448,8 +448,8 @@ export class TaskHubForm implements HubForm {
      * Put in what is typed in every field, as a close saves it, with no
      * question (`HubForm.putTyped`): a value that cannot be saved keeps all
      * of it, and takes the focus. A question a close put is withdrawn once
-     * all is put in: nothing it asked of is left. While the row's values
-     * are shut nothing is put in from their fields, and all is.
+     * all is put in: nothing it asked of is left. While the fields
+     * are shut nothing is put in from them, and all is.
      */
     putTyped(): boolean {
         const first = this.unsaved()[0];
@@ -465,8 +465,8 @@ export class TaskHubForm implements HubForm {
     /**
      * Save what is typed in every field as a blur would, with no question
      * and nothing stopped (`HubForm.saveTyped`): a value that cannot be saved
-     * stays typed, as a blur leaves it. While the row's values
-     * are shut nothing is saved from their fields.
+     * stays typed, as a blur leaves it. While the fields
+     * are shut nothing is saved from them.
      */
     saveTyped(): void {
         for (const part of this.parts()) part.save();
@@ -480,8 +480,8 @@ export class TaskHubForm implements HubForm {
      * held kept. Otherwise the fields are saved as for a close, and what
      * would be lost asked about (the answer that throws it away goes on to
      * throw it away); then the host throws it away with the hub left open
-     * ({@link throwAway}). While only the row's values are shut, their
-     * fields are not saved, and what the host holds is asked of.
+     * ({@link throwAway}). While only the fields are shut, they
+     * are not saved, and what the host holds is asked of.
      */
     private cancel(): void {
         const draft = this.host.draft();
@@ -668,7 +668,7 @@ export class TaskHubForm implements HubForm {
      * The fields enabled or not, and the notice of why not, as the host says.
      * Wholly shut, the form loses nothing to a close (`loss`), so a question
      * a close put is withdrawn: it would ask of fields that take no answer,
-     * beside the row of what shut them. With only the row's values shut, a
+     * beside the row of what shut them. With only the fields shut, a
      * question of values that cannot be saved is withdrawn as well, and one
      * of what the host holds stays: it is still to be answered. The values
      * typed stay, and a close once the fields open again asks of them anew.
@@ -680,10 +680,10 @@ export class TaskHubForm implements HubForm {
         if (shut && (shut.reach === 'form' || this.guard.asking?.kind === 'unsaved')) this.guard.withdraw();
     }
 
-    /** Each field enabled unless `reach` shuts it: the place's only with the whole form. */
+    /** Each field enabled unless `reach` shuts it: either reach shuts every field, the place's among them. */
     private setEnabled(reach: HubShut['reach'] | null): void {
-        this.place?.setEnabled(reach !== 'form');
         const enabled = reach === null;
+        this.place?.setEnabled(enabled);
         this.nameField?.setEnabled(enabled);
         this.statusField?.setEnabled(enabled);
         this.dateGroup?.setEnabled(enabled);

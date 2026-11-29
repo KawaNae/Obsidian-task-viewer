@@ -104,13 +104,11 @@ export interface HubShut {
      * the host holds what is not written yet, it is so only while its write
      * is under way (`HubDraft.writing`): cancel is a close asked then, which
      * waits for the write, closing once it is made and withdrawn once it is
-     * not. `'values'`: the fields of
-     * the row's values (the name, the status, the dates, the style, the
-     * tags, the properties); the place's fields take edits, and cancel and
-     * a close ask whether to throw away what is held (`HubDraft.changed`),
-     * the fields shut saved by neither.
+     * not. `'fields'`: every field, the place's among them, while cancel
+     * and a close still ask whether to throw away what is held
+     * (`HubDraft.changed`), the fields shut saved by neither.
      */
-    readonly reach: 'form' | 'values';
+    readonly reach: 'form' | 'fields';
     /** Why, said above the form's tabs; null, nothing is said: a wait too short to be read. */
     readonly why: string | null;
 }
@@ -217,6 +215,18 @@ export interface HubPanel {
     redrawPreview(): void;
     /** Close the hub, asking nothing: a navigation away. */
     close(): void;
+}
+
+/**
+ * Draw a host's value put in another place, as the place's answer came:
+ * the fields take it again, the row of buttons is drawn as its write may be
+ * asked there, and the card is drawn again. Either host does so as its
+ * place fields answer: a task to make, and a row moved.
+ */
+export function drawPlaced(form: HubForm | null, panel: HubPanel | null): void {
+    form?.refresh();
+    form?.showDraft();
+    panel?.redrawPreview();
 }
 
 /**

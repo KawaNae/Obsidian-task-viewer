@@ -10,7 +10,7 @@ import { refusalText, type WriteAnswer } from '../../services/operations/WriteAn
 import { logError } from '../../log/log';
 import type { CloseAnswer } from '../../views/sharedUI/CloseGate';
 import type { Written } from '../form/bindField';
-import type { HubForm, HubPanel, HubShut, PanelHost } from './HubHost';
+import { drawPlaced, type HubForm, type HubPanel, type HubShut, type PanelHost } from './HubHost';
 import { openSourceLine, type LineTarget } from './SourceLine';
 import type { ShownPlace } from '../place/PlaceShown';
 import { sectionAt } from '../../services/data/Inheritance';
@@ -399,6 +399,7 @@ export class RowHost implements PanelHost, RowPlaceHost {
             this.form?.refresh();
             this.panel?.redrawPreview();
         },
+        placed: () => drawPlaced(this.form, this.panel),
         underWay: () => {
             // Held while the move writes the row: the source does not open on it then.
             this.source.hold(this.move?.writing() ?? false);

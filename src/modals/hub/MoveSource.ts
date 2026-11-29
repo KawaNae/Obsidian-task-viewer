@@ -61,7 +61,7 @@ export class MoveSource implements SourceSeat {
 
     constructor(private readonly draft: RowDraft, private readonly host: MoveSourceHost) { }
 
-    /** Whether the source is open on the draft: the fields of the row's values are shut meanwhile. */
+    /** Whether the source is open on the draft: every field is shut meanwhile. */
     isOpen(): boolean {
         return this.current !== null;
     }

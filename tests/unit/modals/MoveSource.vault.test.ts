@@ -143,7 +143,7 @@ describe('opening the source in a move', () => {
         expect(h.form.putTyped).toHaveBeenCalled();
         expect(h.state().phase).toBe('source');
         expect(h.editor().frame.base).toEqual(['- [ ] Renamed @2026-11-26', '    - [ ] a', '    - [ ] b']);
-        expect(h.host.shut()).toEqual({ reach: 'values', why: t('modal.hub.move.sourceShut') });
+        expect(h.host.shut()).toEqual({ reach: 'fields', why: t('modal.hub.move.sourceShut') });
         expect(h.told.at(-1)).toBe('shut');
     });
 

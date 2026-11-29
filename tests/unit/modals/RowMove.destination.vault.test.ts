@@ -68,6 +68,7 @@ async function open(files: Record<string, string[]> = {}) {
         say: (issues) => { said.push(issues); },
         refuse: () => { },
         drafted: vi.fn(),
+        placed: vi.fn(),
         underWay: vi.fn(),
         showDraft: vi.fn(),
         submit: vi.fn(),

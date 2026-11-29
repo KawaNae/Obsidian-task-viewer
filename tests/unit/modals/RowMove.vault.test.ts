@@ -7,6 +7,7 @@ import { NotePlaces } from '../../../src/services/data/NotePlaces';
 import { RowMove, type MoveHost, type MoveStart } from '../../../src/modals/hub/RowMove';
 import type { FormIssue } from '../../../src/modals/form/FormIssue';
 import type { SendViewState } from '../../../src/modals/noteops/SendDialog';
+import { RowDraft } from '../../../src/services/data/RowDraft';
 import { MovePlace } from '../helpers/movePlace';
 
 /**
@@ -42,6 +43,7 @@ async function open(lines: string[] = NOTE, start: MoveStart = 'here', files: Re
         say: (issues) => { said.push(issues); },
         refuse: (why) => { refused.push(why); },
         drafted: vi.fn(),
+        placed: vi.fn(),
         underWay: vi.fn(),
         showDraft: vi.fn(),
         submit: vi.fn(),
@@ -76,6 +78,9 @@ describe('opening', () => {
         const m = await open(['- [ ] Row', '# Tasks', '- [ ] Other', '']);
         expect(m.move.initial.heading).toBe('');
         expect(m.move.canWrite()).toBe(true);
+        m.move.write();
+        await vi.waitFor(() => expect(m.host.close).toHaveBeenCalled());
+        expect(m.lines()).toEqual(['# Tasks', '- [ ] Other', '- [ ] Row', '']);
     });
 
     it('here, on a row of a note with no heading: the note\'s end is where it stands, no move', async () => {
@@ -209,7 +214,7 @@ describe('the row changed outside', () => {
 });
 
 describe('what the row inherits while the fields name another note', () => {
-    it('is what it inherits where it stands: the draft and the card are not read again for the note named', async () => {
+    it('is what it inherits there, in that note, the row and its children alike; a value it had and the note does not give is its own', async () => {
         const lines = ['---', 'tv-color: red', '---', '# Tasks', '- [ ] Row', '    - [ ] Child', ''];
         const m = await open(lines, 'here', { 'Plan.md': ['---', 'tv-color: blue', '---', '# Tasks', ''] });
         expect(m.move.task().cascadeContext).toMatchObject({ color: 'red' });
@@ -217,9 +222,11 @@ describe('what the row inherits while the fields name another note', () => {
         await settle();
 
         expect(m.move.canWrite()).toBe(true);
-        expect(m.move.task()).toMatchObject({ file: FILE, cascadeContext: { color: 'red' } });
+        expect(m.move.task()).toMatchObject({ file: 'Plan.md', color: 'red', cascadeContext: { color: 'blue' } });
         const rows = m.move.cardRows();
-        expect(rows(m.move.task().childIds[0])).toMatchObject({ file: FILE, cascadeContext: { color: 'red' } });
+        expect(rows(m.row.id)).toEqual(m.move.task());
+        expect(rows(m.move.task().childIds[0])).toMatchObject({ content: 'Child', file: 'Plan.md', cascadeContext: { color: 'blue' } });
+        expect(m.host.placed).toHaveBeenCalled();
     });
 });
 
@@ -290,5 +297,161 @@ describe('the card\'s rows', () => {
         expect(row.content).toBe('Renamed');
         expect(row.childLines.map(line => line.propertyKey)).toContain('tv-color');
         expect(m.move.cardRows()(row.childIds[0])).toMatchObject({ content: 'Child' });
+    });
+});
+
+describe('the draft filled with the values the row has now, for where the fields name', () => {
+    const PLAN = { note: { text: 'Plan', picked: 'Plan.md' }, heading: 'Tasks' };
+    const BLUE = ['---', 'tv-color: blue', '---', '# Tasks', ''];
+
+    /** Move as [Move] does, and wait for the hub to close. */
+    async function moved(m: Awaited<ReturnType<typeof open>>) {
+        m.move.write();
+        await vi.waitFor(() => expect(m.host.close).toHaveBeenCalled());
+    }
+
+    it('a color inherited, to a note giving another: written as the row\'s own, and the row keeps it', async () => {
+        const m = await open(['---', 'tv-color: red', '---', '# Tasks', '- [ ] Row', ''], 'here', { 'Plan.md': BLUE });
+        m.place.change(PLAN);
+        await settle();
+        expect(m.move.task()).toMatchObject({ file: 'Plan.md', color: 'red', cascadeContext: { color: 'blue' } });
+        expect(m.drawn[m.drawn.length - 1].candidates).toBeNull();
+        await moved(m);
+        expect(m.file('Plan.md')).toEqual(['---', 'tv-color: blue', '---', '# Tasks', '- [ ] Row', '    - tv-color:: red', '']);
+        expect(m.session.index.getTasks().find(one => one.content === 'Row')).toMatchObject({ file: 'Plan.md', color: 'red' });
+    });
+
+    it('no color, to a note giving one: no value written, and the row has none', async () => {
+        const m = await open(['# Tasks', '- [ ] Row', ''], 'here', { 'Plan.md': BLUE });
+        m.place.change(PLAN);
+        await settle();
+        expect(m.move.task()).toMatchObject({ color: null, cascadeContext: { color: 'blue' } });
+        await moved(m);
+        expect(m.file('Plan.md')).toEqual(['---', 'tv-color: blue', '---', '# Tasks', '- [ ] Row', '    - tv-color::', '']);
+        expect(m.session.index.getTasks().find(one => one.content === 'Row')).toMatchObject({ file: 'Plan.md', color: null });
+    });
+
+    it('to another heading of the note: what the heading it leaves gave is written, and stays', async () => {
+        const m = await open(['# Tasks', '- tv-color:: red', '- [ ] Row', '# Done', ''], 'here');
+        expect(m.move.task().color).toBeUndefined();
+        m.place.change({ ...m.move.initial, heading: 'Done' });
+        await settle();
+        expect(m.move.task()).toMatchObject({ file: FILE, color: 'red' });
+        expect(m.move.task().cascadeContext).toBeUndefined();
+        await moved(m);
+        expect(m.lines()).toEqual(['# Tasks', '- tv-color:: red', '# Done', '- [ ] Row', '    - tv-color:: red', '']);
+    });
+
+    it('a tag inherited, to a note that gives none: written to the row, which keeps it', async () => {
+        const m = await open(['---', 'tags: [proj]', '---', '# Tasks', '- [ ] Row', ''], 'here', { 'Plan.md': ['# Tasks', ''] });
+        m.place.change(PLAN);
+        await settle();
+        expect(m.move.task().tags).toEqual(['proj']);
+        await moved(m);
+        expect(m.file('Plan.md')).toEqual(['# Tasks', '- [ ] Row', '    - tags:: #proj', '']);
+    });
+
+    it('to a note the views do not read: everything inherited is written, the note giving nothing', async () => {
+        const m = await open(['---', 'tv-color: red', '---', '# Tasks', '- [ ] Row', ''], 'here', { 'Plan.md': ['---', 'tv-ignore: true', '---', '# Tasks', ''] });
+        m.place.change(PLAN);
+        await settle();
+        expect(m.move.task()).toMatchObject({ file: 'Plan.md', color: 'red' });
+        expect(m.move.task().cascadeContext).toBeUndefined();
+        await moved(m);
+        expect(m.file('Plan.md')).toEqual(['---', 'tv-ignore: true', '---', '# Tasks', '- [ ] Row', '    - tv-color:: red', '']);
+    });
+
+    it('to a new note: nothing filled, the row shown as it inherits where it stands, in that note, and the values offered written into it', async () => {
+        const m = await open(['---', 'tv-color: red', '---', '# Tasks', '- [ ] Row', ''], 'here');
+        m.place.change({ note: { text: 'Fresh', picked: null }, heading: 'Tasks' });
+        await settle();
+        expect(m.move.task()).toMatchObject({ file: 'Fresh.md', cascadeContext: { color: 'red' } });
+        expect(m.move.task().color).toBeUndefined();
+        expect(m.drawn[m.drawn.length - 1].candidates?.map(one => one.key)).toEqual(['tv-color']);
+        await moved(m);
+        expect(m.file('Fresh.md')).toEqual(['---', 'tv-color: red', '---', '', '## Tasks', '- [ ] Row', '']);
+    });
+
+    it('the fields back where they opened: what was filled is taken out; a value the user typed stays', async () => {
+        const m = await open(['# Tasks', '- tv-color:: red', '- tv-linestyle:: dashed', '- [ ] Row', '# Done', ''], 'here');
+        m.place.change({ ...m.move.initial, heading: 'Done' });
+        await settle();
+        expect(m.move.task()).toMatchObject({ color: 'red', linestyle: 'dashed' });
+        m.move.put({ color: 'green' });
+        m.place.change({ ...m.move.initial });
+        await settle();
+        expect(m.move.task()).toMatchObject({ color: 'green', cascadeContext: { color: 'red', linestyle: 'dashed' } });
+        expect(m.move.task().linestyle).toBeUndefined();
+    });
+
+    it('while the fields name no one place, shown and filled as at the last they named', async () => {
+        const m = await open(['---', 'tv-color: red', '---', '# Tasks', '- [ ] Row', ''], 'here', { 'Plan.md': BLUE });
+        m.place.change(PLAN);
+        await settle();
+        const there = m.move.task();
+        m.place.change({ note: { text: '', picked: null }, heading: 'Tasks' });
+        await settle();
+        expect(m.move.task()).toEqual(there);
+        expect(m.move.canWrite()).toBe(false);
+        m.place.change({ note: { text: 'Plan', picked: 'Plan.md' }, heading: 'Tasks' });
+        await settle();
+        expect(m.move.task()).toEqual(there);
+    });
+
+    it('a fill that throws: the draft shown as before, and no move asked, as for a note not read', async () => {
+        const m = await open(['---', 'tv-color: red', '---', '# Tasks', '- [ ] Row', ''], 'here', { 'Plan.md': BLUE });
+        const before = m.move.task();
+        const placed = vi.mocked(m.host.placed).mock.calls.length;
+        const apply = vi.spyOn(RowDraft.prototype, 'apply').mockImplementation(() => { throw new Error('broken'); });
+        m.place.change(PLAN);
+        await settle();
+        apply.mockRestore();
+        expect(m.move.task()).toEqual(before);
+        expect(m.move.canWrite()).toBe(false);
+        expect(m.lastSaid()).toContain(t('modal.newTask.unread'));
+        expect(m.host.placed).toHaveBeenCalledTimes(placed);
+    });
+
+    it('the children shown inheriting where the row goes, in that note', async () => {
+        const m = await open(['---', 'tv-color: red', '---', '# Tasks', '- [ ] Row', '    - [ ] Child', '        - [ ] Grandchild', ''], 'here', { 'Plan.md': BLUE });
+        m.place.change(PLAN);
+        await settle();
+        const rows = m.move.cardRows();
+        const child = rows(m.move.task().childIds[0])!;
+        expect(child).toMatchObject({ content: 'Child', file: 'Plan.md', cascadeContext: { color: 'blue' } });
+        expect(rows(child.childIds[0])).toMatchObject({ content: 'Grandchild', file: 'Plan.md', cascadeContext: { color: 'blue' } });
+        await moved(m);
+        expect(m.file('Plan.md')).toEqual([...BLUE.slice(0, -1), '- [ ] Row', '    - tv-color:: red', '    - [ ] Child', '        - [ ] Grandchild', '']);
+    });
+
+    it('on a row above the note\'s first heading: filled as it opens for the note\'s end, which is in the last heading\'s section, as [Move] moves it there', async () => {
+        const m = await open(['- [ ] Row', '# Tasks', '- tv-color:: blue', '- [ ] Other', ''], 'here');
+        expect(m.move.task()).toMatchObject({ color: null, cascadeContext: { color: 'blue' } });
+        expect(m.move.changed()).toBe(false);
+        await moved(m);
+        expect(m.lines()).toEqual(['# Tasks', '- tv-color:: blue', '- [ ] Other', '- [ ] Row', '    - tv-color::', '']);
+    });
+});
+
+describe('whether there is a change to lose, with the draft filled', () => {
+    it('filled alone is none; a change the user made is one, until it is put back', async () => {
+        const m = await open(['# Tasks', '- tv-color:: red', '- [ ] Row', '# Done', ''], 'here');
+        m.move.put({ content: 'Renamed' });
+        m.place.change({ ...m.move.initial, heading: 'Done' });
+        await settle();
+        expect(m.move.task().color).toBe('red');
+        m.place.change({ ...m.move.initial });
+        await settle();
+        expect(m.move.changed()).toBe(true);
+        m.move.put({ content: 'Row' });
+        expect(m.move.changed()).toBe(false);
+    });
+
+    it('a fill on opening is none', async () => {
+        const m = await open(['- [ ] Row', '# Tasks', '- tv-color:: blue', ''], 'here');
+        expect(m.move.task().color).toBeNull();
+        expect(m.move.changed()).toBe(false);
+        m.move.put({ color: 'green' });
+        expect(m.move.changed()).toBe(true);
     });
 });
