@@ -4,25 +4,27 @@ import { FileParsePipeline } from '../parsing/FileParsePipeline';
 import type { ValueSource } from '../parsing/tree/Sections';
 import { NoteSections } from '../parsing/tree/NoteSections';
 import { Outline } from '../parsing/utils/Outline';
-import { PropertyValues } from '../parsing/utils/PropertyValues';
 import type { PropertyLine } from '../parsing/utils/PropertyLines';
+import { TagExtractor } from '../parsing/utils/TagExtractor';
 import { FrontmatterLineEditor } from '../persistence/utils/FrontmatterLineEditor';
 import type { NoteValue } from '../persistence/writers/SendWriter';
 
 /**
- * A value a line of a note inherits, said as a note says it to every row
- * of its own (`NoteValue`): a built-in as a key of the frontmatter, a
- * custom property as a property line of the root, above the first heading.
+ * A value a line of a note inherits, said in the layer it came from, as a
+ * note says it to the rows of that layer (`NoteValue`): the frontmatter's
+ * as a key of the frontmatter, the root's as a property line above the
+ * first heading, a heading's section's as a property line under the
+ * heading the rows go to.
  */
 export interface InheritedValue extends NoteValue {
-    /** The layers the value came from, from the top down: more than one for tags, or a date and time from two. */
+    /** The lines that said the value, from the top down: more than one for tags, or a date and time from two lines of one layer. */
     from: readonly ValueSource[];
 }
 
 /**
- * The values the line `row` of `lines` inherits, each said as a note says
- * it to every row it holds: written into a note the row is sent to, the
- * row inherits there what it inherited here.
+ * The values the line `row` of `lines` inherits, each said again in the
+ * layer it came from: written into a note the row is sent to, each where
+ * its `to` says, the row inherits there what it inherited here.
  *
  * What the row inherits is the resolution's answer for the section the row
  * stands in (`FileParsePipeline.resolveSections`, the same reading the index
@@ -31,26 +33,35 @@ export interface InheritedValue extends NoteValue {
  * section's to hand on. Which layer won each value is the resolution's
  * record (`SectionNode.resolvedSources`); this only says it again.
  *
- * A built-in (the dates, color, line style, mask, tags) goes into the
- * frontmatter, whichever layer said it:
+ * A value goes to the layer of the line that won it: the frontmatter's to
+ * the frontmatter (`frontmatter`), a property line above the first heading
+ * to the root (`root`), and one under a heading to the section the rows go
+ * to (`section`). The headings above the row are one layer there, nested or
+ * not: of a key both an outer and an inner heading say, the inner's, which
+ * the row reads, is the one that goes. Only the line that won says a value
+ * again: one it hides above it is not written, and has nothing to hide.
  *
- * - A key the frontmatter sets goes as its lines are: the resolved value is
+ * - A key of the frontmatter goes as its lines are: the resolved value is
  *   normalized (a number's spelling, a comment), and the lines keep what it
- *   lost. One a property line sets goes as a string, the way the plugin's
- *   own keys read either way; no value as the key with none (`tv-color:`),
- *   which hides the value above it there as the line does here.
- * - A date and its time may come from two layers, so the key is put
- *   together from the resolved date and time.
- * - Tags are a union of layers, said as the resolved list.
- *
- * A custom property comes from a property line, a heading's section's or
- * the root's: the frontmatter's custom keys are no row's to inherit. It
- * goes as a property line of the root, the line written again as
- * `- key:: value` (the list marker made `-`, the value as spelt), and the
- * items its list reads under it, each as far under it as it stands here
- * (`Outline.shiftIndent`): the line reads back there as the same value of
- * the same type, no value as no value (`- key::`). What else stands under
- * the line is no part of the value, and stays.
+ *   lost. Its custom keys are no row's to inherit, and never come.
+ * - A property line goes as `- key:: value` (the list marker made `-`, the
+ *   value as spelt), and the items its list reads under it, each as far
+ *   under it as it stands here (`Outline.shiftIndent`): the line reads back
+ *   there as the same value of the same type, a built-in's as a custom
+ *   property's, no value as no value (`- tv-color::`), which hides the value
+ *   above it there as the line does here. What else stands under the line
+ *   is no part of the value, and stays.
+ * - A date and its time are resolved each on its own, so each goes to the
+ *   layer that won it: a date the frontmatter says and a time a heading
+ *   says are two values of the key, the frontmatter's lines and the
+ *   heading's line. Two lines of one layer (an outer heading's date, an
+ *   inner one's time) go as one line put together of the two; a part one
+ *   of them hides with no value is left out of it, since no line says no
+ *   value of one part beside a value of the other.
+ * - Tags are a union of layers, so each layer's go to it: the
+ *   frontmatter's as a list of the tags it adds, a property line's as it
+ *   is, and the lines of more than one heading as one line of all their
+ *   tags.
  *
  * Keys that are no one's to inherit (`tv-ignore`, `position`, the file
  * task's old keys) never come: the resolution holds none of them. A note
@@ -69,80 +80,89 @@ export function inheritedAt(lines: readonly string[], row: number, settings: Tas
     for (const node of NoteSections.all(read.root)) for (const line of node.properties.lines) propertyLines.set(line.line, line);
     const out: InheritedValue[] = [];
 
-    /** A built-in one layer set, said as that layer said it: a property line's value as a string, no value as no value. */
-    const builtin = (key: string, from: ValueSource) => {
-        if (from.kind === 'section') {
-            const written = propertyLines.get(from.line)!.value;
-            const yaml = written.type === 'null'
-                ? noValue(key)
-                : [`${yamlKey(key)}: ${FrontmatterLineEditor.escapeYamlScalar(PropertyValues.display(written))}`];
-            out.push({ key, to: 'frontmatter', lines: yaml, from: [from] });
-            return;
-        }
+    /** The lines that say `key` where `from` says it: the frontmatter's key and what continues it, or the property line. */
+    const said = (key: string, from: ValueSource): readonly string[] => {
+        if (from.kind === 'section') return propertyLine(lines, propertyLines.get(from.line)!);
         const range = FrontmatterLineEditor.findKeyRange(lines, fmEnd, key);
         const written = range ? trimBlank(lines.slice(range[0], range[1])) : null;
-        out.push({ key, to: 'frontmatter', lines: written ?? stringifyYaml({ [key]: read.frontmatter?.[key] }).trimEnd().split('\n'), from: [from] });
+        return written ?? stringifyYaml({ [key]: read.frontmatter?.[key] }).trimEnd().split('\n');
+    };
+    const copy = (key: string, from: ValueSource | undefined) => {
+        if (from) out.push({ key, to: layerOf(from), lines: said(key, from), from: [from] });
     };
 
     /**
-     * A date key put together from its date and time. A key whose date and
-     * time a layer hides with no value goes as the key with none.
+     * A date key, of its date and its time: each part to the layer that won
+     * it, a layer's parts of one line as that line says them, and those of
+     * two lines put together, a part with no value left out.
      */
-    const when = (key: string, date: string | null | undefined, time: string | null | undefined, sources: readonly (ValueSource | undefined)[]) => {
-        const value = date && time ? `${date}T${time}` : date || time;
-        if (value) {
-            out.push({ key, to: 'frontmatter', lines: [`${yamlKey(key)}: ${FrontmatterLineEditor.escapeYamlScalar(value)}`], from: distinct(sources) });
-        } else if (date === null) {
-            out.push({ key, to: 'frontmatter', lines: noValue(key), from: distinct(sources) });
+    const when = (key: string, parts: readonly { value: string | null | undefined; from: ValueSource | undefined }[]) => {
+        for (const layer of LAYERS) {
+            const here = parts.filter(part => part.from && layerOf(part.from) === layer);
+            const sources = distinct(here.map(part => part.from));
+            if (sources.length === 0) continue;
+            if (sources.length === 1) {
+                copy(key, sources[0]);
+                continue;
+            }
+            const value = here.map(part => part.value).filter((part): part is string => !!part).join(' ');
+            out.push({ key, to: layer, lines: [value === '' ? `- ${key}::` : `- ${key}:: ${value}`], from: sources });
         }
     };
-    when(keys.start, section.resolvedStartDate, section.resolvedStartTime, [fields.startDate, fields.startTime]);
-    when(keys.end, section.resolvedEndDate, section.resolvedEndTime, [fields.endDate, fields.endTime]);
-    when(keys.due, section.resolvedDue, undefined, [fields.due]);
+    when(keys.start, [
+        { value: section.resolvedStartDate, from: fields.startDate },
+        { value: section.resolvedStartTime, from: fields.startTime },
+    ]);
+    when(keys.end, [
+        { value: section.resolvedEndDate, from: fields.endDate },
+        { value: section.resolvedEndTime, from: fields.endTime },
+    ]);
+    copy(keys.due, fields.due);
+    copy(keys.color, fields.color);
+    copy(keys.linestyle, fields.linestyle);
+    copy(keys.mask, fields.mask);
 
-    if (fields.color) builtin(keys.color, fields.color);
-    if (fields.linestyle) builtin(keys.linestyle, fields.linestyle);
-    if (fields.mask) builtin(keys.mask, fields.mask);
-
-    if (section.resolvedTags && section.resolvedTags.length > 0) {
-        out.push({
-            key: 'tags',
-            to: 'frontmatter',
-            lines: ['tags:', ...section.resolvedTags.map(tag => `  - ${FrontmatterLineEditor.escapeYamlScalar(tag)}`)],
-            from: tags.map(layer => layer.from),
-        });
+    for (const layer of LAYERS) {
+        const here = tags.filter(one => layerOf(one.from) === layer);
+        if (here.length === 0) continue;
+        const from = here.map(one => one.from);
+        let written: readonly string[];
+        if (layer === 'frontmatter') {
+            written = ['tags:', ...here[0].tags.map(tag => `  - ${FrontmatterLineEditor.escapeYamlScalar(tag)}`)];
+        } else if (here.length === 1) {
+            written = said('tags', here[0].from);
+        } else {
+            written = [`- tags:: ${TagExtractor.merge(...here.map(one => [...one.tags])).map(tag => `#${tag}`).join(' ')}`];
+        }
+        out.push({ key: 'tags', to: layer, lines: written, from });
     }
 
     // Each key as the line that won it writes it.
     for (const [folded, { key }] of Object.entries(section.resolvedProperties)) {
         const from = properties[folded];
-        if (from?.kind !== 'section') continue;
-        out.push({ key, to: 'root', lines: rootLines(lines, propertyLines.get(from.line)!), from: [from] });
+        if (from?.kind === 'section') copy(key, from);
     }
     return out;
 }
 
-/** A frontmatter key with no value (`key:`). */
-function noValue(key: string): string[] {
-    return [`${yamlKey(key)}:`];
+/** The layers of a note, from the top down. */
+const LAYERS: readonly NoteValue['to'][] = ['frontmatter', 'root', 'section'];
+
+/** The layer a value said by `from` goes to: the frontmatter, the root, or the section of a heading. */
+function layerOf(from: ValueSource): NoteValue['to'] {
+    if (from.kind === 'frontmatter') return 'frontmatter';
+    return from.heading === null ? 'root' : 'section';
 }
 
 /**
- * The property line `line` of `lines` as a line of the root writes it: at
+ * The property line `line` of `lines` as a layer of a note writes it: at
  * the top, marked `-`, its key and value as spelt, and the items its list
  * reads, each as far under it as it stands here.
  */
-function rootLines(lines: readonly string[], line: PropertyLine): string[] {
+function propertyLine(lines: readonly string[], line: PropertyLine): string[] {
     const indent = Outline.indentOf(lines[line.line]);
     const head = line.written === '' ? `- ${line.key}::` : `- ${line.key}:: ${line.written}`;
     return [head, ...line.items.map(item => Outline.shiftIndent(lines[item], indent, ''))];
-}
-
-/** A key as a YAML mapping key: plain when YAML reads it plain, else quoted. */
-function yamlKey(key: string): string {
-    return /^[^\s\-?:,[\]{}#&*!|>'"%@`][^:#]*$/.test(key) && key === key.trim()
-        ? key
-        : FrontmatterLineEditor.escapeYamlScalar(key);
 }
 
 /** The lines of a key's range, without the blank lines that end it; null for none. */
