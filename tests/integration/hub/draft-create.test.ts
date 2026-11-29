@@ -543,8 +543,9 @@ describe('the create', () => {
             '# 見出し',
             '- [ ] 親',
             '\t- [/] 作る',
-            '\t\t- tv-color:: blue',
+            // In the order the fields gave them: the tag, the color, the property.
             '\t\t- tags:: #proj',
+            '\t\t- tv-color:: blue',
             '\t\t- area:: lab',
             '- [ ] 次',
             '',

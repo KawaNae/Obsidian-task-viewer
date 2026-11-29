@@ -314,7 +314,6 @@ export class RowMove implements HubDraft, SendHost, SendSurface, PlaceFieldsHost
      */
     private refusalOf(refused: RowDraftRefusal): string {
         return draftRefusal(this.draft, refused, {
-            file: this.row.file,
             subject: this.row.content,
             unit: this.deps.unit,
             shut: (vars) => t('modal.hub.move.refusedPropertyShut', vars),

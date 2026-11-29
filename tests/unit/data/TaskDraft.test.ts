@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { applyToDraft, draftTask, newRowOf, withPlace, DRAFT_ID, type DraftAt } from '../../../src/services/data/TaskDraft';
+import { seedChange, withPlace, DRAFT_ID, type DraftAt } from '../../../src/services/data/TaskDraft';
+import { RowDraft } from '../../../src/services/data/RowDraft';
 import type { ResolvedSources } from '../../../src/services/parsing/tree/Sections';
 import { DEFAULT_SETTINGS, type PropertyScalar } from '../../../src/types';
 import { statedDates } from '../../../src/utils/TaskDates';
@@ -7,11 +8,12 @@ import { getEffectiveColor } from '../../../src/services/data/EffectivePropertie
 import { byKey } from '../helpers/properties';
 
 /**
- * A task not written yet (`TaskDraft`): its own values as given, and
- * what the place gives it whatever it says itself, its own standing over
- * it; a new name taking its tags with it; and the row a write is
- * handed from it, a line for every value of its own and none for a value it
- * has none of.
+ * A task not written yet: a draft of a row no note holds yet
+ * (`RowDraft.blank`) given its seed as a field's change (`seedChange`), and
+ * put in a place (`withPlace`). Its own values are the lines it holds; what
+ * the place gives it, whatever it says itself, its own standing over it.
+ * The lines a write is handed are a line for every value of its own and
+ * none for a value it has none of.
  */
 
 const text = (s: string): PropertyScalar => ({ type: 'text', text: s, spelling: s });
@@ -22,108 +24,98 @@ const AT: DraftAt = {
     inheritedFrom: FROM,
 };
 
-describe('draftTask', () => {
-    it('is no row: named as none of the index is, in the place\'s note, on no line, with nothing under it', () => {
-        const task = draftTask(AT);
-        expect(task).toMatchObject({ id: DRAFT_ID, file: 'n.md', line: -1, content: '', statusChar: ' ', parserId: 'tv-inline', childIds: [], childLines: [] });
-        expect(task.isReadOnly).toBeFalsy();
-        expect(task.propertyFindings).toBeUndefined();
+/** A blank draft given `seed`, and the lines a write is handed of it. */
+function seeded(seed: Parameters<typeof seedChange>[0], unit = '\t') {
+    const draft = RowDraft.blank(DEFAULT_SETTINGS, unit);
+    expect(draft.apply(seedChange(seed))).toBeNull();
+    const lines = draft.replacement()!;
+    return { draft, lines: [lines.text, ...lines.children.map(child => child.text)] };
+}
+
+describe('seedChange', () => {
+    it('is each value given, and nothing of a value left out', () => {
+        expect(seedChange({})).toEqual({});
+        expect(seedChange({ content: '会議', startDate: undefined, mask: null })).toEqual({ content: '会議', mask: null });
+    });
+
+    it('gives its own tags with the name\'s, as a row holds them', () => {
+        expect(seedChange({ content: '会議 #work', tags: ['plan'] }).tags).toEqual(['plan', 'work']);
+        expect('tags' in seedChange({ content: '会議 #work' })).toBe(false);
+    });
+});
+
+describe('a draft of a task not written yet, seeded', () => {
+    it('is the checkbox alone with nothing of its own, named as none of the index is', () => {
+        const { draft, lines } = seeded({});
+        expect(lines).toEqual(['- [ ] ']);
+        expect(draft.task()).toMatchObject({ id: DRAFT_ID, content: '', statusChar: ' ', parserId: 'tv-inline', childIds: [] });
+        expect(draft.task().isReadOnly).toBeFalsy();
     });
 
     it('holds the seed\'s values as its own, the name\'s tags among its tags', () => {
-        const task = draftTask(AT, { statusChar: '/', content: '会議 #work', startTime: '09:00', due: '2031-02-10', tags: ['plan'], mask: null, properties: byKey({ owner: text('me') }) });
-        expect(task).toMatchObject({ statusChar: '/', content: '会議 #work', startTime: '09:00', due: '2031-02-10', tags: ['plan', 'work'], mask: null });
-        expect(task.properties).toEqual(byKey({ owner: text('me') }));
-        expect('color' in task).toBe(false);
-    });
-
-    it('is given what the place gives whatever it says itself, and says from where', () => {
-        const task = draftTask(AT, { startTime: '09:00' });
-        expect(task.cascadeContext).toEqual(AT.inherits);
-        expect(statedDates(task)).toEqual({ startDate: '2031-02-01', startTime: '09:00' });
-        expect(task.inheritedFrom).toBe(FROM);
-        expect(draftTask({ file: 'n.md', inherits: {} }).cascadeContext).toBeUndefined();
-    });
-});
-
-describe('applyToDraft', () => {
-    it('puts the change over the draft', () => {
-        const task = applyToDraft(draftTask(AT), { statusChar: 'x', color: '00ff00' }, AT);
-        expect(task).toMatchObject({ statusChar: 'x', color: '00ff00' });
-    });
-
-    it('takes a new name\'s tags in place of the old name\'s, and keeps the tags it declares', () => {
-        const task = draftTask(AT, { content: '#x 買う', tags: ['y'] });
-        expect(task.tags).toEqual(['x', 'y']);
-        expect(applyToDraft(task, { content: '買う #z' }, AT).tags).toEqual(['y', 'z']);
-        // A tag both declared and in the old name stays declared.
-        expect(applyToDraft(draftTask(AT, { content: '#y', tags: ['y'] }), { content: '' }, AT).tags).toEqual([]);
-    });
-
-    it('takes the tags handed with a new name as they are', () => {
-        const task = draftTask(AT, { content: '#x' });
-        expect(applyToDraft(task, { content: '#q', tags: ['q', 'w'] }, AT).tags).toEqual(['q', 'w']);
-    });
-
-    it('keeps what the place gives as its own values change: a date it says stands over the place\'s, and taken out the place\'s shows', () => {
-        const task = draftTask(AT);
-        const said = applyToDraft(task, { startDate: '2031-03-01' }, AT);
-        expect(said.cascadeContext?.startDate).toBe('2031-02-01');
-        expect(statedDates(said).startDate).toBe('2031-03-01');
-        expect(statedDates(applyToDraft(said, { startDate: undefined }, AT)).startDate).toBe('2031-02-01');
-        // A style it has none of hides the place's.
-        const none = applyToDraft(task, { color: null }, AT);
-        expect(none.cascadeContext?.color).toBe('ff0000');
-        expect(getEffectiveColor(none)).toBeUndefined();
-    });
-});
-
-describe('withPlace', () => {
-    it('puts the draft in the place answered again: its note, what it inherits and from where', () => {
-        const task = draftTask(AT, { startTime: '09:00' });
-        const moved = withPlace(task, { file: 'm.md', inherits: { startTime: '08:00', due: '2031-04-01' } });
-        expect(moved).toMatchObject({ file: 'm.md', startTime: '09:00' });
-        expect(moved.cascadeContext).toEqual({ startTime: '08:00', due: '2031-04-01' });
-        expect('inheritedFrom' in moved).toBe(false);
-        expect(withPlace(task, { file: 'm.md', inherits: {} }).cascadeContext).toBeUndefined();
-    });
-});
-
-describe('newRowOf', () => {
-    it('is the line alone for a draft with nothing of its own', () => {
-        expect(newRowOf(draftTask(AT), DEFAULT_SETTINGS, '\t')).toEqual({ line: '- [ ] ' });
+        const { draft } = seeded({ statusChar: '/', content: '会議 #work', startTime: '09:00', due: '2031-02-10', tags: ['plan'], mask: null, properties: byKey({ owner: text('me') }) });
+        expect(draft.task()).toMatchObject({ statusChar: '/', content: '会議 #work', startTime: '09:00', due: '2031-02-10', tags: ['plan', 'work'], mask: null });
+        expect(draft.task().properties.owner).toMatchObject({ key: 'owner', value: { type: 'text', text: 'me' } });
+        expect(draft.task().color).toBeUndefined();
     });
 
     it('writes the line of the status, the name and the dates', () => {
-        const task = draftTask(AT, { statusChar: 'x', content: '会議', startDate: '2031-02-01', startTime: '10:00', endTime: '11:00', due: '2031-02-10' });
-        expect(newRowOf(task, DEFAULT_SETTINGS, '\t').line).toBe('- [x] 会議 @2031-02-01T10:00>11:00>2031-02-10');
+        const { lines } = seeded({ statusChar: 'x', content: '会議', startDate: '2031-02-01', startTime: '10:00', endTime: '11:00', due: '2031-02-10' });
+        expect(lines).toEqual(['- [x] 会議 @2031-02-01T10:00>11:00>2031-02-10']);
     });
 
-    it('writes a line for each value of its own, hides what it says it has none of, and writes one alike to what it inherits', () => {
-        const task = draftTask(AT, {
+    it('writes a line for each value of its own, a level of the unit under the line, one said to be none as its key alone', () => {
+        const { lines } = seeded({
             content: '会議 #work',
             tags: ['plan'],
             color: 'ff0000',
             mask: null,
             properties: byKey({ area: text('lab'), items: { type: 'list', items: [text('a'), text('b')] }, empty: { type: 'null', spelling: '' } }),
-        });
-        expect(newRowOf(task, DEFAULT_SETTINGS, '    ')).toEqual({
-            line: '- [ ] 会議 #work',
-            children: [
-                '    - tv-color:: ff0000',
-                '    - tv-mask::',
-                '    - tags:: #plan',
-                '    - area:: lab',
-                '    - items::',
-                '        - a',
-                '        - b',
-                '    - empty::',
-            ],
-        });
+        }, '    ');
+        expect(lines).toEqual([
+            '- [ ] 会議 #work',
+            '    - tv-color:: ff0000',
+            '    - tv-mask::',
+            '    - tags:: #plan',
+            '    - area:: lab',
+            '    - items::',
+            '        - a',
+            '        - b',
+            '    - empty::',
+        ]);
     });
 
-    it('writes no line for a value it has none of: an empty style, the name\'s tags alone, a list of nothing', () => {
-        const task = draftTask(AT, { content: '#work', tags: ['work'], color: '', linestyle: '  ', properties: byKey({ none: { type: 'list', items: [] } }) });
-        expect(newRowOf(task, DEFAULT_SETTINGS, '\t')).toEqual({ line: '- [ ] #work' });
+    it('writes no line for the name\'s tags alone, nor a list of nothing', () => {
+        expect(seeded({ content: '#work', tags: ['work'], properties: byKey({ none: { type: 'list', items: [] } }) }).lines).toEqual(['- [ ] #work']);
+    });
+});
+
+describe('withPlace', () => {
+    it('is given what the place gives whatever it says itself, and says from where', () => {
+        const task = withPlace(seeded({ startTime: '09:00' }).draft.task(), AT);
+        expect(task.file).toBe('n.md');
+        expect(task.cascadeContext).toEqual(AT.inherits);
+        expect(statedDates(task)).toEqual({ startDate: '2031-02-01', startTime: '09:00' });
+        expect(task.inheritedFrom).toBe(FROM);
+    });
+
+    it('keeps what the place gives as its own values change: a date it says stands over the place\'s, a style it has none of hides the place\'s', () => {
+        const { draft } = seeded({});
+        expect(draft.apply({ startDate: '2031-03-01' })).toBeNull();
+        expect(statedDates(withPlace(draft.task(), AT)).startDate).toBe('2031-03-01');
+        expect(draft.apply({ startDate: undefined, color: null })).toBeNull();
+        const none = withPlace(draft.task(), AT);
+        expect(statedDates(none).startDate).toBe('2031-02-01');
+        expect(none.cascadeContext?.color).toBe('ff0000');
+        expect(getEffectiveColor(none)).toBeUndefined();
+    });
+
+    it('puts the draft in the place answered again: its note, what it inherits and from where', () => {
+        const task = withPlace(seeded({ startTime: '09:00' }).draft.task(), AT);
+        const moved = withPlace(task, { file: 'm.md', inherits: { startTime: '08:00', due: '2031-04-01' } });
+        expect(moved).toMatchObject({ file: 'm.md', startTime: '09:00' });
+        expect(moved.cascadeContext).toEqual({ startTime: '08:00', due: '2031-04-01' });
+        expect('inheritedFrom' in moved).toBe(false);
+        expect(withPlace(task, { file: 'm.md', inherits: {} }).cascadeContext).toBeUndefined();
     });
 });

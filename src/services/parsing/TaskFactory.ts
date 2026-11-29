@@ -27,9 +27,8 @@ export interface BaseTaskCore {
 /**
  * The single source of Task substrate defaults.
  *
- * Every Task in the system is born here — parser outputs (TVInlineParser,
- * ReadOnlyParserBase) and synthetic tasks (createTempTask) alike, without
- * a name: the one who reads the task names it. Adding a field to Task means adding its default in exactly one
+ * Every Task in the system is born here — the parser outputs
+ * (TVInlineParser, ReadOnlyParserBase), without a name: the one who reads the task names it. Adding a field to Task means adding its default in exactly one
  * place; producer-specific fields (flow, validation, color, isReadOnly, …)
  * are supplied via `overrides` and have no factory default on purpose.
  */

@@ -277,7 +277,8 @@ describe('the dates of a hub on a task not written yet', () => {
         startTime(given).type('10:00');
         startTime(given).enter();
         expect(given.host.task().startTime).toBe('10:00');
-        expect(given.host.task().startDate).toBeUndefined();
+        // Its own line has no date: what it reads of the place gives it one.
+        expect(given.host.task().startDate).toBeFalsy();
     });
 
     it('greys the opening of the inherited line alone in the start date\'s menu: the task has no line to open yet', async () => {

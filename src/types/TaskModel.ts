@@ -132,8 +132,7 @@ export interface Task {
     /**
      * The reading of the note this is a copy of (a `ReadingId`), given with
      * the name by the index's scan (`namesOfReading`). Absent on a row read
-     * outside the index and on a task no reading made (`createTempTask`):
-     * neither is written.
+     * outside the index: it is not written.
      */
     reading?: string;
     file: string;

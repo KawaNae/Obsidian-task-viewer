@@ -3,8 +3,9 @@ import { t } from '../../i18n';
 import type { Task, TaskViewerSettings } from '../../types';
 import { samePlace, type CreatePlace, type CreatePlaces, type PlaceFacts, type PlaceInNote } from '../../services/data/CreatePlaces';
 import type { NoteRead, PlaceAnswer, PlaceFound, PlaceRead } from '../../services/data/NotePlaces';
-import { applyToDraft, draftTask, newRowOf, withPlace, type DraftAt, type DraftSeed } from '../../services/data/TaskDraft';
-import type { NewRow } from '../../services/persistence/NewRow';
+import { RowDraft, type RowDraftRefusal } from '../../services/data/RowDraft';
+import { seedChange, withPlace, type DraftAt, type DraftSeed } from '../../services/data/TaskDraft';
+import { LineBreakInLine } from '../../services/persistence/FileLines';
 import { refusalNotice } from '../../services/core/RefusalClause';
 import { notWritten, refusalText, type WriteAnswer } from '../../services/operations/WriteAnswer';
 import { logError, logWarn } from '../../log/log';
@@ -13,25 +14,44 @@ import type { FormIssue, Tone } from '../form/FormIssue';
 import { DestinationText } from '../noteops/DestinationText';
 import type { ShownPlace } from '../place/PlaceShown';
 import type { TaskLookup } from '../../services/display/DisplayTaskConverter';
+import type { Written } from '../form/bindField';
 import { drawPlaced, type HubDraft, type HubForm, type HubPanel, type HubShut, type PanelHost } from './HubHost';
+import { draftRefusal } from './DraftSource';
 
 export interface DraftHostDeps {
     /** What the place under a row is, the note a line there is in, the write there, and the place the place fields' answer names. */
     places: Pick<CreatePlaces, 'facts' | 'noteOf' | 'create' | 'fromDestination'>;
     /** What a place in a note is, read as the place fields read what they name, at the place's own spot (`NotePlaces.readPlaceAt`): read again after a write refused. */
     readPlace: (place: PlaceInNote) => Promise<PlaceRead>;
-    /** The settings the row's lines are read and written with, read as a write is made. */
+    /** The settings the draft's lines are read and written with, read as the hub opens, the notations of other plugins aside ({@link draftSettings}). */
     settings: () => TaskViewerSettings;
-    /** One level of indentation (`ObsidianConfig.indentUnit`): the row's property lines go a level under it. Read as a write is made. */
+    /** One level of indentation (`ObsidianConfig.indentUnit`): the draft's property lines go a level under its line. Read as the hub opens. */
     indentUnit: () => string;
 }
 
 /**
  * The host of a hub on a task not written yet, to be put in `place`, or in
- * a place the user chooses in its place fields when it opens on none: what
- * the fields hand on is put over the draft at once (`applyToDraft`), and
- * nothing is written until a create is asked (`create`), which puts
- * the task's line and its property lines in with one write.
+ * a place the user chooses in its place fields when it opens on none. The
+ * task is held as the lines a write would put in for it: a draft of a row
+ * no note holds yet (`RowDraft.blank`), the seed's values given it as a
+ * field's change is. What the fields hand on is written to those lines at
+ * once, as a write to a row already there writes it (`RowDraft.apply`), and
+ * read again: a date block or `^id` typed in the name reads as one, and a
+ * property line goes where a write would put it. Nothing is written to a
+ * note until a create is asked (`create`), which puts the lines in with one
+ * write.
+ *
+ * - The draft is read by itself, in no note, as Task Viewer's own notation
+ *   alone reads it ({@link draftSettings}): what is typed in the name is the
+ *   name, whatever another plugin's notation would read in it. Written, the
+ *   line is read as the vault's settings read it.
+ * - A change the lines refuse (a property line the reading finds wrong) is
+ *   not taken: why is said under the field it came from, which shows the
+ *   draft's value again (`'dropped'`). So is one the lines cannot hold, a
+ *   line break in a value.
+ * - The card and the fields show the draft where the place puts it
+ *   (`withPlace`): its note, and what a line there inherits. The card draws
+ *   the draft's own rows, children among them (`cardRows`).
  *
  * - What a place in a note is, and what a line there inherits, is what the
  *   place fields answer: they open on it, and read it as they open, so the
@@ -77,17 +97,20 @@ export interface DraftHostDeps {
  *   then. Not where the form found a field to fix (it focused it), nor once
  *   the hub closed.
  * - Whether anything was given is whether a write now would write other
- *   than the task as it opened (`newRowOf`), or the place is another than
- *   it opened on (`samePlace`): a value given and taken back again is nothing.
+ *   lines than the draft had as it opened, or the place is another than it
+ *   opened on (`samePlace`): a value given and taken back again is nothing.
  * - Under a row, where the place cannot be changed, the note, the heading
  *   and the parent the place last read names are shown with no field
  *   (`shown`), drawn again as the form is.
  * - There is no row whose lines could be opened (`openSource` null).
  */
 export class DraftHost implements PanelHost {
-    private value: Task;
-    /** The task as it opened: what {@link changed} compares with. */
-    private readonly opened: Task;
+    /** The task as the lines a write puts in for it: a row no note holds yet. */
+    private readonly row: RowDraft;
+    /** The draft's lines as it opened, the seed's values given: what {@link changed} compares with. */
+    private readonly opened: readonly string[];
+    /** One level of indentation the draft's lines are written with. */
+    private readonly unit: string;
     /** The place now; null while the place fields name no note. */
     private place: CreatePlace | null;
     /** The place the hub opened on: what an answer is taken by (`fromDestination`), and what {@link changed} compares with. */
@@ -141,18 +164,26 @@ export class DraftHost implements PanelHost {
         this.place = place;
         this.openedOn = place;
         this.at = { file: (place && deps.places.noteOf(place)) ?? '', inherits: {} };
-        this.opened = draftTask(this.at, seed);
-        this.value = this.opened;
+        this.unit = deps.indentUnit();
+        this.row = RowDraft.blank(draftSettings(deps.settings()), this.unit);
+        const refused = this.change(seedChange(seed));
+        if (refused !== null) logWarn(`[DraftHost] the seed's values were not taken: ${refused}`);
+        this.opened = this.row.subtree();
     }
 
+    /** The draft as its lines read, where the place puts it. */
     task(): Task {
-        return this.value;
+        return withPlace(this.row.task(), this.at);
     }
 
-    /** The draft alone: the index holds no row of a task not written yet. */
+    /**
+     * The draft's rows as its lines read, by name, where the place puts
+     * them: the task, and the rows of its subtree, each inheriting as the
+     * task does there. The index holds none of them.
+     */
     cardRows(): TaskLookup {
-        const value = this.value;
-        return (id) => (id === value.id ? value : undefined);
+        const rows = new Map([this.row.task(), ...this.row.descendants()].map(row => [row.id, withPlace(row, this.at)]));
+        return (id) => rows.get(id);
     }
 
     draft(): HubDraft {
@@ -167,17 +198,46 @@ export class DraftHost implements PanelHost {
     chooseMove(): void { }
 
     /**
-     * Put `updates` over the draft, and draw it in the card and the fields
-     * once the field handing them on is done, as a row's echo comes after its
-     * write, or when asked before that ({@link drawNow}). Taken at once, and
-     * answered so (`HubHost.put`); nothing is taken while a create is under way.
+     * Write `updates` to the draft's lines, and draw it in the card and the
+     * fields once the field handing them on is done, as a row's echo comes
+     * after its write, or when asked before that ({@link drawNow}). Taken or
+     * refused at once, and answered so (`HubHost.put`): refused, why is said
+     * under the field (`sayPut`), and the field shows the draft's value
+     * again; taken, what was said is taken back. Nothing is taken while a
+     * create is under way.
      */
-    put(updates: Partial<Task> | null): boolean {
+    put(updates: Partial<Task> | null): Written {
         if (this.making) return false;
         if (!updates) return true;
-        this.value = applyToDraft(this.value, updates, this.at);
+        const refused = this.change(updates);
+        if (refused !== null) {
+            this.form?.sayPut(refused);
+            return 'dropped';
+        }
+        this.form?.sayPut(null);
         this.drawSoon();
         return true;
+    }
+
+    /**
+     * Write `updates` to the draft's lines: null when taken, else why not,
+     * and the draft is as it was. A value holding a line break, which no
+     * line holds, is refused so.
+     */
+    private change(updates: Partial<Task>): string | null {
+        try {
+            const refused = this.row.apply(updates);
+            return refused && this.refusalOf(refused);
+        } catch (e) {
+            if (!(e instanceof LineBreakInLine)) throw e;
+            logWarn(`[DraftHost] a change was not taken: ${e.message}`);
+            return refusalText(null);
+        }
+    }
+
+    /** Why the draft did not take a change in, as the source's seat says it (`draftRefusal`), of the draft as it reads now. */
+    private refusalOf(refused: RowDraftRefusal): string {
+        return draftRefusal(this.row, refused, { subject: this.row.task().content, unit: this.unit });
     }
 
     private drawSoon(): void {
@@ -230,17 +290,11 @@ export class DraftHost implements PanelHost {
     }
 
     changed(): boolean {
-        return !same(this.place, this.openedOn)
-            || !sameRow(this.rowOf(this.value), this.rowOf(this.opened));
-    }
-
-    /** The row a write puts in for `task` (`newRowOf`). */
-    private rowOf(task: Task): NewRow {
-        return newRowOf(task, this.deps.settings(), this.deps.indentUnit());
+        return !same(this.place, this.openedOn) || !sameLines(this.row.subtree(), this.opened);
     }
 
     /**
-     * Begin a create, as its row (`newRowOf`) in the place; nothing while a
+     * Begin a create, as the draft's lines in the place; nothing while a
      * create may not be asked. It is under way from now: written at once,
      * or, while the fields or the place are being read, once they answer.
      */
@@ -260,8 +314,10 @@ export class DraftHost implements PanelHost {
         const place = this.place;
         if (!place) return;
         making.writing = true;
-        const row = this.rowOf(this.value);
-        void this.deps.places.create(place, row, { tellRefusal: false })
+        // A draft of a row no note holds is all new lines: never none.
+        const lines = this.row.replacement()!;
+        const children = lines.children.map(child => child.text);
+        void this.deps.places.create(place, children.length > 0 ? { line: lines.text, children } : { line: lines.text }, { tellRefusal: false })
             .catch((e: unknown) => {
                 logError(`[DraftHost] create failed: ${e instanceof Error ? e.message : String(e)}`);
                 return notWritten();
@@ -403,7 +459,6 @@ export class DraftHost implements PanelHost {
     private putNowhere(issues: readonly FormIssue<never>[]): void {
         this.read = null;
         this.at = { file: '', inherits: {} };
-        this.value = withPlace(this.value, this.at);
         this.form?.sayPlace(issues);
         drawPlaced(this.form, this.panel);
     }
@@ -464,7 +519,6 @@ export class DraftHost implements PanelHost {
         this.read = { of: place, known };
         const { inherits, inheritedFrom } = known;
         this.at = { file: this.deps.places.noteOf(place) ?? this.at.file, inherits, ...(inheritedFrom && { inheritedFrom }) };
-        this.value = withPlace(this.value, this.at);
         this.form?.sayPlace(placeIssues(known));
         drawPlaced(this.form, this.panel);
         this.readDone();
@@ -495,10 +549,18 @@ function same(a: CreatePlace | null, b: CreatePlace | null): boolean {
     return a === null || b === null ? a === b : samePlace(a, b);
 }
 
-/** Whether two rows write the same lines. */
-function sameRow(a: NewRow, b: NewRow): boolean {
-    const children = (row: NewRow) => row.children ?? [];
-    return a.line === b.line && children(a).length === children(b).length && children(a).every((line, i) => line === children(b)[i]);
+function sameLines(a: readonly string[], b: readonly string[]): boolean {
+    return a.length === b.length && a.every((line, i) => line === b[i]);
+}
+
+/**
+ * The settings a task not written yet is read with: the vault's, with the
+ * notations of other plugins (Day Planner's, Tasks') not read. What is
+ * typed in the name is a name to the hub that makes the task, and the
+ * fields and the source take it all as they do any row of Task Viewer's.
+ */
+export function draftSettings(settings: TaskViewerSettings): TaskViewerSettings {
+    return { ...settings, enableDayPlanner: false, enableTasksPlugin: false };
 }
 
 /**

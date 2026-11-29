@@ -5,7 +5,9 @@ import { byKey, valuesOf } from '../helpers/properties';
 import { CreatePlaces, type CreatePlace } from '../../../src/services/data/CreatePlaces';
 import { NotePlaces } from '../../../src/services/data/NotePlaces';
 import { readPlaceIn } from '../helpers/placeRead';
-import { draftTask, newRowOf, type DraftSeed } from '../../../src/services/data/TaskDraft';
+import type { DraftSeed } from '../../../src/services/data/TaskDraft';
+import { DraftHost } from '../../../src/modals/hub/DraftHost';
+import type { HubForm } from '../../../src/modals/hub/HubHost';
 import type { NoteSpot } from '../../../src/services/persistence/Notes';
 import { indentUnit } from '../../../src/utils/ObsidianConfig';
 import { DEFAULT_SETTINGS, type PropertyScalar, type Task } from '../../../src/types';
@@ -18,7 +20,7 @@ vi.mock('obsidian', async () => {
 /**
  * A draft made at a place as the place answers (in a note as the hub reads
  * it, `readPlaceIn`; under a row, `CreatePlaces.facts`), its
- * row put there (`newRowOf`, `CreatePlaces.create`), and the task the index
+ * lines put there by its host's create (`DraftHost`, `CreatePlaces.create`), and the task the index
  * reads back from the note: each value the draft shows is the one the row
  * reads as once written, its own and what it inherits and from where. In a
  * daily note under the settings' section, at the end of a note, in a note
@@ -86,9 +88,8 @@ async function open(files: Record<string, string>) {
 
 /**
  * What a draft and the row read back are compared by: every value the hub
- * shows of a task. A start date of none is spelt two ways: the reading gives
- * a line with no date an empty one, the draft none; both say no date, as
- * `statedDates` reads them.
+ * shows of a task. A start date of none is spelt two ways, none and empty;
+ * both say no date, as `statedDates` reads them.
  */
 function shown(task: Task) {
     return {
@@ -115,13 +116,34 @@ function atPath(path: string, spot: NoteSpot): CreatePlace {
     return { kind: 'note', note: { kind: 'path', path }, spot };
 }
 
-/** The draft of `seed` at `place`, put there; the draft and the task the index reads of the row written. */
+/** A form that takes what its host tells it and does nothing. */
+const FORM: HubForm = {
+    refresh: () => { }, showShut: () => { }, sayPut: () => { }, sayWrite: () => { }, sayPlace: () => { }, showDraft: () => { },
+    write: () => { }, putTyped: () => true, saveTyped: () => { }, notWritten: () => { }, edited: () => { }, focusPlace: () => { },
+};
+
+/**
+ * The draft of `seed` at `place`, put there by the host of a hub on it
+ * opened there, the place answered as the hub's fields read it; the draft
+ * and the task the index reads of the row written.
+ */
 async function putDraft(s: Awaited<ReturnType<typeof open>>, place: CreatePlace, seed: DraftSeed, file: string) {
-    const { inherits, inheritedFrom } = place.kind === 'childOf' ? await s.places.facts(place) : await readPlaceIn(s.places, s.notePlaces, place);
-    const draft = draftTask({ file: s.places.noteOf(place)!, inherits, ...(inheritedFrom && { inheritedFrom }) }, seed);
+    const closed = vi.fn();
+    const host = new DraftHost(place, seed, {
+        places: s.places,
+        readPlace: (at) => readPlaceIn(s.places, s.notePlaces, at),
+        settings: () => DEFAULT_SETTINGS,
+        indentUnit: () => indentUnit(s.session.app),
+    });
+    host.bind(FORM);
+    if (place.kind === 'note') host.reading();
+    host.attach({ redrawPreview: () => { }, close: closed });
+    if (place.kind === 'note') host.answered({ kind: 'to', place: await readPlaceIn(s.places, s.notePlaces, place) });
+    await vi.waitFor(() => expect(host.canCreate()).toBe(true));
+    const draft = host.task();
     const before = new Set(s.session.index.getTasks().map(task => task.id));
-    const answer = await s.places.create(place, newRowOf(draft, DEFAULT_SETTINGS, indentUnit(s.session.app)), { tellRefusal: false });
-    expect(answer.written).toBe(true);
+    host.create();
+    await vi.waitFor(() => expect(closed).toHaveBeenCalledTimes(1));
     await s.session.settle(file);
     const made = s.session.index.getTasks().filter(task => task.file === file && !before.has(task.id) && task.content === draft.content);
     expect(made).toHaveLength(1);
@@ -159,10 +181,10 @@ describe('a draft put and read back', () => {
         });
     }
 
-    it('with no date: the draft has no start date, and the row reads back an empty one', async () => {
+    it('with no date: the draft reads an empty start date, as the row reads back', async () => {
         const s = await open({ [DAILY]: DAILY_NOTE });
         const { draft, read } = await putDraft(s, s.places.dailyNote(DAY), { content: '日付なし' }, DAILY);
-        expect(draft.startDate).toBeUndefined();
+        expect(draft.startDate).toBe('');
         expect(read.startDate).toBe('');
     });
 
