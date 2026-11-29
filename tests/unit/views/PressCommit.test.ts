@@ -221,6 +221,134 @@ describe('a commit drawn later than it is handed on', () => {
 
 });
 
+describe('a radio button, and the label around it', () => {
+    /**
+     * A surface with a text field bound to a value held here, refusing
+     * `bad`, and a radio button in a label, with a text beside it; the radio
+     * button keyed, and built anew by a commit while `rebuilds` is set. What
+     * each radio button hears is recorded with what was written by then.
+     */
+    function radios() {
+        const doc = new FocusDoc();
+        const panel = doc.root();
+        holdPresses(asEl(panel));
+        const field = panel.createEl('input', { type: 'text' });
+        let value = 'a';
+        field.value = value;
+        const writes: string[] = [];
+        const heard: string[] = [];
+        const opts = { rebuilds: false, disabled: false };
+        let built = 0;
+        let label: FocusEl;
+        let radio: FocusEl;
+        let text: FocusEl;
+        const build = () => {
+            label?.detach();
+            const n = ++built;
+            label = panel.createEl('label');
+            radio = label.createEl('input', { type: 'radio' });
+            radio.disabled = opts.disabled;
+            pressKey(asEl(radio), 'row:color:current');
+            text = label.createSpan({ text: 'red' });
+            radio.addEventListener('click', () => heard.push(`click ${n} after ${writes.length}`));
+            radio.addEventListener('change', () => heard.push(`change ${n} after ${writes.length}`));
+        };
+        build();
+        bindField(asEl(field), {
+            codec: { read: (t: string) => (t === 'bad' ? { ok: false as const, issue: { kind: 'format', format: 'x' } as never } : { ok: true as const, value: t }), show: (v: string) => v },
+            current: () => value,
+            commit: (next: string) => { value = next; writes.push(next); if (opts.rebuilds) build(); },
+            issues: () => { },
+        });
+        return { doc, field, writes, heard, opts, label: () => label, radio: () => radio, text: () => text };
+    }
+
+    it('pressed by its label, commits what was typed first, the focus left in the field, and is clicked once', () => {
+        const s = radios();
+        s.field.focus();
+        s.field.type('b');
+        s.text().press();
+        expect(s.writes).toEqual(['b']);
+        expect(s.heard).toEqual(['click 1 after 1', 'change 1 after 1']);
+        expect(s.radio().checked).toBe(true);
+        expect(s.doc.activeElement).toBe(s.field);
+    });
+
+    it('pressed by its label with nothing typed, is clicked once, the focus left in the field', () => {
+        const s = radios();
+        s.field.focus();
+        s.label().press();
+        expect(s.writes).toEqual([]);
+        expect(s.heard).toEqual(['click 1 after 0', 'change 1 after 0']);
+        expect(s.doc.activeElement).toBe(s.field);
+    });
+
+    it('pressed itself, commits what was typed first, the focus left in the field', () => {
+        const s = radios();
+        s.field.focus();
+        s.field.type('b');
+        s.radio().press();
+        expect(s.heard).toEqual(['click 1 after 1', 'change 1 after 1']);
+        expect(s.doc.activeElement).toBe(s.field);
+    });
+
+    it('is the browser\'s while no text field holds the focus: its label focuses it, and clicks it once', () => {
+        const s = radios();
+        s.label().press();
+        expect(s.heard).toEqual(['click 1 after 0', 'change 1 after 0']);
+        expect(s.doc.activeElement).toBe(s.radio());
+    });
+
+    it('built anew by the commit, the one with its key is clicked once, and the one taken out is not checked', () => {
+        for (const by of ['label', 'radio'] as const) {
+            const s = radios();
+            s.opts.rebuilds = true;
+            const old = s.radio();
+            s.field.focus();
+            s.field.type('b');
+            (by === 'label' ? s.text() : old).press();
+            expect(s.heard.filter(one => one.startsWith('change'))).toEqual(['change 2 after 1']);
+            expect(s.heard.filter(one => one.startsWith('click 2'))).toEqual(['click 2 after 1']);
+            expect([old.checked, s.radio().checked]).toEqual([false, true]);
+            expect(s.doc.activeElement).toBe(s.field);
+        }
+    });
+
+    it('is not checked where the commit is refused: the text and the focus stay in the field', () => {
+        for (const by of ['label', 'radio'] as const) {
+            const s = radios();
+            s.field.focus();
+            s.field.type('bad');
+            (by === 'label' ? s.text() : s.radio()).press();
+            expect(s.heard.filter(one => one.startsWith('change'))).toEqual([]);
+            expect(s.radio().checked).toBe(false);
+            expect([s.field.value, s.doc.activeElement]).toEqual(['bad', s.field]);
+        }
+    });
+
+    it('disabled, does nothing: nothing committed, not checked, the focus left in the field', () => {
+        const s = radios();
+        s.radio().disabled = true;
+        s.field.focus();
+        s.field.type('b');
+        s.text().press();
+        expect([s.writes, s.heard, s.radio().checked]).toEqual([[], [], false]);
+        expect(s.doc.activeElement).toBe(s.field);
+    });
+
+    it('built anew disabled by the commit, is not clicked', () => {
+        const s = radios();
+        s.opts.rebuilds = true;
+        s.opts.disabled = true;
+        s.field.focus();
+        s.field.type('b');
+        s.text().press();
+        expect(s.writes).toEqual(['b']);
+        expect(s.heard).toEqual([]);
+        expect(s.radio().checked).toBe(false);
+    });
+});
+
 describe('the press under way and the keys of the buttons a commit builds anew', () => {
     const doc = new FocusDoc();
     const asDoc = doc as unknown as Document;

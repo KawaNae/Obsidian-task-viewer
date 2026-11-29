@@ -7,7 +7,7 @@
  *   says how it commits ({@link ownCommit}): one table, by the field.
  * - A button that a commit can take out, as the part it stands in is built
  *   anew, has a key ({@link pressKey}): the button standing for the same
- *   thing once it is built anew has the same key. A part whose buttons
+ *   thing once it is built anew has the same key. So has a radio button. A part whose buttons
  *   move to other places as it is written (a list's items) says where each
  *   key goes ({@link carryPressKeys}).
  * - A button that belongs to one field (its ×) says so ({@link ownControl});
@@ -58,7 +58,7 @@ export function commitOf(field: Element | null): FieldCommit | null {
     return (field && commits.get(field)) ?? null;
 }
 
-/** Give `button` the key of what it stands for, among the buttons of the surface it is in. */
+/** Give `button` (a button, or a radio button) the key of what it stands for, among the buttons of the surface it is in. */
 export function pressKey(button: HTMLElement, key: string): void {
     button.dataset.press = key;
 }
@@ -167,12 +167,17 @@ export interface PressHold {
 }
 
 /**
- * Hold the presses on the buttons of `surface` (a `button`, or an element
- * with the role of one) while a field of it that text is typed in holds the
- * focus, typed in or not:
+ * Hold the presses on the buttons of `surface` (a `button`, an element with
+ * the role of one, a radio button, or the label around one) while a field
+ * of it that text is typed in holds the focus, typed in or not:
  *
  * - The button does not take the focus (its `mousedown`'s default is
  *   prevented): the field keeps it, and the on-screen keyboard stays.
+ * - A label around a radio button is pressed as the radio button: its own
+ *   click (which would focus the radio button, then click it) is prevented,
+ *   and the surface clicks the radio button itself, once, after the commit
+ *   below. A radio button, or one a label is around, that is disabled is
+ *   not clicked, and nothing is committed for it.
  * - Clicked, what the field holds typed is committed as its Enter commits
  *   it (`ownCommit`), then the button acts. Refused at once, the button
  *   does not act: the focus and why stay with the field. A button that
@@ -180,7 +185,8 @@ export interface PressHold {
  *   field's menu button over the field refused (`menuOver`). The commit may
  *   build the button anew (a list written): the button with its key now
  *   (`pressKey`, `carryPressKeys`) is pressed in its stead, so a button acts
- *   by its own click alone, as it is drawn now.
+ *   by its own click alone, as it is drawn now. A radio button not to act
+ *   has its click's default prevented too: it is not checked.
  * - The button is looked for once what the commit has the surface draw is
  *   drawn: a surface that draws a change later than it is handed on (in a
  *   microtask, which would come between this listener and the button's)
@@ -202,44 +208,79 @@ export function holdPresses(surface: HTMLElement, opts: PressHold = {}): void {
     }, { capture: true, signal });
     surface.addEventListener('click', (e) => {
         if (pressingAgain) return;
-        const button = pressedIn(surface, e.target);
+        const pressed = pressedIn(surface, e.target);
+        if (!pressed) return;
         const field = doc.activeElement;
-        if (!button || takers.has(button) || !field || !surface.contains(field) || ownControls.get(button) === field) return;
+        const label = pressed.tagName === 'LABEL';
+        const button = label ? radioIn(pressed)! : pressed;
+        if (label) {
+            if (!typingIn(surface, field)) return;
+            // The label's own click would take the focus to its radio button: the radio button is clicked here.
+            e.preventDefault();
+        }
+        if (isRadio(button) && (button as HTMLInputElement).disabled) return;
+        /** The button acts, by its own click; one a label is pressed for is clicked here. */
+        const acts = (): void => { if (label) pressAgain(button); };
+        /** The button acts not: its click goes no further, and a radio button is not checked. */
+        const held = (): void => {
+            e.stopImmediatePropagation();
+            if (isRadio(button)) e.preventDefault();
+        };
+        if (takers.has(button) || !field || !surface.contains(field) || ownControls.get(button) === field) return acts();
         const owner = commitOf(field);
-        if (!owner?.typed()) return;
+        if (!owner?.typed()) return acts();
         const { result, key } = pressUnderWay(doc, keyOf(button) ?? null, () => {
             const committed = owner.commit();
             drawNow?.();
             return committed;
         });
-        if (!result) {
-            if (!actsRefused(button, field)) e.stopImmediatePropagation();
-            return;
-        }
-        if (surface.contains(button)) return;
+        if (!result) return actsRefused(button, field) ? acts() : held();
+        if (surface.contains(button)) return acts();
         // Built anew: the button taken out acts no more, from what it was built on.
-        e.stopImmediatePropagation();
+        held();
         const again = key === null ? null : keyedIn(surface, key);
-        if (!again) return;
-        pressingAgain = true;
-        try {
-            again.click();
-        } finally {
-            pressingAgain = false;
-        }
+        if (again) pressAgain(again);
     }, { capture: true, signal });
+}
+
+/** Click `button` in the stead of the press the surface holds: its own listeners hear it, the surface's do not. A disabled one is clicked not. */
+function pressAgain(button: HTMLElement): void {
+    pressingAgain = true;
+    try {
+        button.click();
+    } finally {
+        pressingAgain = false;
+    }
 }
 
 /** Whether the button built anew is being pressed in the stead of the one a commit took out. */
 let pressingAgain = false;
 
-/** The button of `surface` that `target` is in, unless it is in a part that keeps its presses. */
+/**
+ * The button of `surface` that `target` is in (a button, an element with
+ * the role of one, a radio button, or a label around a radio button),
+ * unless it is in a part that keeps its presses.
+ */
 function pressedIn(surface: HTMLElement, target: EventTarget | null): HTMLElement | null {
     let pressed: HTMLElement | null = null;
     for (let at = target as HTMLElement | null; at; at = at.parentElement) {
         if (at === surface) return pressed;
         if (leftParts.has(at)) return null;
-        if (!pressed && (at.tagName === 'BUTTON' || at.getAttribute('role') === 'button')) pressed = at;
+        if (!pressed && (at.tagName === 'BUTTON' || at.getAttribute('role') === 'button' || isRadio(at) || (at.tagName === 'LABEL' && radioIn(at)))) pressed = at;
+    }
+    return null;
+}
+
+function isRadio(el: Element): boolean {
+    return el.tagName === 'INPUT' && (el.getAttribute('type') ?? '').toLowerCase() === 'radio';
+}
+
+/** The radio button `label` is around, the first in the order of the document; null for none. */
+function radioIn(label: Element): HTMLElement | null {
+    for (const child of Array.from(label.children) as HTMLElement[]) {
+        if (isRadio(child)) return child;
+        const found = radioIn(child);
+        if (found) return found;
     }
     return null;
 }

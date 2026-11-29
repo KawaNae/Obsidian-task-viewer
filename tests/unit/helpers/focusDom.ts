@@ -30,6 +30,13 @@
  *   finish and goes no further; `stopImmediatePropagation` stops at once.
  * - `click()` sends a `click` that bubbles, as a script's click does, and
  *   none to a disabled element.
+ * - A click is cancelable, and does what Chromium's does by default: a
+ *   radio button (`input` of the type `radio`) not disabled is checked as
+ *   the click is sent, unchecked again where its default is prevented, and
+ *   sent a `change` where it was not checked before; a click on a label
+ *   around one, its default not prevented, focuses the radio button and
+ *   clicks it, unless the click was on it, or it is disabled. A radio
+ *   button checked unchecks no other.
  * - An element has the tag `createEl` made it with (`tagName`); an input's
  *   type is its `type` attribute.
  */
@@ -218,7 +225,30 @@ export class FocusEl {
         const down = new Event('mousedown', { bubbles: true, cancelable: true });
         this.dispatchEvent(down);
         if (!down.defaultPrevented) this.focus();
-        if (this.isConnected) this.dispatchEvent(new Event('click', { bubbles: true }));
+        if (this.isConnected) this.sendClick();
+    }
+
+    /** Whether the element is a radio button checked. */
+    checked = false;
+
+    /** Send a `click` to the element, and do what its default does: a radio button checked, a label's radio button clicked. */
+    private sendClick(): void {
+        const radio = isRadio(this) && !this.disabled;
+        const was = this.checked;
+        if (radio) this.checked = true;
+        const click = new Event('click', { bubbles: true, cancelable: true });
+        this.dispatchEvent(click);
+        if (click.defaultPrevented) {
+            if (radio) this.checked = was;
+            return;
+        }
+        if (radio && !was) this.dispatchEvent(new Event('change', { bubbles: true }));
+        let label: FocusEl | null = this;
+        while (label && label.tagName !== 'LABEL') label = label.parent;
+        const control = label ? radioIn(label) : null;
+        if (!control || control === this || control.disabled) return;
+        control.focus();
+        control.sendClick();
     }
 
     addEventListener(type: string, fn: Listener, opts?: ListenerOptions): void {
@@ -258,7 +288,7 @@ export class FocusEl {
     /** Clicked by script, as `HTMLElement.click()` is: a `click` that bubbles, and none on a disabled element. */
     click(): void {
         if (this.disabled) return;
-        this.dispatchEvent(new Event('click', { bubbles: true }));
+        this.sendClick();
     }
 
     getAttribute(k: string): string | null {
@@ -295,6 +325,20 @@ export class FocusEl {
     enter(): void {
         this.dispatchEvent(Object.assign(new Event('keydown', { bubbles: true }), { key: 'Enter', keyCode: 13, isComposing: false }));
     }
+}
+
+function isRadio(el: FocusEl): boolean {
+    return el.tagName === 'INPUT' && el.getAttribute('type') === 'radio';
+}
+
+/** The first radio button under `el`, in the order of the document. */
+function radioIn(el: FocusEl): FocusEl | null {
+    for (const child of el.children) {
+        if (isRadio(child)) return child;
+        const found = radioIn(child);
+        if (found) return found;
+    }
+    return null;
 }
 
 function focusEvent(type: string, relatedTarget: FocusEl | null): Event {
