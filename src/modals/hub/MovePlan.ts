@@ -56,6 +56,11 @@ import { PropertyRows, type PropertyRow } from './fields/PropertyRows';
  * remembered. A date has no way of saying no value, so "current" writes
  * nothing of it then, and the row only says what happens where the place
  * gives one; any other key writes no value, as the field's menu does.
+ * No value is written to hide what the place gives: of a date, a color, a
+ * line style or a mask the place gives nothing of, a field emptied writes
+ * nothing, and is no row, neither side having a value. A custom property
+ * is a row still, and "current" keeps its key with no value: a key there
+ * with no value is not the key not there.
  *
  * Each key's choice follows the row's draft: a draft with a value of its
  * own (no value among them) of a key that is a row is "current"; one with
@@ -97,7 +102,8 @@ export type MoveChoice = 'current' | 'destination';
  * A key's row.
  * - `kind`: `choice` where either side may be chosen; `fact` where the row
  *   only says what happens: a date whose current side is none (the row had
- *   none and nothing is typed, or its field was emptied), and a tag
+ *   none and nothing is typed, or its field was emptied) and the place
+ *   gives one, and a tag
  * - `current`: the value the row has now: the draft's own, else the one
  *   remembered, else the one it is filled with; none for a date the row
  *   had none of with nothing typed, or one emptied
@@ -203,7 +209,7 @@ export const MovePlans = {
     shown(plan: MovePlan, draft: MoveRows): MoveShown {
         if (plan.place.kind === 'newNote') return { rows: [], added: [], newNote: true };
         const row = rowOf(draft);
-        const rows = [...outcomes(rowOf(plan.saved), plan.place).values()].map(out => shownOf(plan, row, out));
+        const rows = [...outcomes(rowOf(plan.saved), plan.place).values()].flatMap(out => shownOf(plan, row, out) ?? []);
         return { rows, added: addedTags(rowOf(plan.saved), plan.place.inheritance, row), newNote: false };
     },
 
@@ -326,11 +332,18 @@ function chosen(plan: MovePlan, draft: MoveRows, outs: Outcomes, keys: readonly 
     return written({ ...plan, choices }, draft, writes);
 }
 
-/** What a key that is a row writes as "current": its remembered value, else what it is filled with; none where that is nothing (a date the row had none of, or one emptied), or the choice is "destination". */
+/**
+ * What a key that is a row writes as "current": its remembered value, else
+ * what it is filled with; none where that is nothing (a date the row had
+ * none of, or one emptied), where it is no value of a style the place gives
+ * no value of (nothing for it to hide), or where the choice is "destination".
+ */
 function fillOf(choice: MoveChoice, kept: Held | undefined, out: Outcome): Written | null {
     if (choice !== 'current') return null;
     const fill = kept ?? (out.type === 'tag' ? { kind: 'value', value: out.tag } as const : out.fills);
-    return fill.kind === 'none' ? null : fill;
+    if (fill.kind === 'none') return null;
+    if (fill.kind === 'noValue' && out.type === 'style' && out.destination.kind !== 'value') return null;
+    return fill;
 }
 
 /** What emptying the row's field of a key leaves remembered: none of a date, which has no way of saying no value; no value of any other; nothing of a tag. */
@@ -460,11 +473,17 @@ function addedTags(saved: Task, inheritance: Inheritance, draft: Task): string[]
     return (inheritance.inherits.tags ?? []).filter(tag => !had.has(tag));
 }
 
-function shownOf(plan: MovePlan, draft: Task, out: Outcome): MoveRow {
+/**
+ * The row of a key as the draft holds it; none for a date or a style with a
+ * value on neither side (a field emptied where the place gives nothing):
+ * what either side writes leaves the key with no value in effect.
+ */
+function shownOf(plan: MovePlan, draft: Task, out: Outcome): MoveRow | null {
     const own = ownOf(draft, out);
     if (out.type === 'tag') return { type: 'tag', key: out.key, tag: out.tag, kind: 'fact', held: own.kind !== 'none' };
     const choice: MoveChoice = own.kind === 'none' ? 'destination' : 'current';
     const current = own.kind !== 'none' ? own : plan.kept.get(ROW)?.get(out.key) ?? out.fills;
+    if (out.type !== 'property' && current.kind !== 'value' && out.destination.kind !== 'value') return null;
     switch (out.type) {
         case 'date':
             return {

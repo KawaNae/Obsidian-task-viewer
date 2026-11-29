@@ -513,7 +513,7 @@ describe('thrown away', () => {
 });
 
 describe('the plan of the move, as a field changes the draft', () => {
-    it('reads the draft again: a value typed is remembered, and the field emptied leaves no value remembered, for the rows shown', async () => {
+    it('reads the draft again: a value typed is remembered; the field emptied where the place gives no color is no row, and one typed again is', async () => {
         const m = await open(['# Tasks', '- tv-color:: red', '- [ ] Row', '# Done', ''], 'here');
         m.place.change({ ...m.move.initial, heading: 'Done' });
         await settle();
@@ -522,6 +522,8 @@ describe('the plan of the move, as a field changes the draft', () => {
         expect(m.move.put({ color: 'green' })).toBe(true);
         expect(color()).toMatchObject({ choice: 'current', current: { kind: 'value', value: 'green' } });
         expect(m.move.put({ color: '' })).toBe(true);
-        expect(color()).toMatchObject({ choice: 'destination', current: { kind: 'noValue' } });
+        expect(color()).toBeUndefined();
+        expect(m.move.put({ color: 'pink' })).toBe(true);
+        expect(color()).toMatchObject({ choice: 'current', current: { kind: 'value', value: 'pink' } });
     });
 });
