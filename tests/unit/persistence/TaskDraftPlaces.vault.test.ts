@@ -171,3 +171,57 @@ describe('a draft put and read back', () => {
         expect(shown(read)).toEqual(shown(draft));
     });
 });
+
+describe('the lines a draft is written as', () => {
+    /** The lines of `file` from the row worded `content` to the end of its subtree. */
+    function rowLines(s: Awaited<ReturnType<typeof open>>, file: string, content: string): string[] {
+        const row = s.session.index.getTasks().find(task => task.file === file && task.content === content)!;
+        const lines = s.contents.get(file)!.split('\n');
+        let end = row.line + 1;
+        while (end < lines.length && lines[end].startsWith(lines[row.line].match(/^\s*/)![0] + '\t')) end++;
+        return lines.slice(row.line, end);
+    }
+
+    it('has no line of a style it inherits and gives nothing of', async () => {
+        const s = await open({ [DAILY]: DAILY_NOTE });
+        const { read } = await putDraft(s, s.places.dailyNote(DAY), { content: '受け継ぐ' }, DAILY);
+        expect(rowLines(s, DAILY, '受け継ぐ')).toEqual(['- [ ] 受け継ぐ']);
+        expect(read.color).toBeUndefined();
+        expect(read.cascadeContext).toMatchObject({ color: '00ff00', mask: '***' });
+    });
+
+    it('writes a value given alike to what it inherits as its own line', async () => {
+        const s = await open({ [DAILY]: DAILY_NOTE });
+        const { read } = await putDraft(s, s.places.dailyNote(DAY), { content: '同じ', color: '00ff00', properties: byKey({ area: text('lab') }) }, DAILY);
+        expect(rowLines(s, DAILY, '同じ')).toEqual(['- [ ] 同じ', '\t- tv-color:: 00ff00', '\t- area:: lab']);
+        expect(read.color).toBe('00ff00');
+        expect(valuesOf(read.properties)).toMatchObject({ area: { type: 'text', spelling: 'lab' } });
+    });
+
+    it('writes a style said to be none as its key alone, which hides what it would inherit', async () => {
+        const s = await open({ [DAILY]: DAILY_NOTE });
+        const { read } = await putDraft(s, s.places.dailyNote(DAY), { content: '隠す', mask: null }, DAILY);
+        expect(rowLines(s, DAILY, '隠す')).toEqual(['- [ ] 隠す', '\t- tv-mask::']);
+        expect(read.mask).toBeNull();
+        expect(read.cascadeContext).toMatchObject({ mask: '***' });
+    });
+
+    it('with no name is the checkbox alone, read back as a task', async () => {
+        const s = await open({ [FILE]: '# n\n' });
+        const { read } = await putDraft(s, atPath(FILE, 'end'), {}, FILE);
+        expect(s.contents.get(FILE)!.split('\n')).toEqual(['# n', '- [ ] ', '']);
+        expect(read.content).toBe('');
+        expect(read.line).toBe(1);
+    });
+
+    it('under a row, writes its property lines a level under the row, at the row\'s children\'s indentation', async () => {
+        const s = await open({ [FILE]: PARENT_NOTE });
+        const parent = s.session.index.getTasks().find(task => task.content === '親')!;
+        await putDraft(s, { kind: 'childOf', taskId: parent.id }, { content: '新', color: 'ff0000', properties: byKey({ owner: text('me') }) }, FILE);
+        expect(s.contents.get(FILE)!.split('\n')).toEqual([
+            '## Work', '- tv-start:: 2031-02-01', '- tv-linestyle:: dotted', '- area:: lab', '- [ ] 親',
+            '    - [ ] 新', '    \t- tv-color:: ff0000', '    \t- owner:: me',
+            '    - [ ] 子', '',
+        ]);
+    });
+});
