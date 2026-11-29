@@ -464,6 +464,49 @@ describe('the draft filled with the values the row has now, for where the fields
     });
 });
 
+describe('a fill the draft refuses', () => {
+    /** The child holds the key written twice, which a write of it to the child is refused for under Done, which gives the key otherwise. */
+    const TWICE = ['# Tasks', '- tv-color:: red', '- team:: core', '- [ ] Row', '    - [ ] Kid', '        - team:: a', '        - team:: b',
+        '# Done', '- tv-color:: blue', '- team:: z', '# Same', '- tv-color:: blue', '- team:: core', ''];
+    const to = (heading: string) => ({ note: { text: 'note', picked: FILE }, heading });
+    /** Whether what was said last above the write tells of the lines of `team`: the fill refused. */
+    const saysRefused = (m: Awaited<ReturnType<typeof open>>) => m.lastSaid().some(text => text.includes('"team"'));
+
+    it('is not placed: the card and the fields are not drawn as a draft put in the place', async () => {
+        const m = await open(TWICE);
+        const placed = vi.mocked(m.host.placed).mock.calls.length;
+        m.place.change(to('Done'));
+        await settle();
+        expect(saysRefused(m)).toBe(true);
+        expect(m.host.placed).toHaveBeenCalledTimes(placed);
+    });
+
+    it('is said no more once the fields name no one place', async () => {
+        const m = await open(TWICE);
+        m.place.change(to('Done'));
+        await settle();
+        expect(saysRefused(m)).toBe(true);
+        m.place.change({ note: { text: '', picked: null }, heading: 'Done' });
+        await settle();
+        expect(saysRefused(m)).toBe(false);
+        expect(m.move.canWrite()).toBe(false);
+    });
+
+    it('is said no more once a fill for another place throws, which is said as a note not read', async () => {
+        const m = await open(TWICE);
+        m.place.change(to('Done'));
+        await settle();
+        expect(saysRefused(m)).toBe(true);
+        const moved = vi.spyOn(MovePlans, 'moved').mockImplementation(() => { throw new Error('broken'); });
+        m.place.change(to('Same'));
+        await settle();
+        moved.mockRestore();
+        expect(saysRefused(m)).toBe(false);
+        expect(m.lastSaid()).toContain(t('modal.newTask.unread'));
+        expect(m.move.canWrite()).toBe(false);
+    });
+});
+
 describe('whether there is a change to lose, with the draft filled', () => {
     it('filled alone is none; a change the user made is one, until it is put back', async () => {
         const m = await open(['# Tasks', '- tv-color:: red', '- [ ] Row', '# Done', ''], 'here');

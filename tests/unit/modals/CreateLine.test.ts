@@ -88,6 +88,19 @@ describe('CreateLine: the row of every key of a move', () => {
         expect(l.chosen).toEqual(['destination']);
     });
 
+    it('asks once of the side an arrow key reaches: the browser checks it and sends its click, then its change', () => {
+        const l = line();
+        l.created.showMove(shown([style('color', 'current')], [], { current: true, destination: false }), true);
+        let changes = 0;
+        l.radio('destination').addEventListener('change', () => { changes++; });
+        l.radio('current').focus();
+        // The arrow key moves the focus and the check to the next radio button, and clicks it.
+        l.radio('destination').focus();
+        l.radio('destination').click();
+        expect(changes).toBe(1);
+        expect(l.chosen).toEqual(['destination']);
+    });
+
     it('asks nothing of a press on the side drawn chosen: choosing it changes nothing', () => {
         const l = line();
         l.created.showMove(shown([style('color', 'current')], [], { current: true, destination: false }), true);
