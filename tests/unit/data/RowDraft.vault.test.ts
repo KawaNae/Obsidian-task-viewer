@@ -625,6 +625,71 @@ describe('a change the draft cannot take in', () => {
     });
 });
 
+describe('changes of the rows below the row', () => {
+    const TREE = ['# Note', '- [ ] Row', '\t- [ ] Kid', '\t\t- [ ] Grand', '\t- [ ] Own', '\t\t- tv-color:: red', '\t\t- tv-color:: green', '- [ ] After', ''];
+
+    it('name each row by its line in the subtree on the disk, however the lines move', async () => {
+        const note = await open(TREE);
+        const draft = await note.draftOf(note.rowOf('Row'));
+        const names = () => [...draft.byLine()].map(([at, task]) => [at, task.content]);
+        expect(names()).toEqual([[0, 'Row'], [1, 'Kid'], [2, 'Grand'], [3, 'Own']]);
+        expect(draft.apply({ color: 'blue' })).toBeNull();
+        expect(draft.applyRows(new Map([[2, { color: 'pink' }]]))).toBeNull();
+        expect(names()).toEqual([[0, 'Row'], [1, 'Kid'], [2, 'Grand'], [3, 'Own']]);
+        expect(draft.byLine().get(2)!.line).toBe(4);
+        // A row the source makes is none of the disk's; one it takes out is gone.
+        const mark = draft.mark();
+        const unit = indentUnit(note.session.app);
+        expect(draft.take(sourceOf(mark, unit, '- [ ] Row', [
+            ['- tv-color:: blue', 1],
+            ['- [ ] New', null],
+            ['\t- [ ] Grand', 3],
+            ['\t\t- tv-color:: pink', 4],
+            ['- [ ] Own', 5],
+            ['\t- tv-color:: red', 6],
+            ['\t- tv-color:: green', 7],
+        ]), mark)).toBeNull();
+        expect(names()).toEqual([[0, 'Row'], [2, 'Grand'], [3, 'Own']]);
+    });
+
+    it('each leave the lines a write of it to that row of the note leaves', async () => {
+        const lines = ['# Note', '- [ ] Row', '\t- [ ] Kid', '\t\t- [ ] Grand', '- [ ] After', ''];
+        const note = await open(lines);
+        const draft = await note.draftOf(note.rowOf('Row'));
+        expect(draft.applyRows(new Map<number, Partial<Task>>([
+            [0, { color: 'blue' }],
+            [1, { color: 'red', due: '2026-12-01' }],
+            [2, TaskUpdateBuilder.tags(draft.byLine().get(2)!, ['t'])!],
+        ]))).toBeNull();
+        const written: [string, Partial<Task>][] = [['Row', { color: 'blue' }], ['Kid', { color: 'red', due: '2026-12-01' }], ['Grand', { tags: ['t'] }]];
+        for (const [name, updates] of written) {
+            expect(await note.session.ops.updateTask(note.rowOf(name).id, updates, { tellRefusal: false })).toEqual({ written: true });
+            await note.session.settle(FILE);
+        }
+        expect(draft.lines()).toEqual(note.lines());
+    });
+
+    it('are all taken in or none: one refused leaves the draft as it was, the row\'s change too', async () => {
+        const note = await open(TREE);
+        const draft = await note.draftOf(note.rowOf('Row'));
+        const mark = draft.mark();
+        const refused = draft.applyRows(new Map([[0, { color: 'blue' }], [3, { color: 'blue' }]]));
+        expect(refused).toMatchObject({ kind: 'property', key: 'tv-color' });
+        expect(draft.lines()).toEqual(TREE);
+        expect(draft.task().color).toBeUndefined();
+        // The mark still holds: the draft is as it was made on.
+        expect(draft.take(sourceOf(mark, indentUnit(note.session.app), '- [ ] Row two', mark.rows.slice(1).map((text, i) => [text.slice(1), i + 1])), mark)).toBeNull();
+        expect(draft.task().content).toBe('Row two');
+    });
+
+    it('of a row the draft does not hold is a caller\'s bug, thrown', async () => {
+        const note = await open(TREE);
+        const draft = await note.draftOf(note.rowOf('Row'));
+        expect(() => draft.applyRows(new Map([[0, { color: 'blue' }], [9, { color: 'blue' }]]))).toThrow(UnfollowableDraft);
+        expect(draft.lines()).toEqual(TREE);
+    });
+});
+
 describe('the draft\'s replacement', () => {
     it('is none while the lines are the disk\'s, and none again once a change is undone', async () => {
         const note = await open(NOTE);

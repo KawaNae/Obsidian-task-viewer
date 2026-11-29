@@ -4,6 +4,7 @@ import type { PlaceAnswer } from '../../services/data/NotePlaces';
 import { withPlace } from '../../services/data/TaskDraft';
 import { TagExtractor } from '../../services/parsing/utils/TagExtractor';
 import { PropertyKey } from '../../services/parsing/utils/PropertyKey';
+import { PropertyValues } from '../../services/parsing/utils/PropertyValues';
 import { PropertyUpdatePlanner } from '../../services/persistence/PropertyUpdatePlanner';
 import { TaskUpdateBuilder } from '../form/TaskUpdateBuilder';
 import { FieldStates, type DateFieldKey, type InheritedSide, type OwnSide, type StyleField } from './fields/FieldState';
@@ -17,15 +18,26 @@ import { PropertyRows, type PropertyRow } from './fields/PropertyRows';
  * the key to what the new place gives ("destination"). This is what
  * decides which keys those are, what the draft of the row is filled with,
  * and what each key's choice and remembered value are. Pure: it reads the
- * row as the disk holds it, the place, and the draft, and answers the
- * changes to put into the draft (`Partial<Task>`, as the fields hand them:
- * `TaskUpdateBuilder`).
+ * rows of the subtree as the disk holds them, the place, and the draft's
+ * rows, and answers the changes to put into each (`Partial<Task>`, as the
+ * fields hand them: `TaskUpdateBuilder`).
  *
- * Which keys are rows is read of the row as the disk holds it (`saved`) and
- * what the place gives alone, never of the draft: typing in a field does
- * not take a row away. A key is a row where the saved row has no value of
- * its own of it and what it has from above (its value in effect) is not
- * what the place gives, no value and nothing counting as one:
+ * A task inherits nothing of the task above it: the row's children and
+ * theirs inherit from the note and its sections as the row does, and lose
+ * what the row would lose. So the same is done for each row of the subtree
+ * (`MoveRows`, by where it stands in the subtree as the disk holds it, 0
+ * the row): which of its keys make a difference is read of that row, and
+ * it is filled with its own value in effect. Only the row has choices: a
+ * key the row makes a row of is chosen for the whole subtree; one it does
+ * not (the row has a value of its own of it) keeps, in each child, the
+ * value it had.
+ *
+ * Which keys are rows is read of the rows as the disk holds them (`saved`)
+ * and what the place gives alone, never of the draft: typing in a field
+ * does not take a row away. A key is a row of a row where the saved row
+ * has no value of its own of it and what it has from above (its value in
+ * effect) is not what the place gives, no value and nothing counting as
+ * one:
  * - it had a value: a row with a choice, filled with that value
  * - it had none and the place gives one, of a key that may say no value
  *   (the color, the line style, the mask, a custom property): a row with a
@@ -37,20 +49,30 @@ import { PropertyRows, type PropertyRow } from './fields/PropertyRows';
  *   happens, the tag written as the row's own. A tag the place adds is no
  *   row: it is said above [Move] (`MoveShown.added`)
  *
- * Each key's choice and remembered value follow the draft: a draft with a
- * value of its own of a key that is a row is "current", the value
- * remembered; one with none is "destination", the value still remembered
- * for choosing "current" again. A key's choice and value are kept while it
- * is no row, for when it is one again.
+ * Each key's choice follows the row's draft: a draft with a value of its
+ * own of a key that is a row is "current"; one with none is "destination".
+ * Each row's own values of its keys are remembered, for choosing "current"
+ * again: a child's are those the source writes in it. A key's choice and
+ * values are kept while it is no row, for when it is one again.
  *
- * A new note (`newNote`) has no rows and fills nothing: what the row
- * inherits is sent there another way.
+ * A new note (`newNote`) has no rows and fills nothing: what the rows
+ * inherit is sent there another way.
  */
 
 /** Where the row goes, as the plan takes it: a place in a note there, and what a line put there inherits; or a new note. */
 export type MovePlace =
     | { readonly kind: 'note'; readonly inheritance: Inheritance }
     | { readonly kind: 'newNote' };
+
+/**
+ * The rows of the subtree moved, by where each stands in the subtree as the
+ * disk holds it (its line less the row's): 0 the row, then its children and
+ * theirs (`RowDraft.byLine`).
+ */
+export type MoveRows = ReadonlyMap<number, Task>;
+
+/** Changes to put into the rows of the subtree, by where each stands in it (`RowDraft.applyRows`). */
+export type MoveUpdates = ReadonlyMap<number, Partial<Task>>;
 
 /** The keys of a date, a time or a due, by the field of the task that holds each. */
 export type MoveDate = 'startDate' | 'startTime' | 'endDate' | 'endTime' | 'due';
@@ -86,60 +108,68 @@ export type MoveRow =
     | ({ readonly type: 'property'; readonly key: `prop:${string}`; readonly name: string } & ValueRow<string, PropertyValue>)
     | { readonly type: 'tag'; readonly key: `tag:${string}`; readonly tag: string; readonly kind: 'fact'; readonly held: boolean };
 
-/** What the move shows of the keys: their rows, the tags the place adds, and whether it goes to a new note (no rows). */
+/** What the move shows of the row's keys: their rows, the tags the place adds, and whether it goes to a new note (no rows). */
 export interface MoveShown {
     readonly rows: readonly MoveRow[];
     readonly added: readonly string[];
     readonly newNote: boolean;
 }
 
-/** A key's choice and the value remembered for "current"; none remembered before the draft had one. */
-interface KeyMemory {
-    readonly choice: MoveChoice;
-    readonly kept?: Held;
-}
-
-/**
- * The plan: the row as the disk holds it, the place it last went to (where
- * it stands as it opens), each key's choice and value, and the draft as the
- * plan last read it, which a change of the draft is told against.
- */
-export interface MovePlan {
-    readonly saved: Task;
-    readonly place: MovePlace;
-    readonly memory: ReadonlyMap<MoveKey, KeyMemory>;
-    readonly seen: Task;
-}
-
-/** A step of the plan: the plan after it, and the change to put into the draft for it (null: none). */
-export interface MoveStep {
-    readonly plan: MovePlan;
-    readonly updates: Partial<Task> | null;
-}
-
 type Value = string | PropertyValue;
 type Held = Exclude<OwnSide<Value>, { kind: 'none' }>;
 
-/** What makes a key a row, of the saved row and the place. */
+/**
+ * The plan: the rows of the subtree as the disk holds them, the place it
+ * last went to (where it stands as it opens), each of the row's keys'
+ * choice, each row's values remembered, and the draft's rows as the plan
+ * last read them, which a change of the draft is told against.
+ */
+export interface MovePlan {
+    readonly saved: MoveRows;
+    readonly place: MovePlace;
+    /** The choice of each key the row made a row of; "current" before any. */
+    readonly choices: ReadonlyMap<MoveKey, MoveChoice>;
+    /** For each row of the subtree, the value of its own of each of its keys last held; none before it held one. */
+    readonly kept: ReadonlyMap<number, ReadonlyMap<MoveKey, Held>>;
+    readonly seen: MoveRows;
+}
+
+/** A step of the plan: the plan after it, and the changes to put into the draft's rows for it (null: none). */
+export interface MoveStep {
+    readonly plan: MovePlan;
+    readonly updates: MoveUpdates | null;
+}
+
+/** What makes a key a row, of a saved row and the place. */
 type Outcome =
     | { type: 'date'; key: MoveDate; fills: OwnSide<string>; before: InheritedSide<string>; destination: InheritedSide<string>; fact: boolean }
     | { type: 'style'; key: StyleField; fills: OwnSide<string>; before: InheritedSide<string>; destination: InheritedSide<string> }
     | { type: 'property'; key: `prop:${string}`; folded: string; name: string; fills: OwnSide<PropertyValue>; before: InheritedSide<PropertyValue>; destination: InheritedSide<PropertyValue> }
     | { type: 'tag'; key: `tag:${string}`; tag: string };
 
+/** The keys that are rows of each row of the subtree, by where it stands in it. */
+type Outcomes = Map<number, Map<MoveKey, Outcome>>;
+
+/** A write: the row of the subtree, its key, and what its own value of it is to be. */
+type Write = readonly [number, Outcome, OwnSide<Value>];
+
+const ROW = 0;
 const NONE = { kind: 'none' } as const;
 const DATES: readonly MoveDate[] = ['startDate', 'startTime', 'endDate', 'endTime', 'due'];
 const STYLES: readonly StyleField[] = ['color', 'linestyle', 'mask'];
 /** No value of a custom property, as the field's menu writes it. */
 const NO_VALUE: PropertyValue = { type: 'null', spelling: '' };
+const NOTHING_KEPT: ReadonlyMap<MoveKey, Held> = new Map();
 
 export const MovePlans = {
-    /** The plan of a move of `saved`, the row as the disk holds it, which stands where it is: no key is a row. */
-    start(saved: Task): MovePlan {
+    /** The plan of a move of `saved`, the rows of the subtree as the disk holds them, which stands where it is: no key is a row. */
+    start(saved: MoveRows): MovePlan {
+        const row = rowOf(saved);
         return {
             saved,
-            place: { kind: 'note', inheritance: { inherits: saved.cascadeContext ?? {}, inheritedFrom: saved.inheritedFrom } },
-            memory: new Map(),
+            place: { kind: 'note', inheritance: { inherits: row.cascadeContext ?? {}, inheritedFrom: row.inheritedFrom } },
+            choices: new Map(),
+            kept: new Map(),
             seen: saved,
         };
     },
@@ -157,110 +187,147 @@ export const MovePlans = {
         return { kind: 'note', inheritance: { inherits: place.inherits, inheritedFrom: place.inheritedFrom } };
     },
 
-    /** The rows of the plan's place, as the draft `draft` holds the keys. */
-    shown(plan: MovePlan, draft: Task): MoveShown {
+    /** The row's rows at the plan's place, as the draft's rows `draft` hold the keys. */
+    shown(plan: MovePlan, draft: MoveRows): MoveShown {
         if (plan.place.kind === 'newNote') return { rows: [], added: [], newNote: true };
-        const rows = [...outcomes(plan.saved, plan.place).values()].map(out => rowOf(plan, draft, out));
-        return { rows, added: addedTags(plan.saved, plan.place.inheritance, draft), newNote: false };
+        const row = rowOf(draft);
+        const rows = [...outcomes(rowOf(plan.saved), plan.place).values()].map(out => shownOf(plan, row, out));
+        return { rows, added: addedTags(rowOf(plan.saved), plan.place.inheritance, row), newNote: false };
     },
 
     /**
-     * The draft changed (a field, the source): each key that is a row and
-     * whose own value changed is "current", its value remembered, or,
-     * with none, "destination".
+     * The draft changed (a field, the source): each key that is a row of a
+     * row and whose own value there changed has the value remembered; of
+     * the row, it is "current" with a value and "destination" with none.
      */
-    drafted(plan: MovePlan, draft: Task): MovePlan {
-        let memory: Map<MoveKey, KeyMemory> | null = null;
-        for (const out of outcomes(plan.saved, plan.place).values()) {
-            const now = ownOf(draft, out);
-            if (sameOwn(ownOf(plan.seen, out), now)) continue;
-            memory ??= new Map(plan.memory);
-            memory.set(out.key, now.kind === 'none' ? { ...memory.get(out.key), choice: 'destination' } : { choice: 'current', kept: now });
-        }
-        return { ...plan, memory: memory ?? plan.memory, seen: draft };
-    },
-
-    /**
-     * The row goes to `place`. A key that becomes a row and has no value of
-     * its own in the draft is filled, while its choice is "current", with
-     * its remembered value or, the first time, with what it is filled with;
-     * one with a value of its own keeps it, as "current". A key that stops
-     * being a row loses its own value where that is what it had in effect
-     * before the move: the place gives the same, and the value in effect
-     * stays. A value typed otherwise stays.
-     */
-    moved(plan: MovePlan, draft: Task, place: MovePlace): MoveStep {
-        const read = MovePlans.drafted(plan, draft);
-        const was = outcomes(read.saved, read.place);
-        const now = outcomes(read.saved, place);
-        const memory = new Map(read.memory);
-        const writes: [Outcome, OwnSide<Value>][] = [];
-        for (const out of now.values()) {
-            if (was.has(out.key)) continue;
-            const own = ownOf(draft, out);
-            if (own.kind !== 'none') {
-                memory.set(out.key, { choice: 'current', kept: own });
-                continue;
+    drafted(plan: MovePlan, draft: MoveRows): MovePlan {
+        let choices: Map<MoveKey, MoveChoice> | null = null;
+        let kept: Map<number, ReadonlyMap<MoveKey, Held>> | null = null;
+        for (const [at, outs] of subtreeOutcomes(plan.saved, plan.place)) {
+            const now = draft.get(at);
+            const was = plan.seen.get(at) ?? plan.saved.get(at);
+            if (!now || !was) continue;
+            for (const out of outs.values()) {
+                const own = ownOf(now, out);
+                if (sameOwn(ownOf(was, out), own)) continue;
+                if (at === ROW) {
+                    choices ??= new Map(plan.choices);
+                    choices.set(out.key, own.kind === 'none' ? 'destination' : 'current');
+                }
+                if (own.kind === 'none') continue;
+                kept ??= new Map(plan.kept);
+                kept.set(at, new Map(kept.get(at) ?? NOTHING_KEPT).set(out.key, own));
             }
-            const fill = fillOf(memory.get(out.key), out);
-            if (fill) writes.push([out, fill]);
         }
-        for (const out of was.values()) {
-            if (now.has(out.key)) continue;
-            const own = ownOf(draft, out);
-            if (own.kind !== 'none' && sameAsBefore(own, out)) writes.push([out, NONE]);
-        }
-        return written({ ...read, place, memory }, draft, writes);
+        return { ...plan, choices: choices ?? plan.choices, kept: kept ?? plan.kept, seen: draft };
     },
 
-    /** The key `key`, a row, set to `choice`: "current" writes its remembered value, or what it is filled with; "destination" takes its own value out. */
-    choose(plan: MovePlan, draft: Task, key: MoveKey, choice: MoveChoice): MoveStep {
+    /**
+     * The subtree goes to `place`. A key that becomes a row of a row and
+     * has no value of its own there in the draft is filled, while its
+     * choice is "current", with its remembered value or, the first time,
+     * with what it is filled with; one with a value of its own keeps it,
+     * remembered (of the row, as "current"). A key that stops being a row
+     * of a row loses its own value there where that is what it had in
+     * effect before the move: the place gives the same, and the value in
+     * effect stays. A value typed otherwise stays.
+     */
+    moved(plan: MovePlan, draft: MoveRows, place: MovePlace): MoveStep {
         const read = MovePlans.drafted(plan, draft);
-        const out = outcomes(read.saved, read.place).get(key);
-        if (!out) return { plan: read, updates: null };
-        return chosen(read, draft, [out], choice);
+        const was = subtreeOutcomes(read.saved, read.place);
+        const now = subtreeOutcomes(read.saved, place);
+        const choices = new Map(read.choices);
+        const kept = new Map(read.kept);
+        const chosen = now.get(ROW) ?? new Map<MoveKey, Outcome>();
+        const writes: Write[] = [];
+        for (const [at, outs] of now) {
+            const task = draft.get(at);
+            if (!task) continue;
+            for (const out of outs.values()) {
+                if (was.get(at)?.has(out.key)) continue;
+                const own = ownOf(task, out);
+                if (own.kind !== 'none') {
+                    if (at === ROW) choices.set(out.key, 'current');
+                    kept.set(at, new Map(kept.get(at) ?? NOTHING_KEPT).set(out.key, own));
+                    continue;
+                }
+                const choice = chosen.has(out.key) ? choices.get(out.key) ?? 'current' : 'current';
+                const fill = fillOf(choice, kept.get(at)?.get(out.key), out);
+                if (fill) writes.push([at, out, fill]);
+            }
+        }
+        for (const [at, outs] of was) {
+            const task = draft.get(at);
+            if (!task) continue;
+            for (const out of outs.values()) {
+                if (now.get(at)?.has(out.key)) continue;
+                const own = ownOf(task, out);
+                if (own.kind !== 'none' && sameAsBefore(own, out)) writes.push([at, out, NONE]);
+            }
+        }
+        return written({ ...read, place, choices, kept }, draft, writes);
     },
 
-    /** Every row set to `choice`: "current" writes each remembered value (the tags put back); "destination" takes each own value out (the tags written taken out). */
-    chooseAll(plan: MovePlan, draft: Task, choice: MoveChoice): MoveStep {
+    /**
+     * The key `key`, a row of the row, set to `choice` for the subtree:
+     * "current" writes each row's remembered value, or what it is filled
+     * with; "destination" takes each row's own value out.
+     */
+    choose(plan: MovePlan, draft: MoveRows, key: MoveKey, choice: MoveChoice): MoveStep {
         const read = MovePlans.drafted(plan, draft);
-        return chosen(read, draft, [...outcomes(read.saved, read.place).values()], choice);
+        const outs = subtreeOutcomes(read.saved, read.place);
+        if (!outs.get(ROW)?.has(key)) return { plan: read, updates: null };
+        return chosen(read, draft, outs, [key], choice);
+    },
+
+    /** Every row of the row set to `choice` for the subtree: "current" writes each remembered value (the tags put back); "destination" takes each own value out (the tags written taken out). */
+    chooseAll(plan: MovePlan, draft: MoveRows, choice: MoveChoice): MoveStep {
+        const read = MovePlans.drafted(plan, draft);
+        const outs = subtreeOutcomes(read.saved, read.place);
+        return chosen(read, draft, outs, [...(outs.get(ROW)?.keys() ?? [])], choice);
     },
 };
 
-function chosen(plan: MovePlan, draft: Task, outs: readonly Outcome[], choice: MoveChoice): MoveStep {
-    const memory = new Map(plan.memory);
-    const writes: [Outcome, OwnSide<Value>][] = [];
-    for (const out of outs) {
-        const had = memory.get(out.key);
-        memory.set(out.key, { ...had, choice });
-        if (choice === 'destination') {
-            writes.push([out, NONE]);
-            continue;
+function chosen(plan: MovePlan, draft: MoveRows, outs: Outcomes, keys: readonly MoveKey[], choice: MoveChoice): MoveStep {
+    const choices = new Map(plan.choices);
+    for (const key of keys) choices.set(key, choice);
+    const writes: Write[] = [];
+    for (const [at, of] of outs) {
+        const task = draft.get(at);
+        if (!task) continue;
+        for (const key of keys) {
+            const out = of.get(key);
+            if (!out) continue;
+            if (choice === 'destination') {
+                writes.push([at, out, NONE]);
+                continue;
+            }
+            if (ownOf(task, out).kind !== 'none') continue;
+            const fill = fillOf(choice, plan.kept.get(at)?.get(key), out);
+            if (fill) writes.push([at, out, fill]);
         }
-        if (ownOf(draft, out).kind !== 'none') continue;
-        const fill = fillOf({ choice, kept: had?.kept }, out);
-        if (fill) writes.push([out, fill]);
     }
-    return written({ ...plan, memory }, draft, writes);
+    return written({ ...plan, choices }, draft, writes);
 }
 
-/** What a key that is a row writes as "current": its remembered value, else what it is filled with; none where that is nothing (a date's fact row). */
-function fillOf(memory: KeyMemory | undefined, out: Outcome): Held | null {
-    if ((memory?.choice ?? 'current') !== 'current') return null;
-    const fill = memory?.kept ?? (out.type === 'tag' ? { kind: 'value', value: out.tag } as const : out.fills);
+/** What a key that is a row writes as "current": its remembered value, else what it is filled with; none where that is nothing (a date's fact row), or the choice is "destination". */
+function fillOf(choice: MoveChoice, kept: Held | undefined, out: Outcome): Held | null {
+    if (choice !== 'current') return null;
+    const fill = kept ?? (out.type === 'tag' ? { kind: 'value', value: out.tag } as const : out.fills);
     return fill.kind === 'none' ? null : fill;
 }
 
-/** The writes put over the draft one after another, as one change; the plan reads the draft as they leave it. */
-function written(plan: MovePlan, draft: Task, writes: readonly [Outcome, OwnSide<Value>][]): MoveStep {
-    let next = draft;
-    let updates: Partial<Task> | null = null;
-    for (const [out, own] of writes) {
-        const update = writeOf(next, out, own);
+/** The writes put over the draft's rows one after another, as one change of each row; the plan reads the rows as they leave them. */
+function written(plan: MovePlan, draft: MoveRows, writes: readonly Write[]): MoveStep {
+    const next = new Map(draft);
+    let updates: Map<number, Partial<Task>> | null = null;
+    for (const [at, out, own] of writes) {
+        const task = next.get(at)!;
+        const update = writeOf(task, out, own);
         if (!update) continue;
-        updates = { ...(updates ?? {}), ...update };
-        next = { ...next, ...update };
+        updates ??= new Map();
+        updates.set(at, { ...updates.get(at), ...update });
+        next.set(at, { ...task, ...update });
     }
     return { plan: { ...plan, seen: next }, updates };
 }
@@ -297,7 +364,21 @@ function writeOf(task: Task, out: Outcome, own: OwnSide<Value>): Partial<Task> |
     }
 }
 
-/** The keys that are rows where `place` is, in the order the rows stand: dates, styles, custom properties, tags. */
+/** The row of the subtree: the one every other is below. */
+function rowOf(rows: MoveRows): Task {
+    const row = rows.get(ROW);
+    if (!row) throw new RangeError('the rows of a move hold no row at 0');
+    return row;
+}
+
+/** The keys that are rows of each saved row of the subtree where `place` is. */
+function subtreeOutcomes(saved: MoveRows, place: MovePlace): Outcomes {
+    const found: Outcomes = new Map();
+    for (const [at, task] of saved) found.set(at, outcomes(task, place));
+    return found;
+}
+
+/** The keys that are rows of `saved` where `place` is, in the order the rows stand: dates, styles, custom properties, tags. */
 function outcomes(saved: Task, place: MovePlace): Map<MoveKey, Outcome> {
     const found = new Map<MoveKey, Outcome>();
     if (place.kind === 'newNote') return found;
@@ -325,7 +406,7 @@ function outcomes(saved: Task, place: MovePlace): Map<MoveKey, Outcome> {
         if (was && was.state.own.kind !== 'none') continue;
         const wasSide = was?.state.inherited ?? NONE;
         const destination = after.get(folded)?.state.inherited ?? NONE;
-        if (sameSide(wasSide, destination, PropertyUpdatePlanner.sameWritten)) continue;
+        if (sameSide(wasSide, destination, PropertyValues.same)) continue;
         const key = `prop:${folded}` as const;
         const name = (wasSide.kind === 'value' ? was?.key : after.get(folded)?.key) ?? folded;
         found.set(key, { type: 'property', key, folded, name, fills: filledWith(wasSide), before: wasSide, destination });
@@ -354,11 +435,11 @@ function addedTags(saved: Task, inheritance: Inheritance, draft: Task): string[]
     return (inheritance.inherits.tags ?? []).filter(tag => !had.has(tag));
 }
 
-function rowOf(plan: MovePlan, draft: Task, out: Outcome): MoveRow {
+function shownOf(plan: MovePlan, draft: Task, out: Outcome): MoveRow {
     const own = ownOf(draft, out);
     if (out.type === 'tag') return { type: 'tag', key: out.key, tag: out.tag, kind: 'fact', held: own.kind !== 'none' };
     const choice: MoveChoice = own.kind === 'none' ? 'destination' : 'current';
-    const current = own.kind !== 'none' ? own : plan.memory.get(out.key)?.kept ?? out.fills;
+    const current = own.kind !== 'none' ? own : plan.kept.get(ROW)?.get(out.key) ?? out.fills;
     switch (out.type) {
         case 'date':
             return {
@@ -385,23 +466,23 @@ function ownOf(task: Task, out: Outcome): OwnSide<Value> {
     }
 }
 
-/** Whether two of a key's own sides say the same. */
+/** Whether two of a key's own sides are written alike: a change of the spelling alone is a change the draft holds. */
 function sameOwn(a: OwnSide<Value>, b: OwnSide<Value>): boolean {
     if (a.kind !== 'value' || b.kind !== 'value') return a.kind === b.kind;
-    return sameValue(a.value, b.value);
+    if (typeof a.value === 'string' || typeof b.value === 'string') return a.value === b.value;
+    return PropertyUpdatePlanner.sameWritten(a.value, b.value);
 }
 
-/** Whether the key's own side says what the saved row had in effect: its value, or no value for none. */
+/** Whether the key's own side says, as a value, what the saved row had in effect: its value, or no value for none. */
 function sameAsBefore(own: OwnSide<Value>, out: Outcome): boolean {
     if (out.type === 'tag') return own.kind === 'value';
     const { before } = out;
-    if (own.kind === 'value') return before.kind === 'value' && sameValue(own.value, before.value);
-    return before.kind !== 'value';
-}
-
-function sameValue(a: Value, b: Value): boolean {
+    if (own.kind !== 'value') return before.kind !== 'value';
+    if (before.kind !== 'value') return false;
+    const a = own.value;
+    const b = before.value;
     if (typeof a === 'string' || typeof b === 'string') return a === b;
-    return PropertyUpdatePlanner.sameWritten(a, b);
+    return PropertyValues.same(a, b);
 }
 
 /** Whether two values given from above are the same in effect: no value and nothing count as one. */

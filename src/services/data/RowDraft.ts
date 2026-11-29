@@ -170,19 +170,75 @@ export class RowDraft {
     }
 
     /**
-     * Take in a field's change (`Partial<Task>`, as the fields hand it,
-     * `TaskUpdateBuilder`): the lines are those a write of the same change
-     * to the note leaves, for a row the disk holds as the draft does.
+     * The rows of the draft that are rows of the subtree on the disk, by
+     * where each stands in it (its line less the row's; 0 the row), however
+     * the draft's lines have moved them: a row the source made is none of
+     * these, and one it took out is not there.
+     */
+    byLine(): ReadonlyMap<number, Task> {
+        const { task, descendants } = this.read();
+        const rows = new Map<number, Task>([[0, task]]);
+        for (const row of descendants) {
+            const was = this.was[row.line - this.line - 1];
+            if (was !== null && was !== undefined) rows.set(was, row);
+        }
+        return rows;
+    }
+
+    /**
+     * Take in a field's change of the row (`Partial<Task>`, as the fields
+     * hand it, `TaskUpdateBuilder`): the lines are those a write of the same
+     * change to the note leaves, for a row the disk holds as the draft does.
      *
      * @returns null when taken in; else why not, and the draft is as it was.
      */
     apply(updates: Partial<Task>): RowDraftRefusal | null {
-        const op = planUpdate(this.task(), updates, this.settings.scopeKeys);
+        return this.applyRows(new Map([[0, updates]]));
+    }
+
+    /**
+     * Take in a change of each row `changes` names by where it stands in
+     * the subtree on the disk ({@link byLine}), one after another, each
+     * written as a field's change of that row would be ({@link apply}): a
+     * task of the subtree inherits nothing of the row, so what each keeps
+     * is written to it. All are taken in, or none.
+     *
+     * A row named that the draft does not hold would be written the wrong
+     * lines: a caller's bug, thrown.
+     *
+     * @returns null when all are taken in; else why one was not, and the
+     * draft is as it was.
+     */
+    applyRows(changes: ReadonlyMap<number, Partial<Task>>): RowDraftRefusal | null {
+        const { rows, was, reading, changes: count } = this;
+        let taken = false;
+        try {
+            for (const [at, updates] of changes) {
+                const row = this.byLine().get(at);
+                if (!row) throw new UnfollowableDraft(`a change was asked of line ${at} of the row's subtree, which the draft does not hold`);
+                const refused = this.applyTo(row, updates);
+                if (refused) return refused;
+            }
+            taken = true;
+            return null;
+        } finally {
+            if (!taken) {
+                this.rows = rows;
+                this.was = was;
+                this.reading = reading;
+                this.changes = count;
+            }
+        }
+    }
+
+    /** Take in `updates` of `row`, a row of the draft as it reads now: null, or why not and the draft as it was. */
+    private applyTo(row: Task, updates: Partial<Task>): RowDraftRefusal | null {
+        const op = planUpdate(row, updates, this.settings.scopeKeys);
         // The draft changes the lines it is handed: a copy, so a refusal leaves these as they were.
         const handed = this.lines();
         const before = handed.length;
         const { draft, reported, placedBy } = draftOver(handed);
-        const refused = updateRow(draft, this.line, op, this.unit);
+        const refused = updateRow(draft, row.line, op, this.unit);
         if (refused) return refused;
 
         const origins = replayEdits(before, reported, placedBy);

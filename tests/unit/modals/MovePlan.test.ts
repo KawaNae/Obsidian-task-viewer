@@ -5,7 +5,7 @@ import { inheritanceAt } from '../../../src/services/data/Inheritance';
 import { RowDraft } from '../../../src/services/data/RowDraft';
 import type { PlaceAnswer, PlaceFound } from '../../../src/services/data/NotePlaces';
 import { TaskUpdateBuilder } from '../../../src/modals/form/TaskUpdateBuilder';
-import { MovePlans, type MoveChoice, type MoveKey, type MovePlace, type MovePlan, type MoveRow, type MoveStep } from '../../../src/modals/hub/MovePlan';
+import { MovePlans, type MoveChoice, type MoveKey, type MovePlace, type MovePlan, type MoveRow, type MoveStep, type MoveUpdates } from '../../../src/modals/hub/MovePlan';
 import { DEFAULT_SETTINGS, type Task } from '../../../src/types';
 
 /**
@@ -69,35 +69,49 @@ function placeIn(lines: readonly string[], heading?: string): MovePlace {
  * A move of the row `content` of `lines`: the plan, a draft of the row each
  * change the plan answers is taken into, and the draft read again by the
  * plan after each, which it answers nothing new of (it read the change as
- * it put it).
+ * it put it). The plan reads the rows of the subtree as the draft holds
+ * them (`RowDraft.byLine`).
  */
 function rig(lines: readonly string[], content: string) {
     const saved = FileParsePipeline.parse(FILE, [...lines], S, namesOutsideIndex(FILE)).tasks.find(task => task.content === content)!;
     const draft = RowDraft.of({ task: saved, lines }, S, '\t');
-    let plan: MovePlan = MovePlans.start(saved);
-    const take = (step: MoveStep): Partial<Task> | null => {
-        if (step.updates) expect(draft.apply(step.updates)).toBeNull();
+    const rows = () => draft.byLine();
+    let plan: MovePlan = MovePlans.start(rows());
+    const take = (step: MoveStep): MoveUpdates | null => {
+        if (step.updates) expect(draft.applyRows(step.updates)).toBeNull();
         plan = step.plan;
-        const read = MovePlans.drafted(plan, draft.task());
-        expect(read.memory).toBe(plan.memory);
+        const read = MovePlans.drafted(plan, rows());
+        expect(read.choices).toBe(plan.choices);
+        expect(read.kept).toBe(plan.kept);
         plan = read;
         return step.updates;
     };
+    /** The task of the subtree named `name`, as the draft reads it. */
+    const named = (name: string): Task => [...rows().values()].find(task => task.content === name)!;
     return {
         draft,
         saved,
         task: () => draft.task(),
-        moved: (place: MovePlace) => take(MovePlans.moved(plan, draft.task(), place)),
-        choose: (key: MoveKey, choice: MoveChoice) => take(MovePlans.choose(plan, draft.task(), key, choice)),
-        chooseAll: (choice: MoveChoice) => take(MovePlans.chooseAll(plan, draft.task(), choice)),
+        named,
+        moved: (place: MovePlace) => take(MovePlans.moved(plan, rows(), place)),
+        choose: (key: MoveKey, choice: MoveChoice) => take(MovePlans.choose(plan, rows(), key, choice)),
+        chooseAll: (choice: MoveChoice) => take(MovePlans.chooseAll(plan, rows(), choice)),
         /** A field's change, as the fields hand it on. */
         typed: (updates: Partial<Task> | null) => {
             expect(updates).not.toBeNull();
             expect(draft.apply(updates!)).toBeNull();
-            plan = MovePlans.drafted(plan, draft.task());
+            plan = MovePlans.drafted(plan, rows());
         },
-        shown: () => MovePlans.shown(plan, draft.task()),
-        row: (key: MoveKey): MoveRow | undefined => MovePlans.shown(plan, draft.task()).rows.find(row => row.key === key),
+        /** A change of the task `name` of the subtree, as the source writes it there. */
+        written: (name: string, updates: (task: Task) => Partial<Task> | null) => {
+            const at = [...rows()].find(([, task]) => task.content === name)![0];
+            const change = updates(named(name));
+            expect(change).not.toBeNull();
+            expect(draft.applyRows(new Map([[at, change!]]))).toBeNull();
+            plan = MovePlans.drafted(plan, rows());
+        },
+        shown: () => MovePlans.shown(plan, rows()),
+        row: (key: MoveKey): MoveRow | undefined => MovePlans.shown(plan, rows()).rows.find(row => row.key === key),
         /** The row's child lines as the draft has them, dedented. */
         children: () => draft.subtree().slice(1).map(line => line.trim()),
     };
@@ -406,6 +420,113 @@ describe('tags', () => {
         m.typed({ content: 'Row #lost' });
         m.chooseAll('destination');
         expect(m.task().tags).toEqual(['lost']);
+    });
+});
+
+describe('the rows below the row', () => {
+    /** The row under `## Here`, with a child, a grandchild, and a child with a color of its own; and a row with a color of its own whose child inherits. */
+    const TREE = [
+        ...HERE.slice(0, 11),
+        '- [ ] Row',
+        '\t- [ ] Kid',
+        '\t\t- [ ] Grand',
+        '\t- [ ] Own',
+        '\t\t- tv-color:: green',
+        '',
+    ];
+    const OWNED = [...HERE.slice(0, 11), '- [ ] Row', '\t- tv-color:: green', '\t- [ ] Kid', ''];
+
+    it('are each filled with the values they had in effect and the place does not give, a key of their own left alone', () => {
+        const m = rig(TREE, 'Row');
+        m.moved(placeIn(THERE, 'There'));
+        for (const name of ['Kid', 'Grand']) {
+            const task = m.named(name);
+            expect([task.startDate, task.startTime, task.due, task.color, task.linestyle, task.mask]).toEqual(['2026-11-01', '10:00', '2026-11-05', 'red', 'dotted', 'm1']);
+            expect(task.properties.team.value).toMatchObject({ text: 'a' });
+            expect(task.tags).toEqual(['lost']);
+        }
+        expect(m.named('Own').color).toBe('green');
+        expect(m.draft.subtree().filter(line => line.includes('tv-color'))).toEqual(['\t- tv-color:: red', '\t\t- tv-color:: red', '\t\t\t- tv-color:: red', '\t\t- tv-color:: green']);
+        // The rows shown are the row's alone.
+        expect(m.row('color')).toMatchObject({ choice: 'current' });
+    });
+
+    it('are written a key the row has a value of its own of, and no row of, as "current" all along', () => {
+        const m = rig(OWNED, 'Row');
+        m.moved(placeIn(THERE, 'There'));
+        expect(m.row('color')).toBeUndefined();
+        expect(m.named('Kid').color).toBe('red');
+        m.chooseAll('destination');
+        expect(m.named('Kid').color).toBe('red');
+        expect(m.task().color).toBe('green');
+        expect(m.choose('color', 'destination')).toBeNull();
+        expect(m.named('Kid').color).toBe('red');
+    });
+
+    it('follow the row\'s choice of a key: "destination" takes what they were filled with out, "current" writes it back', () => {
+        const m = rig(TREE, 'Row');
+        m.moved(placeIn(THERE, 'There'));
+        m.choose('color', 'destination');
+        expect([m.task().color, m.named('Kid').color, m.named('Grand').color, m.named('Own').color]).toEqual([undefined, undefined, undefined, 'green']);
+        expect(m.named('Kid').linestyle).toBe('dotted');
+        m.choose('color', 'current');
+        expect([m.task().color, m.named('Kid').color, m.named('Grand').color]).toEqual(['red', 'red', 'red']);
+        m.chooseAll('destination');
+        expect(m.draft.subtree()).toEqual(m.saved.subtreeLines);
+        m.chooseAll('current');
+        expect([m.named('Grand').color, m.named('Grand').tags]).toEqual(['red', ['lost']]);
+    });
+
+    it('as the row goes back where it stood, lose what they were filled with, and keep a value written to them', () => {
+        const m = rig(TREE, 'Row');
+        m.moved(placeIn(THERE, 'There'));
+        m.written('Kid', task => TaskUpdateBuilder.styleField(task, 'color', 'pink'));
+        m.moved(placeIn(TREE, 'Here'));
+        expect(m.named('Kid').color).toBe('pink');
+        expect(m.named('Grand').color).toBeUndefined();
+        expect(m.draft.subtree().filter(line => line.includes('tv-'))).toEqual(['\t\t- tv-color:: pink', '\t\t- tv-color:: green']);
+    });
+
+    it('come back with a value written to them as the row\'s choice does', () => {
+        const m = rig(TREE, 'Row');
+        m.moved(placeIn(THERE, 'There'));
+        m.written('Kid', task => TaskUpdateBuilder.styleField(task, 'color', 'pink'));
+        m.choose('color', 'destination');
+        expect(m.named('Kid').color).toBeUndefined();
+        m.choose('color', 'current');
+        expect(m.named('Kid').color).toBe('pink');
+    });
+
+    it('to a new note are filled with nothing, and lose what they were', () => {
+        const m = rig(TREE, 'Row');
+        m.moved(placeIn(THERE, 'There'));
+        m.moved({ kind: 'newNote' });
+        expect(m.draft.subtree()).toEqual(m.saved.subtreeLines);
+    });
+});
+
+describe('a custom property spelled otherwise', () => {
+    it('is no row where it means the same value: a number, a quoted text, no value', () => {
+        const lines = ['## H', '- n:: 3', '- s:: "x"', '- e:: null', '', '- [ ] Row', ''];
+        const m = rig(lines, 'Row');
+        expect(m.moved(placeIn(['## T', '- n:: 3.0', '- s:: x', '- e:: ~', ''], 'T'))).toBeNull();
+        expect(m.shown().rows).toEqual([]);
+    });
+
+    it('is a row where its type differs: the number 3 and the text "3"', () => {
+        const m = rig(['## H', '- n:: 3', '', '- [ ] Row', ''], 'Row');
+        m.moved(placeIn(['## T', '- n:: "3"', ''], 'T'));
+        expect(brief(m.shown().rows)).toEqual([['prop:n', 'choice', 'current']]);
+        expect(m.children()).toEqual(['- n:: 3']);
+    });
+
+    it('stopping being a row, is taken out where it means what the row had', () => {
+        const m = rig(['## H', '- n:: 3', '', '- [ ] Row', ''], 'Row');
+        m.moved(placeIn(['## T', '- n:: 4', ''], 'T'));
+        m.typed(TaskUpdateBuilder.customProperties(m.task(), { n: { key: 'n', value: { type: 'number', number: 3, spelling: '3.0' } } }));
+        m.moved(placeIn(['## U', ''], 'U'));
+        m.moved(placeIn(['## H', '- n:: 3', ''], 'H'));
+        expect(m.children()).toEqual([]);
     });
 });
 

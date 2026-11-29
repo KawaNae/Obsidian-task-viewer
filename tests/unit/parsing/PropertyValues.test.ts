@@ -171,3 +171,26 @@ describe('PropertyValues.isTrue', () => {
         expect(PropertyValues.isTrue(null)).toBe(false);
     });
 });
+
+describe('PropertyValues.same', () => {
+    const text = (spelling: string) => PropertyValues.fromText(spelling);
+
+    it('is the same value however it is spelled, on a line and in the frontmatter', () => {
+        expect(PropertyValues.same(text('3'), text('3.0'))).toBe(true);
+        expect(PropertyValues.same(text('0x1F'), PropertyValues.fromYaml(31)!)).toBe(true);
+        expect(PropertyValues.same(text('"x"'), text('x'))).toBe(true);
+        expect(PropertyValues.same(text('True'), text('true'))).toBe(true);
+        expect(PropertyValues.same(text(''), text('~'))).toBe(true);
+        expect(PropertyValues.same(text('.nan'), text('.NaN'))).toBe(true);
+        expect(PropertyValues.same(PropertyValues.fromYaml(['a', 1])!, PropertyValues.fromYaml(['a', 1.0])!)).toBe(true);
+    });
+
+    it('is not across types, nor where a value or an item differs', () => {
+        expect(PropertyValues.same(text('3'), text('"3"'))).toBe(false);
+        expect(PropertyValues.same(text('true'), text('"true"'))).toBe(false);
+        expect(PropertyValues.same(text(''), text('""'))).toBe(false);
+        expect(PropertyValues.same(text('3'), text('4'))).toBe(false);
+        expect(PropertyValues.same(PropertyValues.fromYaml(['a'])!, text('a'))).toBe(false);
+        expect(PropertyValues.same(PropertyValues.fromYaml(['a', 'b'])!, PropertyValues.fromYaml(['a'])!)).toBe(false);
+    });
+});
