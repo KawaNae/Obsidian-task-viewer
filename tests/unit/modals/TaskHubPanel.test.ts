@@ -631,7 +631,8 @@ describe('the hub on a row in a move', () => {
         const noteOps = {
             previewSend: vi.fn(async () => read),
             // Where the fields name is never answered: the move offers no write meanwhile.
-            destinationFacts: () => new Promise(() => { }),
+            readDestination: () => new Promise(() => { }),
+            destinationFacts: vi.fn(),
             timersRefuse: () => null,
             send: vi.fn(),
         };

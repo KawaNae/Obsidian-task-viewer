@@ -19,7 +19,7 @@ import { logWarn } from '../../log/log';
 import { inheritedAt, type InheritedValue } from './InheritedValues';
 import type { Operations } from '../operations/Operations';
 import { NoteName, type NoteAsk } from './NoteName';
-import type { NotePlaces, DestinationAsk, NoteDestination, NotePlace, NoteRead } from './NotePlaces';
+import type { NotePlaces, DestinationAsk, NoteDestination, NotePlace, NoteRead, PlaceFound, PlaceRead } from './NotePlaces';
 import { anchorsIn, linksTo, type AnchorLink, type LineSpan } from './NoteRefs';
 
 export type { SendRow } from '../operations/Operations';
@@ -77,10 +77,9 @@ export interface SendPreview {
 
 /**
  * What the destination the fields name is, for the dialog to say before the
- * send (`NoteOps.destinationFacts`): what the destination alone says
- * (`NoteRead`: a name no note can have, more than one note, which a send
- * does not choose between, or a note), and of a note, what a send there
- * meets.
+ * send: what the destination alone says (`NoteRead`: a name no note can
+ * have, more than one note, which a send does not choose between), and of
+ * a note, what a send there meets (`NoteOps.destinationFacts`).
  */
 export type DestinationFacts =
     | Extract<NoteRead, { kind: 'unnamed' | 'ambiguous' }>
@@ -241,16 +240,25 @@ export class NoteOps {
     }
 
     /**
-     * What the destination the dialog's fields name is (see
-     * {@link NoteFacts}): what it is (`NotePlaces.readFields`, a new note's
-     * name reckoned from the first row's note), and what the rows meet
-     * there.
+     * What the destination fields of a send of `preview`'s rows name, read
+     * once (`NotePlaces.readPlace`): a new note's name reckoned from the
+     * first row's note, and a note not there read as the empty note the send
+     * makes of it (`SendWriter`). What the rows meet there is
+     * {@link destinationFacts}'s, of the note read.
      */
-    async destinationFacts(preview: SendPreview, ask: DestinationAsk): Promise<DestinationFacts> {
+    readDestination(preview: SendPreview, ask: DestinationAsk): Promise<PlaceRead> {
+        return this.deps.places.readPlace(ask, NoteName.defaultFolder(this.app, preview.rows[0].task.file), () => ({ kind: 'empty' }));
+    }
+
+    /**
+     * What `preview`'s rows meet in the note `found` names (see
+     * {@link NoteFacts}), as {@link readDestination} read it: worked out of
+     * the lines read, the note not read again.
+     */
+    destinationFacts(preview: SendPreview, found: PlaceFound): NoteFacts {
         const rows = preview.rows;
         const settings = this.getSettings();
-        const read = await this.deps.places.readFields(ask, NoteName.defaultFolder(this.app, rows[0].task.file));
-        if (read.kind === 'unnamed' || read.kind === 'ambiguous') return read;
+        const read = notePlaceOf(found);
         const sentTasks = byNote(rows).flatMap(({ rows: ofNote }) => withDescendants(ofNote, settings));
 
         if (read.kind === 'new') {
@@ -432,6 +440,14 @@ export class NoteOps {
         });
         el.appendText(text.slice(at + note.path.length));
     }
+}
+
+/** The note `found` names as it stands, without what a line put there inherits, nor the lines a note not there is made of: what a send meets there is read off these alone. */
+function notePlaceOf(found: PlaceFound): NotePlace {
+    const { inherits: _inherits, inheritedFrom: _from, ...place } = found;
+    if (place.kind === 'existing') return place;
+    const { seed: _seed, ...made } = place;
+    return made;
 }
 
 /** The line of the heading a send to `place` makes at the note's end (`Notes.headingLine`): one for a section the note has no heading of, none otherwise. */

@@ -464,8 +464,8 @@ describe('the hub closed', () => {
         const h = await open();
         await h.begin();
         const wait = gate();
-        const facts = h.noteOps.destinationFacts.bind(h.noteOps);
-        vi.spyOn(h.noteOps, 'destinationFacts').mockImplementationOnce(async (...args) => { await wait.shut; return facts(...args); });
+        const read = h.noteOps.readDestination.bind(h.noteOps);
+        vi.spyOn(h.noteOps, 'readDestination').mockImplementationOnce(async (...args) => { await wait.shut; return read(...args); });
         h.move().fieldsChanged({ ...h.move().initial, heading: 'Done' });
         h.host.dispose();
         const said = h.place.length;

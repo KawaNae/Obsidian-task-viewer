@@ -27,7 +27,7 @@ export interface RowHostDeps {
     index: IndexReads;
     operations: Operations;
     /** What a move asks of the notes: the row as the disk holds it, where it goes, and the send. */
-    noteOps: Pick<NoteOps, 'previewSend' | 'destinationFacts' | 'timersRefuse' | 'send'>;
+    noteOps: Pick<NoteOps, 'previewSend' | 'readDestination' | 'destinationFacts' | 'timersRefuse' | 'send'>;
     /** One level of indentation (`ObsidianConfig.indentUnit`), for the draft a move holds. */
     indentUnit(): string;
 }

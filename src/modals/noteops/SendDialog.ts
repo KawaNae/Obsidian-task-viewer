@@ -1,11 +1,11 @@
 import { parseYaml } from 'obsidian';
 import { t } from '../../i18n';
-import { logError, logWarn } from '../../log/log';
+import { logError } from '../../log/log';
 import type { InheritedValue } from '../../services/data/InheritedValues';
 import type {
     DestinationFacts, NoteFacts, SendingLines, SendPreview, SendRequest, SendResult, SendRow,
 } from '../../services/data/NoteOps';
-import type { DestinationAsk } from '../../services/data/NotePlaces';
+import type { DestinationAsk, PlaceAnswer, PlaceFound } from '../../services/data/NotePlaces';
 import { sendingOf } from '../../services/data/NoteOps';
 import type { AnchorLink } from '../../services/data/NoteRefs';
 import type { UnresolvedReference } from '../../services/flow/FlowReferences';
@@ -15,7 +15,6 @@ import { PropertyLines } from '../../services/parsing/utils/PropertyLines';
 import { PropertyValues } from '../../services/parsing/utils/PropertyValues';
 import type { SubtreeReplacement } from '../../services/persistence/TaskOps';
 import type { FormIssue, Tone } from '../form/FormIssue';
-import { LastAnswer } from '../form/LastAnswer';
 import { DestinationText } from './DestinationText';
 
 /**
@@ -30,10 +29,13 @@ import { DestinationText } from './DestinationText';
  * - Each row goes as it opened (`SendRow.base`), with the draft the host
  *   holds for it as it is when asked (`SendHost.drafts`): as a send is
  *   asked, as what the dialog says is drawn, and as the timers are asked.
- * - What the destination is, is asked of the vault whenever a field
- *   changes (`SendHost.facts`), and only the answer to the last asking is
- *   taken: a send is not offered until the answer is for what the fields
- *   hold now.
+ * - What the destination is, the dialog is told as its fields are read
+ *   (`reading`, then `answered`: the place fields' answer, `PlaceFields`),
+ *   and it reads nothing itself: what a send meets in a note is worked out
+ *   of the note read (`SendHost.facts`). A send is not offered until the
+ *   answer is for what the fields hold now; what the last answer said stays
+ *   meanwhile. A note that could not be read says so of the form, what the
+ *   last answer said kept, and no send is offered until an answer comes.
  * - The values offered to write into the note are offered once the
  *   destination is first answered, as the last answer says while the next
  *   is read, and are checked by default; a
@@ -63,7 +65,9 @@ import { DestinationText } from './DestinationText';
  *   (the note's end for a row in a note with no heading). The send would
  *   still move it, to the section's head or end and out from under its
  *   parent. Said under the note, in place of where the row goes.
- * - A send not made, or one that threw, keeps the drafts and says why; a
+ * - A send not made, or one that threw, keeps the drafts and says why, and
+ *   has the fields read again (`SendHost.readAgain`): the note may have
+ *   changed under the send, its headings and its keys. A
  *   send made is told to the host, which closes what the dialog is shown
  *   in. A send made for some
  *   rows only says why too, and offers no send again: the rows that went
@@ -119,15 +123,15 @@ export interface RowStand {
 
 /** What a dialog opens with besides its rows. */
 export interface SendOptions {
-    /** The fields as it opens; none: the preview's defaults (`initialAsk`). */
-    initial?: DestinationAsk;
     /** Where the one row the dialog sends stands now: no send is asked there. None: every place may be sent to. */
     stands?: RowStand;
 }
 
 export interface SendHost {
-    /** What the destination the fields name is (`NoteOps.destinationFacts`). */
-    facts(ask: DestinationAsk): Promise<DestinationFacts>;
+    /** What the rows meet in the note the fields' answer found (`NoteOps.destinationFacts`). */
+    facts(found: PlaceFound): NoteFacts;
+    /** Have the fields read what they hold again: told as they are read (`reading`, `answered`). */
+    readAgain(): void;
     /** Why the open timers keep the send `sending` from being made, in one sentence; null when nothing keeps it (`NoteOps.timersRefuse`). */
     timers(sending: SendingLines): string | null;
     /** Make the send (`NoteOps.send`), a send not made shown here rather than in a notice. */
@@ -161,9 +165,12 @@ export class SendDialog {
     /** Each row, by its name and the lines it opened as. */
     private readonly rows: readonly { taskId: string; base: readonly string[] }[];
     private phase: SendPhase = 'open';
-    private ask: DestinationAsk;
-    /** What the destination is, as last answered: an answer is taken only to the last asking. */
-    private readonly answer = new LastAnswer<DestinationFacts>();
+    /** What the destination is, as last answered; null before any answer naming a note or why there is none. */
+    private facts: DestinationFacts | null = null;
+    /** Whether the last answer is to what the fields hold now: not while they are read, nor once a read failed. */
+    private caughtUp = false;
+    /** The last read of the fields failed: said of the form until an answer comes. */
+    private unread = false;
     /** The checks the user changed, by key. */
     private readonly checks = new Map<string, boolean>();
     private message: string | null = null;
@@ -175,15 +182,24 @@ export class SendDialog {
         private readonly surface: SendSurface,
         private readonly options: SendOptions = {},
     ) {
-        this.ask = { ...(options.initial ?? initialAsk(preview)) };
         this.rows = preview.rows.map(row => ({ taskId: row.task.id, base: rowBase(row) }));
-        void this.lookUp();
+        this.render();
     }
 
-    /** The fields changed: the destination is asked again. */
-    fieldsChanged(ask: DestinationAsk): void {
-        this.ask = { ...ask };
-        void this.lookUp();
+    /** The fields are being read: no send is offered until their answer comes, what the last said staying. */
+    reading(): void {
+        if (!this.caughtUp) return;
+        this.caughtUp = false;
+        this.render();
+    }
+
+    /** The answer to what the fields hold now: a note, why they name none, or that it could not be read. */
+    answered(answer: PlaceAnswer): void {
+        this.unread = answer.kind === 'unread';
+        this.caughtUp = !this.unread;
+        if (answer.kind === 'to') this.facts = this.host.facts(answer.place);
+        else if (answer.kind !== 'unread') this.facts = answer;
+        this.render();
     }
 
     /** A row's draft changed: what the dialog says, and whether a send may be asked, is drawn again. */
@@ -198,11 +214,12 @@ export class SendDialog {
     }
 
     state(): SendViewState {
-        const facts = this.answer.value;
+        const facts = this.facts;
         const note = oneNote(facts);
         const held: FormIssue<SendField>[] = [];
         const error = (at: SendField | 'form', text: string) => held.push({ at, tone: 'error', text });
 
+        if (this.unread) error('form', t('modal.newTask.unread'));
         if (facts?.kind === 'unnamed') {
             error('note', DestinationText.unnamed(facts));
         } else if (facts?.kind === 'ambiguous') {
@@ -222,7 +239,7 @@ export class SendDialog {
             if (says) held.push({ at: 'heading', ...says });
         }
         if (note) held.push(...this.warningsOf(note));
-        const canSend = this.phase === 'open' && this.answer.caughtUp && this.host.drafts() !== null
+        const canSend = this.phase === 'open' && this.caughtUp && this.host.drafts() !== null
             && !stays && !held.some(issue => issue.tone === 'error');
 
         return {
@@ -241,7 +258,7 @@ export class SendDialog {
      * fields name none or more than one.
      */
     notePath(): string | null {
-        return this.answer.caughtUp ? oneNote(this.answer.value)?.path ?? null : null;
+        return this.caughtUp ? oneNote(this.facts)?.path ?? null : null;
     }
 
     /** Send as the dialog holds it, the drafts as they are now: nothing while a send may not be asked. */
@@ -263,7 +280,9 @@ export class SendDialog {
         }
         this.phase = 'open';
         // The note may have changed under the send: its headings, its keys.
-        void this.lookUp();
+        this.caughtUp = false;
+        this.render();
+        this.host.readAgain();
     }
 
     /**
@@ -287,7 +306,7 @@ export class SendDialog {
      * or a draft cannot be written.
      */
     request(): SendRequest | null {
-        const facts = oneNote(this.answer.value);
+        const facts = oneNote(this.facts);
         const drafts = this.host.drafts();
         if (!facts || !drafts) return null;
         const rows: SendRow[] = this.rows.map(({ taskId, base }, i) => {
@@ -304,20 +323,6 @@ export class SendDialog {
     /** What the dialog is shown in went: an answer or a result that comes after comes to nothing. */
     dispose(): void {
         this.disposed = true;
-    }
-
-    /** Ask what the destination the fields name is; the answer is taken only if no asking came after. */
-    private async lookUp(): Promise<void> {
-        const ask = { ...this.ask };
-        const taking = this.answer.ask(() => this.host.facts(ask));
-        this.render();
-        try {
-            if (!(await taking)) return;
-        } catch (e) {
-            logWarn(`[SendDialog] the destination could not be read: ${String(e)}`);
-            return;
-        }
-        this.render();
     }
 
     /**

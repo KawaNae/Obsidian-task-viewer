@@ -117,7 +117,7 @@ export type PlaceFound = (
 /**
  * The read of a destination that does not hang on what goes there: which
  * note the fields name, and what it is where the lines would go. What a
- * send asks first of where its rows go (`NoteOps.destinationFacts`), before
+ * send asks first of where its rows go (`NoteOps.readDestination`), before
  * what the rows meet there.
  */
 export class NotePlaces {
