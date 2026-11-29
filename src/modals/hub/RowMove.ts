@@ -1,7 +1,7 @@
 import { t } from '../../i18n';
 import type { Task, TaskViewerSettings } from '../../types';
 import type { TaskLookup } from '../../services/display/DisplayTaskConverter';
-import { sectionAt } from '../../services/data/CreatePlaces';
+import { sectionAt } from '../../services/data/Inheritance';
 import { NoteName } from '../../services/data/NoteName';
 import type { NoteOps, SendPreview, SendResult } from '../../services/data/NoteOps';
 import type { DestinationAsk } from '../../services/data/NotePlaces';

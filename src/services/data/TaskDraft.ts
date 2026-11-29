@@ -1,5 +1,5 @@
 import type { Properties, ScopeKeys, Task } from '../../types';
-import type { Inheritance } from './CreatePlaces';
+import type { Inheritance } from './Inheritance';
 import { createTempTask } from './createTempTask';
 import { TagExtractor } from '../parsing/utils/TagExtractor';
 import { formatTaskLine } from '../parsing/TaskLineFormat';

@@ -119,7 +119,7 @@ src/
 ├── cli/                       # CLI handlers (CliRegistrar: registers Reference's CLI_COMMANDS; CliParamValidator, CliFilterBuilder, CliOutputFormatter, handlers/)
 ├── services/
 │   ├── core/                  # The index (TaskIndex, IndexReads, TaskStore, TaskScanner, NotifyCoalescer, Reading, RowNames, ReadingCheck, DiskReconciler, etc.)
-│   ├── data/                  # The display side of the read (TaskReadService), children in order, effective properties, NoteOps, NotePlaces (what a destination is, read off the vault alone, before what a send meets there; the plugin's one, `getNotePlaces`, which NoteOps and the place dialog read through), CreatePlaces
+│   ├── data/                  # The display side of the read (TaskReadService), children in order, effective properties, NoteOps, NotePlaces (what a destination is, read off the vault alone, before what a send meets there; the plugin's one, `getNotePlaces`, which NoteOps and the place dialog read through), CreatePlaces, Inheritance (what a line put in a note inherits there)
 │   ├── operations/            # The one write port (Operations), DuplicateShift
 │   ├── display/               # Display conversion (DisplayTaskConverter, TaskSplitter, SegmentIds, TaskDateCategorizer, TaskContent)
 │   ├── parsing/               # Parser layer (TaskParser: lineParsers; TaskLineFormat: formatTaskLine, formatRow; FileParsePipeline)
@@ -541,7 +541,7 @@ Merge rules: style is the row's own where it says one, a value or none (null), e
     - ビューの「デイリーノートにタスクを作成」の場所は、その日のデイリーノートの設定の見出しの節である（`CreatePlaces.dailyNote`）
     - ビューの「ノートを選んでタスクを作成」は、場所を持たずにハブを開く。場所は、ハブの位置の欄（`PlaceFields`）の答え（`NoteDestination`）から作る（`CreatePlaces.fromDestination`）。答えのノートは、パスのノートになる。まだ無い別の日のデイリーノートを名前で選んでも、空のノートとして作る。答えから場所を作るときは、ハブを開いたときの場所を渡す。答えのパスがそのノートと同じときは、そのノートのまま位置だけを替える。デイリーノートなら、無いときはテンプレートから作るままである。比べるのは開いたときの場所だけで足りる。デイリーノートの場所は開いたときの場所からしか来ず、位置を変えた後の場所はどれもパスのノートで、答えのパスだけから同じ場所に戻るためである
     - 位置の欄を開いたときの場所で開くときの値は、`CreatePlaces.askOf` が作る。ノートの欄はノートの名前と、選んだノートとしてのパス、見出しの欄は節の見出しか、末尾なら空である。2つの場所が同じかは `samePlace` が、ノート（日付かパス）と位置で比べる
-- 場所の様子（`CreatePlaces.facts`）は、ノートの行を読み、ノートが無ければ書き込みと同じ作る元（`Notes.seedOf`）の行を読む。見出しとビューが読まないノートかは、送る先の読みと同じ関数（`NotePlaces.spotIn`）で読む。受け継ぐ値は、行を書き込みと同じ所（`putBlock`）に置いてから、索引と同じ読み（`FileParsePipeline.resolveSections`）で読む
+- 場所の様子（`CreatePlaces.facts`）は、ノートの行を読み、ノートが無ければ書き込みと同じ作る元（`Notes.seedOf`）の行を読む。見出しとビューが読まないノートかは、送る先の読みと同じ関数（`NotePlaces.spotIn`）で読む。受け継ぐ値は `Inheritance.inheritanceAt` が求める。行を書き込みと同じ所（`putBlock`）に置いてから、索引と同じ読み（`FileParsePipeline.resolveSections`）で読む
     - 子の先頭の様子は、親の行の文字（`parent`）、親のノートのパス（`path`）、親の行が立つ節の見出しの文字（`under`）を持つ。見出しはいちばん近い上の見出しで、ノートの初めの見出しより上の行なら null である。受け継ぐ値と見出しは、同じ節（`sectionAt`）から読む
 - 書き込み（`CreatePlaces.create`）は、ノートの位置なら `Operations.putInNote` に、パス、位置、作る元を渡す。子の先頭なら `insertLine` である
 
@@ -609,7 +609,7 @@ Merge rules: style is the row's own where it says one, a value or none (null), e
 - 閉じるときの待ち：書き込みが途中なら全部の答えを待ち、全部書けたら閉じ、1つでも拒まれたら開いたままにする。欄が止まっていれば（ソースモードが開いている、行が消えた）、すぐ閉じる。ソースモードは書き込みが済んでから開き、消えた行には待つものが無いためである。ソースモードに入るときも、打ちかけの欄を保存させた後、途中の書き込みを待つ（`drained`）
 - 索引の購読：ハブが開いてから閉じるまで、行の変更を値にし、パネルのカードを描き直させ、フォームに取り込ませ、作るときに渡された `redraw` でソースモードを描き直させる。行が索引から消えたら欄を止め、戻ったら開く
 - ソースモードによる封鎖：ソースモードが開いている間は欄を止める。1つの行を2つの書き方で書くと片方が拒まれるためである。理由の文はソースモードを行の消えたことより先に言う
-- 表示だけの位置（`shown`）：ノートのパスと親タスクの文字は、値と索引から読む。見出しは、ハブが開いた後と行が変わるたびにノートの行（`cachedRead`）を読み、作る処理と同じ節の読み（`CreatePlaces` の `sectionAt`）で求める。いちばん近い上の見出しで、初めの見出しより上なら null（「なし」）である
+- 表示だけの位置（`shown`）：ノートのパスと親タスクの文字は、値と索引から読む。見出しは、ハブが開いた後と行が変わるたびにノートの行（`cachedRead`）を読み、作る処理と同じ節の読み（`Inheritance` の `sectionAt`）で求める。いちばん近い上の見出しで、初めの見出しより上なら null（「なし」）である
     - 行が、読んだときと同じ読みの同じ行に立つ間は読み直さない。自分の書き込みの echo のたびにノートを読まないためである
     - 読んだノートの行が索引の読んだ行と違えば、答えを取らずに前の見出しを残す。索引がまだ読んでいない書き込みの後で、索引が読めば行の変更として伝わり、そこで読み直す
     - 読み終えるまでと、ノートを読めなかったときは、見出しの値を空にする。最後に頼んだ読みの答えだけを取り、答えが来たらフォームを描き直させる
