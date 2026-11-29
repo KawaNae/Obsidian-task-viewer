@@ -181,12 +181,13 @@ export class RowHost implements PanelHost, RowPlaceHost {
      * @returns whether it was written, or, in a move, taken into the draft. A
      *   write refused leaves what was typed in the field, to be written again
      *   from the new reading; a change the draft refused does not, as the
-     *   draft refuses it for its own lines (`HubHost.put`).
+     *   draft refuses it for its own lines (`HubHost.put`). At once in a
+     *   move, and while one is begun; once the write answers else.
      */
-    put(updates: Partial<Task> | null): Promise<Written> {
-        if (!updates) return Promise.resolve(true);
-        if (this.beginning) return Promise.resolve(false);
-        if (this.move) return Promise.resolve(this.move.put(updates) || 'dropped');
+    put(updates: Partial<Task> | null): Written | Promise<Written> {
+        if (!updates) return true;
+        if (this.beginning) return false;
+        if (this.move) return this.move.put(updates) || 'dropped';
         this.value = { ...this.value, ...updates };
         const id = this.value.id;
         const write: Promise<boolean> = this.deps.operations.updateTask(id, updates, { tellRefusal: false })

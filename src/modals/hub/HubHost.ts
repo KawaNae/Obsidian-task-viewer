@@ -180,8 +180,11 @@ export interface HubHost {
      * (false). A draft refuses a change for what its lines hold, which the
      * same change does not get past: the field shows the value again
      * (`'dropped'`). A refusal is said by the host (`HubForm.sayPut`).
+     * Answered at once when it is decided as it is handed on (a draft takes
+     * it, or the host takes none now); a promise of the write's answer when
+     * the note decides it, which the field waits for.
      */
-    put(updates: Partial<Task> | null): Promise<Written>;
+    put(updates: Partial<Task> | null): Written | Promise<Written>;
     /** How far the form takes no edit now, and why; null while it takes them all. */
     shut(): HubShut | null;
     /**

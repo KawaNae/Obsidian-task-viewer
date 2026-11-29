@@ -52,7 +52,7 @@ export interface FieldGroupContext {
      * they were taken, and, refused, whether the field keeps what was typed
      * (`HubHost.put`). A refusal is said by the host.
      */
-    put: (updates: Partial<Task> | null, at: HubField | 'form') => Promise<Written>;
+    put: (updates: Partial<Task> | null, at: HubField | 'form') => Written | Promise<Written>;
     app: App;
     plugin: PluginContext;
     index: IndexReads;
