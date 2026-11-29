@@ -1004,8 +1004,55 @@ describe('a fill or a choice the draft refuses', () => {
         .findAll('task-hub__move-side').map(side => [side.classes.has('is-chosen'), side.find('task-hub__move-value')!.text]);
     const radio = (h: Hub, key: string, side: 'current' | 'destination') => h.root.findAll('task-hub__move-radio')
         .find(one => one.dataset.press === `move:${key}:${side}`)!;
-    /** Whether what is said above the tabs tells of the lines of the property `key`. */
+    /** Whether what is said above the tabs tells of the lines of the property `key`: a change of the draft refused. */
     const refusedOf = (h: Hub, key: string) => h.formSays().some(text => text.includes(`"${key}"`));
+    /** Whether what is said above [Move] tells of the lines of the property `key`: a fill refused, which keeps a move from being asked. */
+    const fillRefusedOf = (h: Hub, key: string) => h.writeSays().some(text => text.includes(`"${key}"`));
+    /** The child holds the key written twice, which a write of it to the child is refused for: under Done, which gives the key; under Same, which gives it as the row has it, it is not written. */
+    const TWICE = ['# Tasks', '- tv-color:: red', '- team:: core', '- [ ] Row', '    - [ ] Kid', '        - team:: a', '        - team:: b',
+        '# Done', '- tv-color:: blue', '- team:: z', '# Same', '- tv-color:: blue', '- team:: core', ''];
+    const heading = async (h: Hub, name: string) => {
+        const inputs = h.placeInputs();
+        inputs[inputs.length - 1].type(name);
+        await settle();
+        await settle();
+    };
+    const UNREAD = t('modal.newTask.unread');
+
+    it('a fill refused says why above [Move] while no move can be asked, and not that the note was not read; filled for another place, takes it back; refused there again, says it again', async () => {
+        const h = await open(TWICE);
+        await h.begin();
+        await heading(h, 'Done');
+        expect(fillRefusedOf(h, 'team')).toBe(true);
+        expect(h.writeSays()).not.toContain(UNREAD);
+        expect(refusedOf(h, 'team')).toBe(false);
+        expect(h.act().disabled).toBe(true);
+
+        await heading(h, 'Same');
+        expect(h.act().disabled).toBe(false);
+        expect(fillRefusedOf(h, 'team')).toBe(false);
+        expect(h.writeSays()).not.toContain(UNREAD);
+
+        await heading(h, 'Done');
+        expect(fillRefusedOf(h, 'team')).toBe(true);
+        expect(h.act().disabled).toBe(true);
+    });
+
+    it('a fill refused keeps saying why above [Move] as a field\'s change is taken after it, no move asked still', async () => {
+        const h = await open(TWICE);
+        await h.begin();
+        await heading(h, 'Done');
+        const field = h.field('color');
+        field.focus();
+        field.type('green');
+        field.enter();
+        await settle();
+        expect(h.host.task().color).toBe('green');
+        expect(fillRefusedOf(h, 'team')).toBe(true);
+        expect(h.writeSays()).not.toContain(UNREAD);
+        expect(h.act().disabled).toBe(true);
+    });
+
 
     it('a fill refused leaves the draft, its rows and where it is shown as they were, and asks no move; mended in the source, the place is read again and filled for', async () => {
         // The child holds the key written twice, which a write of it to the child is refused for.
@@ -1013,7 +1060,7 @@ describe('a fill or a choice the draft refuses', () => {
         await h.begin();
         const before = h.host.task();
         await h.toDone();
-        expect(refusedOf(h, 'team')).toBe(true);
+        expect(fillRefusedOf(h, 'team')).toBe(true);
         expect(h.host.task()).toEqual(before);
         expect(h.root.findAll('task-hub__move-row')).toEqual([]);
         expect(h.host.draft()!.canWrite()).toBe(false);
