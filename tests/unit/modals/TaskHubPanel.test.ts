@@ -8,6 +8,7 @@ import type { NoteSeed, NoteSpot } from '../../../src/services/persistence/Notes
 import type { SourceHost } from '../../../src/modals/hub/TaskHubSource';
 import type { DraftHost } from '../../../src/modals/hub/DraftHost';
 import type { SourceApply } from '../../../src/modals/hub/SourceApply';
+import type { SourceFootActions } from '../../../src/modals/hub/TaskHubSourceView';
 import { SubtreeFrame } from '../../../src/services/persistence/utils/SubtreeFrame';
 import type { WriteAnswer } from '../../../src/services/operations/WriteAnswer';
 import type { SendPreview } from '../../../src/services/data/NoteOps';
@@ -39,7 +40,7 @@ import { TFile } from '../mocks/obsidian';
 const { shells, forms, sources, views, panes, paneHas } = vi.hoisted(() => ({
     shells: [] as { opts: { build(body: unknown, frame: unknown): void; onClose?: () => void; beforeClose?: () => unknown; initialFocus?: () => unknown } | null; close(): void }[],
     forms: [] as { el: unknown; host: unknown; deps: Record<string, unknown>; beforeClose: ReturnType<typeof vi.fn>; focusOf: ReturnType<typeof vi.fn>; notWritten: ReturnType<typeof vi.fn>; focusPlace: ReturnType<typeof vi.fn>; dispose: ReturnType<typeof vi.fn> }[],
-    sources: [] as { host: unknown; redraw: ReturnType<typeof vi.fn>; dispose: ReturnType<typeof vi.fn> }[],
+    sources: [] as { host: unknown; redraw: ReturnType<typeof vi.fn>; hold: ReturnType<typeof vi.fn>; dispose: ReturnType<typeof vi.fn> }[],
     views: [] as { slots: Record<string, unknown>; actions: Record<string, unknown> }[],
     panes: [] as { el: unknown; input: unknown; opts: { initial: unknown; host: unknown; make?: (path: string) => Promise<unknown> }; setEnabled: ReturnType<typeof vi.fn>; dispose: ReturnType<typeof vi.fn> }[],
     /** Whether the place's fields built next have a field: a place shown with none focuses nothing. */
@@ -328,6 +329,24 @@ describe('the hub on a task not written yet', () => {
         expect(r.drawn.at(-1)).toBe('一');
     });
 
+    it('holds its source mode while a create is under way, and lets it go once the create has ended', async () => {
+        const r = rig();
+        let answer: (written: WriteAnswer) => void = () => { };
+        const create = vi.fn(() => new Promise<WriteAnswer>(resolve => { answer = resolve; }));
+        await TaskHubPanel.openDraftHub(r.app, PLACE, { content: '下書き' }, { ...r.deps, places: { ...places, create } as unknown as CreatePlaces, notePlaces });
+        const fields = panes[0].opts.host as PlaceFieldsHost;
+        fields.reading();
+        fields.answered({ kind: 'to', place: FOUND });
+        expect(sources[0].hold).not.toHaveBeenCalled();
+
+        (forms[0].host as PanelHost).draft()!.write();
+        expect(create).toHaveBeenCalledTimes(1);
+        expect(sources[0].hold.mock.calls).toEqual([[true]]);
+        answer({ written: false, refused: null });
+        for (let i = 0; i < 4; i++) await Promise.resolve();
+        expect(sources[0].hold.mock.calls).toEqual([[true], [false]]);
+    });
+
     it('opens over a hub on a row, which stays open once it closes', async () => {
         const r = rig();
         await TaskHubPanel.openRowHub(r.app, makeTask({ id: 'task-1' }), r.deps);
@@ -569,6 +588,25 @@ describe('the hub on a row', () => {
         expect(views[0].slots).toMatchObject({ toggle: body.head!.children[1], shut, card, pane, foot: body.foot });
     });
 
+    it('hands the source mode a row of buttons under the editor, each what the row\'s seat does', async () => {
+        const r = rig();
+        await TaskHubPanel.openRowHub(r.app, makeTask({ id: 'task-1' }), r.deps);
+        const seat = (sources[0].host as SourceHost).seat() as SourceApply;
+        const done = {
+            back: vi.spyOn(seat, 'back').mockImplementation(() => { }),
+            apply: vi.spyOn(seat, 'apply').mockResolvedValue(),
+            discard: vi.spyOn(seat, 'discard').mockImplementation(() => { }),
+            keep: vi.spyOn(seat, 'keep').mockImplementation(() => { }),
+        };
+        const foot = views[0].actions.foot as SourceFootActions;
+
+        foot.cancel();
+        foot.apply();
+        foot.discard();
+        foot.keep();
+        expect(Object.values(done).map(spy => spy.mock.calls.length)).toEqual([1, 1, 1, 1]);
+    });
+
     it('closes when a draft of the source is thrown away for a close', async () => {
         const r = rig();
         await TaskHubPanel.openRowHub(r.app, makeTask({ id: 'task-1' }), r.deps);
@@ -736,6 +774,18 @@ describe('the hub on a row in a move', () => {
         menuOf(r.deps).onBeginMove!();
         await Promise.resolve();
         expect(r.noteOps.previewSend).toHaveBeenCalledTimes(1);
+    });
+
+    it('holds its source mode while the move is begun, and lets it go once the move is held', async () => {
+        const r = moveRig();
+        await TaskHubPanel.openRowHub(r.app, makeTask({ id: 'task-1' }), r.deps);
+        const host = forms[0].host as PanelHost;
+        expect(sources[0].hold).not.toHaveBeenCalled();
+
+        menuOf(r.deps).onBeginMove!();
+        expect(sources[0].hold.mock.calls).toEqual([[true]]);
+        await vi.waitFor(() => expect(host.draft()).not.toBeNull());
+        expect(sources[0].hold.mock.calls).toEqual([[true], [false]]);
     });
 
     it('a hub on a task not written yet hands its card\'s menu no move', async () => {
