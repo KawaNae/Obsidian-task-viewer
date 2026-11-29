@@ -797,6 +797,28 @@ describe('the rows of a move under the fields', () => {
         expect([radio(h, 'color', 'current').disabled, radio(h, 'color', 'destination').disabled]).toEqual([false, false]);
     });
 
+    it('takes no choice asked of the move while the source is open, nor while the move is under way', async () => {
+        const h = await open(RED, { files: { 'Plan.md': BLUE } });
+        await h.begin();
+        await toPlan(h);
+        const lines = h.host.task().subtreeLines;
+        await h.source.enter();
+        h.move()!.choose('color', 'destination');
+        h.move()!.choose('all', 'destination');
+        expect(h.host.task().subtreeLines).toEqual(lines);
+        h.source.back();
+        const send = holdSend(h);
+        h.click(h.act());
+        await settle();
+        expect(h.host.draft()!.writing()).toBe(true);
+        h.move()!.choose('color', 'destination');
+        h.move()!.choose('all', 'destination');
+        expect(h.host.task().subtreeLines).toEqual(lines);
+        send.answer({ kind: 'not-done', why: 'not moved' });
+        await tick(20);
+        expect(h.move()!.rows().rows.find(row => row.key === 'color')).toMatchObject({ choice: 'current' });
+    });
+
     it('a property the place gives none of, left to the place, keeps its row, an empty field the line stands under', async () => {
         const h = await open(['# Tasks', '- team:: a', '- [ ] Row', '# Done', ''], {});
         await h.begin();
@@ -999,5 +1021,25 @@ describe('a fill or a choice the draft refuses', () => {
         expect(refusedOf(h, 'team')).toBe(false);
         expect(sides(h, 'prop:team')).toEqual([[true, 'core'], [false, 'z']]);
         expect(h.host.task().subtreeLines).toEqual(['- [ ] Row', '    - tv-color:: red', '    - team:: core', '    - [ ] Kid', '        - tv-color:: red', '        - team:: p']);
+    });
+
+    it('a choice taken after one refused takes back why that one was refused, and the send is drawn again', async () => {
+        const h = await open(['# Tasks', '- tv-color:: red', '- team:: core', '- [ ] Row', '    - [ ] Kid', '# Done', '- tv-color:: blue', '- team:: z', '']);
+        await h.begin();
+        await h.toDone();
+        radio(h, 'prop:team', 'destination').click();
+        await h.source.enter();
+        h.editor().type({ children: [{ text: '- tv-color:: red', was: 1 }, { text: '- [ ] Kid', was: 2 }, { text: '    - tv-color:: red', was: 3 }, { text: '    - team:: p', was: null }, { text: '    - team:: q', was: null }] });
+        h.source.back();
+        await settle();
+        // The send keeps a move whose row holds no color of its own from being asked.
+        h.setTimers(sending => (sending.from.some(note => note.sent.some(line => line.startsWith('    - tv-color::'))) ? null : 'kept by a timer'));
+        radio(h, 'prop:team', 'current').click();
+        expect(refusedOf(h, 'team')).toBe(true);
+        expect(h.act().disabled).toBe(false);
+        radio(h, 'color', 'destination').click();
+        expect(refusedOf(h, 'team')).toBe(false);
+        expect(h.host.task().color).toBeUndefined();
+        expect(h.act().disabled).toBe(true);
     });
 });

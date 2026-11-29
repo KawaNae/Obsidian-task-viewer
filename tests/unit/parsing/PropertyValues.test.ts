@@ -192,5 +192,7 @@ describe('PropertyValues.same', () => {
         expect(PropertyValues.same(text('3'), text('4'))).toBe(false);
         expect(PropertyValues.same(PropertyValues.fromYaml(['a'])!, text('a'))).toBe(false);
         expect(PropertyValues.same(PropertyValues.fromYaml(['a', 'b'])!, PropertyValues.fromYaml(['a'])!)).toBe(false);
+        // As many items, one of them other.
+        expect(PropertyValues.same(PropertyValues.fromYaml(['a', 'b'])!, PropertyValues.fromYaml(['a', 'c'])!)).toBe(false);
     });
 });

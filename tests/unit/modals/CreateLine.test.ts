@@ -174,6 +174,17 @@ describe('CreateLine: a line the user hid shows again', () => {
         expect(l.el.hidden).toBe(true);
     });
 
+    it('not as what the place says is said again unchanged while the sentence of the tags stands, changed since', () => {
+        const l = hidden();
+        const rows = [style('color', 'current'), style('mask', 'current')];
+        l.created.showMove(shown(rows, ['b']), true);
+        l.created.say('place', [{ at: 'form', tone: 'warning', text: 'a link' }]);
+        expect(l.el.hidden).toBe(true);
+        l.created.showMove(shown(rows, ['c']), true);
+        l.created.say('place', [{ at: 'form', tone: 'warning', text: 'a link' }]);
+        expect(l.el.hidden).toBe(true);
+    });
+
     it('not as the row of every key goes', () => {
         const l = hidden();
         l.created.showMove(shown([FACT_DATE]), true);

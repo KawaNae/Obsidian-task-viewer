@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import { t } from '../../../src/i18n';
 import { MoveRowsView } from '../../../src/modals/hub/MoveRowsView';
 import type { MoveChoice, MoveKey, MoveRow, MoveShown } from '../../../src/modals/hub/MovePlan';
@@ -39,7 +39,7 @@ function form(fields: readonly HubField[] = ['startDate', 'dueDate', 'color', 't
     });
     /** The classes of the children of the form, in order: where the lines stand. */
     const order = () => root.children.map(child => [...child.classes].find(c => c.startsWith('row--') || c === 'says' || c === 'task-hub__move-row'));
-    return { root, view, chosen, order, build };
+    return { root, view, chosen, order, build, says };
 }
 
 function shown(rows: MoveRow[], added: string[] = []): MoveShown {
@@ -59,6 +59,8 @@ function sides(line: FocusEl) {
         side.find('task-hub__move-value')!.text,
     ]);
 }
+
+afterEach(() => { vi.unstubAllGlobals(); });
 
 describe('MoveRowsView', () => {
     it('a row with a choice: two radio buttons in labels, each with its word and value, the arrow between, the chosen side marked', () => {
@@ -173,6 +175,31 @@ describe('MoveRowsView', () => {
         f.view.redraw();
         expect(f.root.findAll('task-hub__move-row')).toEqual([line]);
         expect(f.order()).toEqual(['row--color', 'task-hub__move-row', 'says']);
+    });
+
+    it('a field\'s row gone from where it was, with nothing built in its place, takes its line out', () => {
+        const f = form(['color', 'tags']);
+        f.view.show(shown([COLOR]), true);
+        expect(f.root.findAll('task-hub__move-row')).toHaveLength(1);
+        // The color's row is not where the form says what it says now, its old elements left standing.
+        f.says.delete('color');
+        f.view.redraw();
+        expect(f.root.findAll('task-hub__move-row')).toEqual([]);
+    });
+
+    it('follows a line\'s width while it is drawn, and no more once it is taken out', () => {
+        const observed = new Set<unknown>();
+        vi.stubGlobal('ResizeObserver', class {
+            observe(el: unknown) { observed.add(el); }
+            unobserve(el: unknown) { observed.delete(el); }
+            disconnect() { observed.clear(); }
+        });
+        const f = form();
+        f.view.show(shown([COLOR]), true);
+        const line = f.root.find('task-hub__move-row')!;
+        expect([...observed]).toEqual([line]);
+        f.view.show(null, true);
+        expect(observed.size).toBe(0);
     });
 
     it('a line in place is not moved as it is drawn again: a radio button in it keeps the focus', () => {
