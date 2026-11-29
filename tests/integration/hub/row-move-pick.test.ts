@@ -326,6 +326,39 @@ describe('the lines of a move under the fields, chosen with the mouse', () => {
         `);
         expect(seen).toEqual({ same: true, color: [[true, 'green'], [false, 'blue']], checked: 'current', card: 'green' });
     });
+
+    // "Destination" chosen, a value typed in the key's own field makes it "current" once committed: the side pressed is chosen still.
+    for (const by of ['radio button', 'word'] as const) {
+        it(`chooses "destination" by its ${by} pressed though it was chosen, after a value typed and not committed in the key's field: the value written, kept as "current"`, async () => {
+            await writeNotes();
+            const seen = run<Record<string, unknown>>(`
+                await beginMove();
+                await tabTo('detail');
+                await pressed(radio('color', 'destination'));
+                // A value no suggestion lists: no list over the line.
+                typeIn(colorInput(), '#00ff00');
+                await sleep(300);
+                countRadio();
+                await pressed(${by === 'word' ? `lineOf('color').querySelector('.task-hub__move-side--destination .task-hub__move-word')` : `radio('color', 'destination')`});
+                return JSON.stringify({
+                    color: sides('color'),
+                    checked: checked('color'),
+                    field: [colorInput().value, colorInput().placeholder],
+                    card: cardColor(),
+                    focus: focus(),
+                    clicks: R.clicks,
+                });
+            `);
+            expect(seen).toEqual({
+                color: [[false, '00ff00'], [true, 'blue']],
+                checked: 'destination',
+                field: ['', 'blue'],
+                card: 'blue',
+                focus: 'color',
+                clicks: ['move:color:destination'],
+            });
+        });
+    }
 });
 
 describe('the row of every key above [Move], chosen with the mouse', () => {
@@ -365,6 +398,35 @@ describe('the row of every key above [Move], chosen with the mouse', () => {
         // The child inherits nothing of the row there, and is written the same values.
         expect(readTestFile(DEST_FILE)).toBe(MOVED_TO_DEST(['    - tv-color:: red', '    - team:: a'], ['        - tv-color:: red', '        - team:: a']));
     });
+
+    for (const by of ['radio button', 'word'] as const) {
+        it(`"all destination" pressed by its ${by} though it was chosen, after a value typed and not committed in a key's field: the value written, every line "destination"`, async () => {
+            await writeNotes();
+            const seen = run<Record<string, unknown>>(`
+                await beginMove();
+                await tabTo('detail');
+                await pressed(radio('all', 'destination'));
+                typeIn(colorInput(), '#00ff00');
+                await sleep(300);
+                countRadio();
+                await pressed(${by === 'word' ? `all().querySelector('.task-hub__create-all-side--destination .task-hub__create-all-word')` : `radio('all', 'destination')`});
+                return JSON.stringify({
+                    color: sides('color'),
+                    chosen: { color: checked('color'), team: checked('prop:team'), all: [radio('all', 'current').checked, radio('all', 'destination').checked] },
+                    card: cardColor(),
+                    focus: focus(),
+                    clicks: R.clicks,
+                });
+            `);
+            expect(seen).toEqual({
+                color: [[false, '00ff00'], [true, 'blue']],
+                chosen: { color: 'destination', team: 'destination', all: [false, true] },
+                card: 'blue',
+                focus: 'color',
+                clicks: ['move:all:destination'],
+            });
+        });
+    }
 });
 
 describe('the radio buttons of a move while the source is open', () => {

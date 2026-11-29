@@ -23,9 +23,10 @@ export interface BoundField<T> {
     /**
      * Put a value from outside in the field (the index's echo of a write, an
      * edit made elsewhere), with no event. Text typed and not yet committed
-     * is kept, and so is text committed while its write is under way; nothing
-     * is put while the IME is composing: the value reaches the field once its
-     * text is the value's again.
+     * is kept, and so is text committed while its write is under way, the
+     * value shown once the write is taken; nothing is put while the IME is
+     * composing: the value reaches the field once its text is the value's
+     * again.
      */
     set(value: T): void;
     /**
@@ -53,9 +54,9 @@ export interface BindFieldOptions<T> {
      * fields refuses it, said by the form): the text stays as typed, as one
      * not yet committed. A promise when a write decides it ({@link Written}):
      * answered false, the text stays as typed, as one not yet committed, and
-     * a value from outside does not take its place; answered `'dropped'`,
-     * the field shows its value, unless something was typed or came in
-     * meanwhile.
+     * a value from outside does not take its place; answered true or
+     * `'dropped'`, the field shows its value as it is then, a value put from
+     * outside meanwhile too, unless something was typed or committed since.
      */
     commit(value: T): boolean | void | Promise<Written>;
     /** What the field's text reads as wrong now, or null when nothing is. */
@@ -143,8 +144,10 @@ export function bindField<T>(input: HTMLInputElement, opts: BindFieldOptions<T>)
                 if (given !== text) return;
                 // Refused: the text is typed again, unless something came in meanwhile.
                 if (written === false) given = before;
-                // Refused for what the value holds: the field shows the value, unless typed over since.
-                else if (written === 'dropped' && input.value === text) {
+                // Taken, or refused for what the value holds: the field shows the value, unless typed over since. A
+                // value put from outside meanwhile waited for the write (`set`), and is shown now: a write taken at
+                // once (a move's draft) may be drawn over before it answers.
+                else if (input.value === text) {
                     const shown = shownValue();
                     if (shown !== text) put(shown);
                     given = shown;

@@ -88,6 +88,15 @@ describe('CreateLine: the row of every key of a move', () => {
         expect(l.chosen).toEqual(['destination']);
     });
 
+    it('asks nothing of a press on the side drawn chosen: choosing it changes nothing', () => {
+        const l = line();
+        l.created.showMove(shown([style('color', 'current')], [], { current: true, destination: false }), true);
+        l.radio('current').click();
+        expect(l.chosen).toEqual([]);
+        l.radio('destination').click();
+        expect(l.chosen).toEqual(['destination']);
+    });
+
     it('is not drawn with no key that has a choice: facts alone, a new note, no move', () => {
         const l = line();
         l.created.showMove(shown([FACT_DATE, TAG]), true);

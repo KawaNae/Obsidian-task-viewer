@@ -173,6 +173,8 @@ class AllRow {
     private readonly el: HTMLElement;
     private readonly count: HTMLElement;
     private readonly radios = {} as Record<MoveChoice, HTMLInputElement>;
+    /** Whether each side was last drawn chosen: a press on it chooses nothing. */
+    private readonly drawn: Record<MoveChoice, boolean> = { current: false, destination: false };
 
     constructor(line: HTMLElement, choose: (choice: MoveChoice) => void) {
         this.el = line.createDiv({ cls: 'task-hub__create-all' });
@@ -186,7 +188,8 @@ class AllRow {
             const box = sides.createEl('label', { cls: `task-hub__create-all-side task-hub__create-all-side--${side}` });
             const input = box.createEl('input', { type: 'radio', cls: 'task-hub__move-radio', attr: { name } });
             pressKey(input, `move:all:${side}`);
-            input.addEventListener('change', () => { if (input.checked) choose(side); });
+            // Its click, not its change: see `holdPresses`.
+            input.addEventListener('click', () => { if (!this.drawn[side]) choose(side); });
             box.createSpan({ cls: 'task-hub__create-all-word', text: t(`modal.hub.move.all.${side}`) });
             this.radios[side] = input;
         }
@@ -209,7 +212,8 @@ class AllRow {
         this.el.setAttribute('aria-label', count);
         for (const side of ['current', 'destination'] as const) {
             const radio = this.radios[side];
-            radio.checked = choices > 0 && chosen[side];
+            this.drawn[side] = choices > 0 && chosen[side];
+            radio.checked = this.drawn[side];
             radio.disabled = !enabled;
             radio.parentElement?.toggleClass('is-chosen', radio.checked);
         }
