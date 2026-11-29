@@ -156,11 +156,16 @@ export const PropertyRows = {
      * The keys folded `keys` with `key` put among them as `order` ranks the
      * keys: just above the first of them it ranks after `key`; past the
      * last where it ranks none so, or does not rank `key`. A key it does not
-     * rank is passed over, and stays where it stands among them.
+     * rank among them, one put in after the order was read, ranks after
+     * every key it does.
      */
     placed(keys: readonly string[], key: string, order: readonly string[]): string[] {
         const rank = order.indexOf(key);
-        const at = rank < 0 ? -1 : keys.findIndex(one => order.indexOf(one) > rank);
+        const after = (one: string) => {
+            const its = order.indexOf(one);
+            return its < 0 || its > rank;
+        };
+        const at = rank < 0 ? -1 : keys.findIndex(after);
         return at < 0 ? [...keys, key] : [...keys.slice(0, at), key, ...keys.slice(at)];
     },
 
