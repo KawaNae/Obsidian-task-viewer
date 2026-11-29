@@ -18,7 +18,7 @@ import type { HubDraft, HubForm, HubPanel, HubShut, PanelHost } from './HubHost'
 export interface DraftHostDeps {
     /** What the place under a row is, the note a line there is in, the write there, and the place the place fields' answer names. */
     places: Pick<CreatePlaces, 'facts' | 'noteOf' | 'create' | 'fromDestination'>;
-    /** What a place in a note is, read as the place fields read what they name (`NotePlaces.readPlace`): read again after a write refused. */
+    /** What a place in a note is, read as the place fields read what they name, at the place's own spot (`NotePlaces.readPlaceAt`): read again after a write refused. */
     readPlace: (place: PlaceInNote) => Promise<PlaceRead>;
     /** The keys the row's property lines are written with, read as a write is made. */
     scopeKeys: () => ScopeKeys;
@@ -91,7 +91,7 @@ export class DraftHost implements PanelHost {
     private readonly openedOn: CreatePlace | null;
     private at: DraftAt;
     /** What the place last read is, with the place it was read of: of the place left while the one moved to is read. */
-    private read: { of: CreatePlace; facts: PlaceFacts } | null = null;
+    private read: { of: CreatePlace; known: PlaceKnown } | null = null;
     /** How many times the place was asked: an answer is taken only to the last. */
     private asked = 0;
     /** The asking last done with, answered or failed: one after it is still under way. */
@@ -192,7 +192,7 @@ export class DraftHost implements PanelHost {
 
     /** Whether a create may be asked: while the fields or the place are being read, as the place last read says. */
     canCreate(): boolean {
-        return this.place !== null && this.read !== null && !placeIssues(this.read.facts).some(issue => issue.tone === 'error')
+        return this.place !== null && this.read !== null && !placeIssues(this.read.known).some(issue => issue.tone === 'error')
             && this.making === null && !this.closed;
     }
 
@@ -216,7 +216,7 @@ export class DraftHost implements PanelHost {
 
     /** Where the task goes as the place last read says, for a place shown with no field; null until it is read, and for a place it does not say. */
     shown(): ShownPlace | null {
-        return this.read && shownOf(this.read.facts);
+        return this.read && shownOf(this.read.known);
     }
 
     changed(): boolean {
@@ -375,7 +375,7 @@ export class DraftHost implements PanelHost {
         if (moved) this.form?.sayWrite(null);
         // No asking still under way is taken: it is of the place left, or of this one before the fields read it.
         this.settled = ++this.asked;
-        this.take(next, factsOf(answer.place, next));
+        this.take(next, answer.place);
     }
 
     /** The place fields name no note, or could not be read: the draft is in no place, why is said, and no create is offered. */
@@ -415,8 +415,8 @@ export class DraftHost implements PanelHost {
         const place = this.place;
         if (!place) return;
         const seq = ++this.asked;
-        const facts = await this.readOf(place);
-        if (facts === null) {
+        const known = await this.readOf(place);
+        if (known === null) {
             if (this.closed || seq !== this.asked) return;
             this.settled = seq;
             if (same(this.read?.of ?? null, place)) {
@@ -432,15 +432,18 @@ export class DraftHost implements PanelHost {
         }
         if (this.closed || seq !== this.asked) return;
         this.settled = seq;
-        this.take(place, facts);
+        this.take(place, known);
     }
 
     /** What `place` is, as the vault holds it now: under a row, the row's place; in a note, as the place fields read it. Null where it could not be read. */
-    private async readOf(place: CreatePlace): Promise<PlaceFacts | null> {
+    private async readOf(place: CreatePlace): Promise<PlaceKnown | null> {
         try {
-            if (place.kind === 'childOf') return await this.deps.places.facts(place);
+            if (place.kind === 'childOf') {
+                const facts = await this.deps.places.facts(place);
+                return facts.kind === 'note' ? null : facts;
+            }
             const read = await this.deps.readPlace(place);
-            if (read.kind !== 'unnamed' && read.kind !== 'ambiguous') return factsOf(read, place);
+            if (read.kind !== 'unnamed' && read.kind !== 'ambiguous') return read;
             logWarn(`[DraftHost] the place names no one note: ${read.kind}`);
             return null;
         } catch (e) {
@@ -449,28 +452,18 @@ export class DraftHost implements PanelHost {
         }
     }
 
-    /** The draft put in `place` as `facts` say it is, said where it goes, and drawn again. */
-    private take(place: CreatePlace, facts: PlaceFacts): void {
-        this.read = { of: place, facts };
-        const { inherits, inheritedFrom } = facts;
+    /** The draft put in `place` as it was read (`known`), said where it goes, and drawn again. */
+    private take(place: CreatePlace, known: PlaceKnown): void {
+        this.read = { of: place, known };
+        const { inherits, inheritedFrom } = known;
         this.at = { file: this.deps.places.noteOf(place) ?? this.at.file, inherits, ...(inheritedFrom && { inheritedFrom }) };
         this.value = withPlace(this.value, this.at);
-        this.form?.sayPlace(placeIssues(facts));
+        this.form?.sayPlace(placeIssues(known));
         this.form?.refresh();
         this.form?.showDraft();
         this.panel?.redrawPreview();
         this.readDone();
     }
-}
-
-/** What the place fields read of the note `place` is in, as the place says it: the note there or made of what `place` makes it of. */
-function factsOf(found: PlaceFound, place: PlaceInNote): PlaceFacts {
-    const seed = place.note.kind === 'daily' ? 'daily' : 'empty';
-    const { inherits, inheritedFrom } = found;
-    return {
-        kind: 'note', path: found.path, spot: found.to.spot, note: found.kind, seed,
-        heading: found.heading, ignored: found.ignored, inherits, ...(inheritedFrom && { inheritedFrom }),
-    };
 }
 
 /** A create under way: whether it was written, told once as it ends, and whether its write is made (it waits for a read until then). */
@@ -515,37 +508,45 @@ export function noPlaceIssues(read: Exclude<PlaceAnswer, { kind: 'to' }>): FormI
     return [{ at: 'form', tone: 'error', text }];
 }
 
-/** Where a line put in the place `facts` names goes, as a place shown with no field says it: under a row only. */
-export function shownOf(facts: PlaceFacts): ShownPlace | null {
-    return facts.kind === 'childOf' ? { note: facts.path, heading: facts.under, parent: facts.parent } : null;
+/**
+ * What a place was read as: a note, where in it and what a line put there
+ * inherits, as the place fields read it (`PlaceFound`); or the row a line
+ * goes under, or that it is gone (`CreatePlaces.facts`).
+ */
+export type PlaceKnown = PlaceFound | Exclude<PlaceFacts, { kind: 'note' }>;
+
+/** Where a line put in the place read as `known` goes, as a place shown with no field says it: under a row only. */
+export function shownOf(known: PlaceKnown): ShownPlace | null {
+    return known.kind === 'childOf' ? { note: known.path, heading: known.under, parent: known.parent } : null;
 }
 
 /**
- * What a form making a task line in a place says of the place `facts`
- * names: where the line goes (an error when it cannot go there), and a
+ * What a form making a task line in a place says of the place read as
+ * `known`: where the line goes (an error when it cannot go there), and a
  * warning when the note is one the views do not read.
  */
-export function placeIssues(facts: PlaceFacts): FormIssue<never>[] {
-    const issues: FormIssue<never>[] = [{ at: 'form', ...placeText(facts) }];
-    if (facts.kind === 'note' && facts.ignored) {
-        issues.push({ at: 'form', tone: 'warning', text: t('modal.newTask.ignored', { note: facts.path }) });
+export function placeIssues(known: PlaceKnown): FormIssue<never>[] {
+    const issues: FormIssue<never>[] = [{ at: 'form', ...placeText(known) }];
+    if ((known.kind === 'existing' || known.kind === 'new') && known.ignored) {
+        issues.push({ at: 'form', tone: 'warning', text: t('modal.newTask.ignored', { note: known.path }) });
     }
     return issues;
 }
 
 /**
- * Where a line put in the place `facts` names goes, in one sentence: an info,
- * a warning when a note is made empty for it, or an error when it cannot go
- * there (the heading names no one section, the row is gone).
+ * Where a line put in the place read as `known` goes, in one sentence: an
+ * info, a warning when a note is made empty for it, or an error when it
+ * cannot go there (the heading names no one section, the row is gone).
  */
-export function placeText(facts: PlaceFacts): { text: string; tone: Tone } {
-    switch (facts.kind) {
+export function placeText(known: PlaceKnown): { text: string; tone: Tone } {
+    switch (known.kind) {
         case 'gone':
             return { text: t('modal.newTask.gone'), tone: 'error' };
         case 'childOf':
-            return { text: t('modal.newTask.toChild', { parent: facts.parent }), tone: 'info' };
-        case 'note':
-            return { text: noteText(facts), tone: noteTone(facts) };
+            return { text: t('modal.newTask.toChild', { parent: known.parent }), tone: 'info' };
+        case 'existing':
+        case 'new':
+            return { text: noteText(known), tone: noteTone(known) };
     }
 }
 
@@ -555,9 +556,9 @@ export function placeText(facts: PlaceFacts): { text: string; tone: Tone } {
  * name mistyped in the place's fields is seen from the details' tab too;
  * an info otherwise, a daily note made of its day's template among them.
  */
-function noteTone(facts: Extract<PlaceFacts, { kind: 'note' }>): Tone {
-    if (facts.heading?.kind === 'many') return 'error';
-    if (facts.note === 'new' && facts.seed === 'empty') return 'warning';
+function noteTone(found: PlaceFound): Tone {
+    if (found.heading?.kind === 'many') return 'error';
+    if (found.kind === 'new' && found.seed === 'empty') return 'warning';
     return 'info';
 }
 
@@ -567,18 +568,19 @@ function noteTone(facts: Extract<PlaceFacts, { kind: 'note' }>): Tone {
  * more than one heading goes by the name. A note made for the line is said
  * so, as a daily note when it is made of the day's template.
  */
-function noteText(facts: Extract<PlaceFacts, { kind: 'note' }>): string {
-    const made = facts.note === 'new' ? facts.seed : null;
-    if (facts.spot === 'end') {
-        const note = { note: facts.path };
+function noteText(found: PlaceFound): string {
+    const made = found.kind === 'new' ? found.seed : null;
+    const { spot } = found.to;
+    if (spot === 'end') {
+        const note = { note: found.path };
         if (made === 'daily') return t('modal.newTask.toNewEnd', note);
         if (made === 'empty') return t('modal.newTask.toNewNoteEnd', note);
         return t('modal.newTask.toNoteEnd', note);
     }
-    const vars = { note: facts.path, heading: facts.spot.heading };
-    if (facts.heading?.kind === 'many') return t('modal.newTask.headings', { ...vars, count: String(facts.heading.count) });
+    const vars = { note: found.path, heading: spot.heading };
+    if (found.heading?.kind === 'many') return t('modal.newTask.headings', { ...vars, count: String(found.heading.count) });
     if (made === 'daily') return t('modal.newTask.toNew', vars);
     if (made === 'empty') return t('modal.newTask.toNewNote', vars);
-    if (facts.heading?.kind === 'none') return t('modal.newTask.toMade', vars);
-    return t(facts.spot.side === 'end' ? 'modal.newTask.toEnd' : 'modal.newTask.toHead', vars);
+    if (found.heading?.kind === 'none') return t('modal.newTask.toMade', vars);
+    return t(spot.side === 'end' ? 'modal.newTask.toEnd' : 'modal.newTask.toHead', vars);
 }

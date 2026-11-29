@@ -59,10 +59,6 @@ const PLACE: CreatePlace = { kind: 'childOf', taskId: 'parent' };
 const FACTS: PlaceFacts = { kind: 'childOf', parent: '親', path: 'n.md', under: 'h', inherits: SIBLING.cascadeContext!, inheritedFrom: SIBLING.inheritedFrom };
 
 const GONE: PlaceFacts = { kind: 'gone', inherits: {} };
-const IGNORED: PlaceFacts = {
-    kind: 'note', path: '2031-01-15.md', spot: { heading: 'Tasks', level: 2, side: 'head' }, note: 'existing', seed: 'daily',
-    heading: { kind: 'none' }, ignored: true, inherits: {},
-};
 
 const settle = async () => { for (let i = 0; i < 4; i++) await Promise.resolve(); };
 
@@ -832,7 +828,12 @@ describe('the line above the create of a hub on a task not written yet', () => {
     });
 
     it('hides a warning too, its button marked in the warning\'s tone while hidden', async () => {
-        const s = await setUp({}, { facts: IGNORED });
+        const s = await setUp();
+        // What a place in a note the views do not read says: where the line goes, and a warning.
+        s.form.sayPlace([
+            { at: 'form', tone: 'info', text: t('modal.newTask.toMade', { note: '2031-01-15.md', heading: 'Tasks' }) },
+            { at: 'form', tone: 'warning', text: t('modal.newTask.ignored', { note: '2031-01-15.md' }) },
+        ]);
         expect(said(s).map(([cls]) => cls)).toEqual(['tv-form__info', 'tv-form__warning']);
 
         s.press(toggle(s));
