@@ -203,8 +203,10 @@
     opacity: 0.75;
 }
 
+/* A tag inherited, as an inherited value's field: a dashed frame, faint
+ * text, its ground not filled (`_form.css`, tv-form__control--inherited) */
 .task-hub__tag-chip--cascade {
-    background: var(--tv-bg-secondary);
+    background: transparent;
     color: var(--tv-text-faint);
     border: 1px dashed var(--tv-text-faint);
 }
@@ -318,8 +320,9 @@
     box-shadow: 0 2px 0 var(--tv-accent);
 }
 
+/* An item of a list inherited, as a tag inherited */
 .task-hub__list-chip--cascade {
-    background: var(--tv-bg-secondary);
+    background: transparent;
     color: var(--tv-text-faint);
     border: 1px dashed var(--tv-text-faint);
 }
@@ -430,7 +433,7 @@
 /* phone: the row of every key as tall as a button, each side's box too,
  * so its radio button is pressed anywhere along it; wrapped, each line
  * as tall. Its radio buttons are the lines' under the fields
- * (task-hub__move-radio), 18px on a phone as theirs. */
+ * (task-hub__move-radio), 18px on a phone and a tablet as theirs. */
 .is-phone .task-hub__create-all {
     min-height: var(--input-height);
     row-gap: 0;
@@ -530,17 +533,28 @@ label.task-hub__move-side {
     display: none;
 }
 
+/* mobile, a phone and a tablet alike: the radio buttons, under the fields
+ * and above [Move], 18px with a dot of 10px. The theme's 18.39px on mobile
+ * rounds the ring and the dot apart, the dot half a pixel off its centre.
+ * Their colours stay the theme's. */
+.is-mobile .task-hub__move-row,
+.is-mobile .task-hub__create-all {
+    --tv-move-radio-size: 18px;
+}
+
+.is-mobile .task-hub__move-radio {
+    --checkbox-size: var(--tv-move-radio-size, 18px);
+}
+
+.is-mobile .task-hub__move-radio:checked::after {
+    -webkit-mask-size: 10px;
+    mask-size: 10px;
+}
+
 /* phone: each line of a key as tall as a field (--input-height), the tags'
  * sentences as tall as their text, each side's box
  * the line's height, so its radio button is pressed anywhere along it; a
- * side of a line laid out one over the other as tall on its own. The
- * radio buttons 18px with a dot of 10px: the theme's 18.39px on a phone
- * rounds the ring and the dot apart, the dot half a pixel off its centre.
- * Their colours stay the theme's. */
-.is-phone .task-hub__move-row,
-.is-phone .task-hub__create-all {
-    --tv-move-radio-size: 18px;
-}
+ * side of a line laid out one over the other as tall on its own. */
 
 .is-phone .task-hub__move-row:not(.task-hub__move-note) {
     min-height: var(--input-height);
@@ -553,15 +567,6 @@ label.task-hub__move-side {
 
 .is-phone .task-hub__move-row--column > .task-hub__move-side {
     min-height: var(--input-height);
-}
-
-.is-phone .task-hub__move-radio {
-    --checkbox-size: var(--tv-move-radio-size, 18px);
-}
-
-.is-phone .task-hub__move-radio:checked::after {
-    -webkit-mask-size: 10px;
-    mask-size: 10px;
 }
 
 /* phone: a line under a field whose label stands beside it (the details)
