@@ -785,6 +785,27 @@ describe('the rows of a move under the fields', () => {
         expect(sides(h, 'color')).toEqual([[true, 'green'], [false, 'blue']]);
     });
 
+    // "Destination" chosen, a value typed in the key's own field makes it "current" once committed: the side pressed is chosen still.
+    for (const by of ['radio button', 'word'] as const) {
+        it(`"destination" pressed by its ${by} though it was chosen, a value typed in the field and not committed: the value written and kept as "current", "destination" chosen, the field showing the destination's value`, async () => {
+            const h = await open(RED, { files: { 'Plan.md': BLUE } });
+            await h.begin();
+            await toPlan(h);
+            radio(h, 'color', 'destination').click();
+            const field = h.field('color');
+            field.focus();
+            field.type('green');
+            const pressed = radio(h, 'color', 'destination');
+            (by === 'word' ? pressed.parent!.find('task-hub__move-word')! : pressed).press();
+            await settle();
+            expect(h.host.task().color).toBeUndefined();
+            expect(sides(h, 'color')).toEqual([[false, 'green'], [true, 'blue']]);
+            expect([radio(h, 'color', 'current').checked, radio(h, 'color', 'destination').checked]).toEqual([false, true]);
+            expect([field.value, field.placeholder]).toEqual(['', 'blue']);
+            expect(field.ownerDocument.activeElement).toBe(field);
+        });
+    }
+
     it('takes no choice while the source is open: its radio buttons disabled, and enabled as it goes back', async () => {
         const h = await open(RED, { files: { 'Plan.md': BLUE } });
         await h.begin();
@@ -941,6 +962,28 @@ describe('the row of every key of a move, above [Move]', () => {
         expect(h.host.task().tags).toEqual([]);
         expect(allChecked(h)).toEqual([false, true]);
     });
+
+    for (const by of ['radio button', 'word'] as const) {
+        it(`"all destination" pressed by its ${by} though it was chosen, a value typed in a key's field and not committed: the value written and kept as "current", every line "destination"`, async () => {
+            const h = await open(ROW, { files: { 'Plan.md': PLAN } });
+            await h.begin();
+            await toPlan(h);
+            allRadio(h, 'destination').click();
+            const field = h.field('color');
+            field.focus();
+            field.type('green');
+            const pressed = allRadio(h, 'destination');
+            (by === 'word' ? pressed.parent!.find('task-hub__create-all-word')! : pressed).press();
+            await settle();
+            expect(h.host.task().color).toBeUndefined();
+            expect(chosen(h)).toEqual(['color:destination', 'prop:team:destination']);
+            expect(allChecked(h)).toEqual([false, true]);
+            expect(h.root.findAll('task-hub__move-row').find(line => line.findAll('task-hub__move-radio').some(one => one.dataset.press === 'move:color:current'))!
+                .findAll('task-hub__move-value').map(one => one.text)).toEqual(['green', 'blue']);
+            expect([field.value, field.placeholder]).toEqual(['', 'blue']);
+            expect(field.ownerDocument.activeElement).toBe(field);
+        });
+    }
 
     it('takes no choice while the source is open: its radio buttons disabled, and enabled as it goes back', async () => {
         const h = await open(ROW, { files: { 'Plan.md': PLAN } });

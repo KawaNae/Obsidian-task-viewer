@@ -121,11 +121,14 @@ describe('MoveRowsView', () => {
         expect(f.order().slice(6, 10)).toEqual(['row--tags', 'task-hub__move-row', 'task-hub__move-row', 'says']);
     });
 
-    it('a radio button chosen asks the host; drawn again, the same elements show the choice the host holds', () => {
+    it('a radio button chosen asks the host, the one drawn chosen nothing; drawn again, the same elements show the choice the host holds', () => {
         const f = form();
         f.view.show(shown([COLOR]), true);
         const line = f.root.find('task-hub__move-row')!;
         const [current, destination] = line.findAll('task-hub__move-radio');
+        // The side drawn chosen asks nothing.
+        current.click();
+        expect(f.chosen).toEqual([]);
         destination.click();
         expect(f.chosen).toEqual([['color', 'destination']]);
         f.view.show(shown([{ ...COLOR, choice: 'destination' } as MoveRow]), true);

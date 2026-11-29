@@ -12,13 +12,16 @@ import type { SubtreeFrame } from '../../../src/services/persistence/utils/Subtr
 import type { DraftEditor, SourceDraft } from '../../../src/modals/form/source/SourceEditor';
 import { FocusDoc, FocusEl, asEl } from './focusDom';
 import { menuSpy } from './menuSpy';
+import { holdPresses } from '../../../src/views/sharedUI/PressCommit';
 
 /**
  * A hub on a row of a live vault, whole but for its DOM and its editor: the
  * real host (`RowHost`), its move (`RowMove`, `MoveSource`), the source mode
  * (`TaskHubSource`) and the form (`TaskHubForm`) with the row's place
  * (`RowPlace`) on a document that follows
- * the focus (`FocusDoc`), the index, the operations and the send real. The
+ * the focus (`FocusDoc`), the index, the operations and the send real, the
+ * presses on the form and its foot held as the hub's panel holds them
+ * (`holdPresses`). The
  * source's editor is a stand-in typed into by the test (`MoveHubEditor`),
  * and the panel records whether the hub closed.
  */
@@ -99,8 +102,11 @@ export async function openMoveHub(onSession: (session: VaultSession) => void, li
     });
     const doc = new FocusDoc();
     Object.assign(doc, { createElement: () => ({ getContext: () => null }) });
-    const root = doc.root();
-    const foot = doc.root();
+    // The panel holds the form and its foot, and the presses on both, as the hub's panel does (`TaskHubPanel`).
+    const shell = doc.root();
+    const root = shell.createDiv();
+    const foot = shell.createDiv();
+    holdPresses(asEl(shell), { drawNow: () => host.drawNow() });
     let closed = false;
     const panel = { redrawPreview: vi.fn(), close: vi.fn(() => { closed = true; }) };
     const form: TaskHubForm = new TaskHubForm(asEl(root), host, {

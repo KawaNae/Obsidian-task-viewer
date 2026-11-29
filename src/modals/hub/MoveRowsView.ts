@@ -33,6 +33,8 @@ interface Side {
     readonly value: HTMLElement;
     /** The value's text as last put. */
     text: string | null;
+    /** Whether the side was last drawn chosen: a press on it chooses nothing. */
+    chosen: boolean;
 }
 
 /** A line as built: its element, under which field, and what it was built as (a key's row with a choice, without, or a sentence). */
@@ -212,15 +214,15 @@ export class MoveRowsView {
         for (const side of SIDES) {
             if (side === 'destination') el.createSpan({ cls: 'task-hub__move-arrow', text: '→', attr: { 'aria-hidden': 'true' } });
             const box = el.createEl(choice ? 'label' : 'span', { cls: `task-hub__move-side task-hub__move-side--${side}` });
-            let radio: HTMLInputElement | null = null;
-            if (choice) {
-                const input = box.createEl('input', { type: 'radio', cls: 'task-hub__move-radio', attr: { name: `${this.name}-${key}` } });
-                pressKey(input, `move:${key}:${side}`);
-                input.addEventListener('change', () => { if (input.checked) this.slots.choose(key, side); });
-                radio = input;
-            }
+            const radio = choice ? box.createEl('input', { type: 'radio', cls: 'task-hub__move-radio', attr: { name: `${this.name}-${key}` } }) : null;
             box.createSpan({ cls: 'task-hub__move-word', text: t(`modal.hub.move.${side}`) });
-            sides[side] = { el: box, radio, value: box.createSpan({ cls: 'task-hub__move-value' }), text: null };
+            const one: Side = { el: box, radio, value: box.createSpan({ cls: 'task-hub__move-value' }), text: null, chosen: false };
+            if (radio) {
+                pressKey(radio, `move:${key}:${side}`);
+                // Its click, not its change: see `holdPresses`.
+                radio.addEventListener('click', () => { if (!one.chosen) this.slots.choose(key, side); });
+            }
+            sides[side] = one;
         }
         return sides;
     }
@@ -242,7 +244,8 @@ export class MoveRowsView {
                 one.text = text;
                 changed = true;
             }
-            el.toggleClass('is-chosen', row.choice === side);
+            one.chosen = row.choice === side;
+            el.toggleClass('is-chosen', one.chosen);
             if (radio) {
                 radio.checked = row.choice === side;
                 radio.disabled = !enabled;

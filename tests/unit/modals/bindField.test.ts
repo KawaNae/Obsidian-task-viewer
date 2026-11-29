@@ -218,6 +218,53 @@ describe('bindField', () => {
         expect(field.pending()).toEqual({ ok: true, value: '2026-09-01' });
     });
 
+    it('shows a value put from outside while its write is under way once the write is taken: a draft that takes it at once, and is set otherwise before it answers', async () => {
+        const input = new FakeEl();
+        input.value = '2026-10-01';
+        let value: string | undefined = '2026-10-01';
+        const field = bindField(asEl(input), {
+            codec: optional(DateInput),
+            current: () => value,
+            commit: (v) => {
+                value = v;
+                return Promise.resolve(true);
+            },
+            issues: () => { },
+        });
+        input.type('2026-09-01');
+        input.enter();
+        // Set otherwise before the write answers (a choice made as a button is pressed right after the commit).
+        value = undefined;
+        field.set(undefined);
+        expect(input.value).toBe('2026-09-01');
+        await Promise.resolve();
+        expect(input.value).toBe('');
+        expect(field.pending()).toBeNull();
+    });
+
+    it('leaves a text typed over the field while its write is under way as typed, once the write is taken', async () => {
+        const input = new FakeEl();
+        input.value = '2026-10-01';
+        let value: string | undefined = '2026-10-01';
+        let answer!: (written: boolean) => void;
+        bindField(asEl(input), {
+            codec: optional(DateInput),
+            current: () => value,
+            commit: (v) => {
+                value = v;
+                return new Promise<boolean>(resolve => { answer = resolve; });
+            },
+            issues: () => { },
+        });
+        input.type('2026-09-01');
+        input.enter();
+        input.type('2026-09-0');
+        value = undefined;
+        answer(true);
+        await Promise.resolve();
+        expect(input.value).toBe('2026-09-0');
+    });
+
     describe('a write refused for what the value holds (dropped)', () => {
         /** A date field whose writes are answered by the test, the value left as it was by a refusal. */
         function dropped() {

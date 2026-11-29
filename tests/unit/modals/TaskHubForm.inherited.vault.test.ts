@@ -1,8 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest';
 import type { VaultSession } from '../helpers/vaultSession';
 import { openMoveHub, stubMoveHubGlobals, settle, tick } from '../helpers/moveHub';
-import { holdPresses } from '../../../src/views/sharedUI/PressCommit';
-import { asEl } from '../helpers/focusDom';
 
 /**
  * A row's own date and color emptied in the hub's fields while its section
@@ -303,11 +301,6 @@ describe('the date fields and their menus, as the row\'s line and its section sa
     });
 
     describe('pressed with a text in the fields that does not read, the hub holding its presses as its panel does', () => {
-        const held = async (lines: string[]) => {
-            const h = await open(lines);
-            holdPresses(asEl(h.root));
-            return h;
-        };
         const typeIn = (h: Hub, key: Key, text: string) => {
             input(h, key).focus();
             input(h, key).type(text);
@@ -319,7 +312,7 @@ describe('the date fields and their menus, as the row\'s line and its section sa
         };
 
         it('opens the field\'s own menu, the text kept and why said, and the item picked puts its value in the text\'s stead', async () => {
-            const h = await held(['# Tasks', '- [ ] Row @2026-11-26', '# Done', '']);
+            const h = await open(['# Tasks', '- [ ] Row @2026-11-26', '# Done', '']);
             typeIn(h, 'startDate', 'tomorrow');
             const items = press(h, 'startDate');
             expect(items?.map(item => item.title)).toEqual(['Clear value']);
@@ -334,7 +327,7 @@ describe('the date fields and their menus, as the row\'s line and its section sa
         });
 
         it('opens the due\'s date menu over a time typed that does not read, the due being one value, and writes the inherited due over it', async () => {
-            const h = await held(['# Tasks', '- tv-due:: 2026-12-05', '- [ ] Row', '# Done', '']);
+            const h = await open(['# Tasks', '- tv-due:: 2026-12-05', '- [ ] Row', '# Done', '']);
             typeIn(h, 'dueTime', '99:99');
             const items = press(h, 'dueDate');
             expect(items?.map(item => item.title)).toEqual(['Inherited from section', 'Inherited value: 2026-12-05', 'Open inherited line', 'Write inherited value to this task']);
@@ -347,7 +340,7 @@ describe('the date fields and their menus, as the row\'s line and its section sa
         });
 
         it('opens no menu of another value over it: the start date\'s, over a start time that does not read', async () => {
-            const h = await held(['# Tasks', '- [ ] Row @2026-11-26', '# Done', '']);
+            const h = await open(['# Tasks', '- [ ] Row @2026-11-26', '# Done', '']);
             typeIn(h, 'startTime', '99:99');
             expect(press(h, 'startDate')).toBeNull();
             expect(input(h, 'startTime').value).toBe('99:99');
