@@ -694,6 +694,37 @@ describe('the rows below the row', () => {
         expect(m.named('Kid').color).toBe('pink');
     });
 
+    it('keep following the row\'s "destination" as the key stops being a row and is one again: not filled', () => {
+        const m = rig(TREE, 'Row');
+        m.moved(placeIn(THERE, 'There'));
+        m.choose('color', 'destination');
+        m.moved(placeIn(TREE, 'Here'));
+        m.moved(placeIn(THERE, 'There'));
+        expect([m.task().color, m.named('Kid').color, m.named('Grand').color, m.named('Own').color]).toEqual([undefined, undefined, undefined, 'green']);
+    });
+
+    it('are filled again as the key is a row again after a value is typed in the row\'s field away, its "destination" left for "current"', () => {
+        const m = rig(TREE, 'Row');
+        m.moved(placeIn(THERE, 'There'));
+        m.choose('color', 'destination');
+        m.moved(placeIn(TREE, 'Here'));
+        m.typed(TaskUpdateBuilder.styleField(m.task(), 'color', 'pink'));
+        m.moved(placeIn(THERE, 'There'));
+        expect(m.row('color')).toMatchObject({ choice: 'current', current: { kind: 'value', value: 'pink' } });
+        expect([m.task().color, m.named('Kid').color, m.named('Grand').color]).toEqual(['pink', 'red', 'red']);
+    });
+
+    it('the row\'s field emptied, away and back: the row writes nothing, its key "destination", and the children follow it', () => {
+        const m = rig(TREE, 'Row');
+        m.moved(placeIn(THERE, 'There'));
+        m.typed(TaskUpdateBuilder.styleField(m.task(), 'color', ''));
+        m.moved(placeIn(TREE, 'Here'));
+        m.moved(placeIn(THERE, 'There'));
+        expect(m.row('color')).toMatchObject({ choice: 'destination' });
+        expect(m.task().color).toBeUndefined();
+        expect(m.named('Kid').color).toBeUndefined();
+    });
+
     it('to a new note are filled with nothing, and lose what they were', () => {
         const m = rig(TREE, 'Row');
         m.moved(placeIn(THERE, 'There'));
