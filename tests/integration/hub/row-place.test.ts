@@ -1,6 +1,6 @@
 /**
  * Where a row's hub says the row stands, in the running E2E vault: the
- * General tab shows, after the dates, the note's path, the heading the row
+ * General tab shows, first, above the name, the note's path, the heading the row
  * stands under (none above the note's first heading) and, for a row under a
  * parent, the parent's text, each a row with no field and no reason under
  * them. The values follow the row through a write of the hub's own. A note
@@ -49,18 +49,25 @@ ${UNTIL}
 ${DIALOG_ROWS}
 const hub = () => document.querySelector('.tv-overlay:not(.is-closing) .task-hub');
 const rowNamed = start => plugin.getIndex().getTasks().find(t => t.file === ${JSON.stringify(TEST_FILE)} && t.content.startsWith(start));
-/** The rows the place shows, each its label and value; whether it says anything under them, and whether it stands in General after the dates. */
+/**
+ * The rows the place shows, each its label and value; whether it says anything under them, whether it stands in
+ * General, and whether it is General's first child, the name's group next, a line drawn under it and none under
+ * General's last group.
+ */
 const place = () => {
     const group = hub().querySelector('.task-hub__shown');
     if (!group) return null;
     const basic = hubPane(hub(), 'basic');
-    const dates = [...basic.querySelectorAll('.tv-form__field--date')].pop() ?? null;
+    const name = basic.querySelector('.tv-form__name-section');
+    const line = el => getComputedStyle(el).borderBottomStyle !== 'none' && parseFloat(getComputedStyle(el).borderBottomWidth) > 0;
+    const groups = [...basic.children].filter(child => child.classList.contains('tv-form__group'));
     return {
         rows: [...group.querySelectorAll('.tv-form__row')].filter(row => getComputedStyle(row).display !== 'none')
             .map(row => [row.querySelector('.tv-form__label').textContent, row.querySelector('.task-hub__shown-value').textContent]),
         says: !!group.querySelector('.tv-form__says'),
         inBasic: basic.contains(group),
-        afterDates: !!dates && !!(dates.compareDocumentPosition(group) & Node.DOCUMENT_POSITION_FOLLOWING),
+        first: basic.firstElementChild === group && !!name && group.nextElementSibling?.contains(name) === true,
+        lines: groups.map(line),
     };
 };
 /** Open the hub on the row whose name starts with \`start\`, and wait for its heading to be read. */
@@ -84,7 +91,8 @@ interface Shown {
     rows: [string, string][];
     says: boolean;
     inBasic: boolean;
-    afterDates: boolean;
+    first: boolean;
+    lines: boolean[];
 }
 
 afterEach(() => {
@@ -101,14 +109,14 @@ afterAll(async () => {
 });
 
 const NOTE_ROW: [string, string] = [tr('modal.note'), TEST_FILE];
-const shownOf = (rows: [string, string][]): Shown => ({ rows, says: false, inBasic: true, afterDates: true });
+const shownOf = (rows: [string, string][]): Shown => ({ rows, says: false, inBasic: true, first: true, lines: [true, true, false] });
 
 describe('where a row\'s hub says the row stands', () => {
     it.each([
         ['見出しの下の行', [NOTE_ROW, [tr('modal.heading'), '来週']]],
         ['子の行', [NOTE_ROW, [tr('modal.heading'), '予定'], [tr('modal.parentTask'), '親の行']]],
         ['見出しの上の行', [NOTE_ROW, [tr('modal.heading'), tr('modal.newTask.noHeading')]]],
-    ] as [string, [string, string][]][])('for %s, in General after the dates, with nothing said under it', async (start, rows) => {
+    ] as [string, [string, string][]][])('for %s, first in General, above the name and parted from it by a line, with nothing said under it', async (start, rows) => {
         await writeIndexedTestFile(TEST_FILE, NOTE);
         const seen = run<Shown>(`
             await openOn(${JSON.stringify(start)});

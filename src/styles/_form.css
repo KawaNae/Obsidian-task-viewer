@@ -118,27 +118,22 @@
     color: var(--tv-text-muted);
 }
 
-/* グループ見出し（行ラベルでなく、複数行のセクションを束ねる）。
-   太字は h4 の UA 既定に頼らず意図として明示する */
-.tv-form__section-label {
-    margin-top: 16px;
-    margin-bottom: 4px;
-    font-size: var(--font-ui-small);
-    font-weight: 600;
-    color: var(--tv-text-muted);
-}
-
 /* group の中の先頭に置く控えめな見出し（ハブの詳細）。margin を持たず、
-   見出しから初めの行までは、次の行の上の間隔（6px）だけが空く */
-.tv-form__section-label--quiet {
+   見出しから初めの行までは、次の行の上の間隔（6px）だけが空く。
+   太さは h4 の UA 既定に頼らず明示する */
+.tv-form__section-label {
     margin: 0;
     font-size: var(--font-ui-smaller);
     font-weight: 400;
+    color: var(--tv-text-muted);
 }
 
-/* セクション: 透明な面を区切り線で分ける（タスクハブ、送るダイアログ）。
-   最後のグループは区切り線なし。group の後ろに error / notice 要素が
-   並ぶため :last-child では届かない — 「後続に group がない group」で選ぶ */
+/* セクション: 透明な面を区切り線で分ける。group を並べるのはタスクハブの
+   タブの中身で、基本は位置、名前、ステータスと日付の順、詳細は 2 つの
+   group である。ほかのダイアログは group を 1 つだけ持つ。
+   区切り線は、同じ親の中で後ろに group がある group の下に引き、各中身の
+   最後の group には引かない。group の後ろに error / notice 要素が
+   並ぶことがあるため :last-child では届かない — 「後続に group がない group」で選ぶ */
 .tv-form .tv-form__group {
     padding: 12px 0;
     border-bottom: 1px solid var(--tv-border);

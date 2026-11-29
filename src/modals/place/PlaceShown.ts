@@ -21,8 +21,8 @@ export interface PlaceShownOptions {
 }
 
 /**
- * Where a task stands, or goes, as a group of the form's basic tab (after
- * the dates): the note, the heading and the parent task, each a form row
+ * Where a task stands, or goes, as a group of the form's basic tab (its
+ * first, above the name): the note, the heading and the parent task, each a form row
  * with no field, labelled as the place fields' rows are
  * (`DestinationField`), and, where the hub says it (`PlaceShownOptions.why`),
  * why the place cannot be changed under them, the group's last. It shows

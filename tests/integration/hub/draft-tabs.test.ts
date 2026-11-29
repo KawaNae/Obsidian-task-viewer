@@ -1,7 +1,7 @@
 /**
  * The tabs of the hub on a task not written yet, "General" and "Details",
- * under its card, in the running E2E vault. General holds the name, the
- * status, the dates and the place after them; Details the tags, the style,
+ * under its card, in the running E2E vault. General holds the place first,
+ * then the name, the status and the dates; Details the tags, the style,
  * the mask and the properties.
  *
  * - On a daily note (a Timeline's all-day empty space, Create task for
@@ -20,7 +20,8 @@
  *   rides 10px above the keyboard's top, and the padding written on the
  *   body is no more than the field needs to come there.
  * - The keys: the arrows go from tab to tab, round at the ends, and Tab
- *   goes from the tab chosen into its pane, never into the pane not chosen.
+ *   goes from the tab chosen into its pane, never into the pane not chosen;
+ *   in General, through the place's fields first and then the name.
  * - Its place changed: to another note, to a note not there and back to
  *   the daily note, the line above the create saying each time where the
  *   task goes; the daily note not there is made of its day's template, as
@@ -35,7 +36,7 @@
  * - A create pressed while the note just typed is being read waits for it,
  *   and writes the name typed before the press in that note.
  * - Under a row (a card's menu, Add child task): the tabs are there, it
- *   opens on General, which shows under the dates the parent's note, the
+ *   opens on General, which shows above the name the parent's note, the
  *   heading its row is under ("None" above the note's first heading) and
  *   the parent, with no field. The child goes first among the parent's
  *   children.
@@ -288,11 +289,18 @@ describe('the tabs of the hub on a daily note', () => {
             await moveBy('Left');
             // From General's tab, Tab after Tab until the focus leaves the hub.
             const visits = [];
+            // In General, which of its groups each stop is in: the place's, the name's, or another.
+            const groupsVisited = [];
             for (let i = 0; i < 60 && draft()?.contains(document.activeElement); i++) {
                 const at = await moveBy('Tab');
                 visits.push(paneOf('detail').contains(at) ? 'detail' : paneOf('basic').contains(at) ? 'basic' : 'other');
+                if (paneOf('basic').contains(at)) {
+                    const group = at?.closest('.task-hub__place') ? 'place' : at?.closest('.tv-form__name-section') ? 'name' : 'other';
+                    if (groupsVisited.at(-1) !== group) groupsVisited.push(group);
+                }
             }
             out.walk = { tab: tabOn(), first: visits[0], detail: visits.filter(v => v === 'detail').length, basic: visits.filter(v => v === 'basic').length, left: !draft()?.contains(document.activeElement) };
+            out.groups = groupsVisited;
             return JSON.stringify(out);
         `);
         expect(steps.right).toEqual({ tab: 'detail', onTab: true });
@@ -303,6 +311,11 @@ describe('the tabs of the hub on a daily note', () => {
         expect(walk).toMatchObject({ tab: 'basic', first: 'basic', detail: 0, left: true });
         // The name, the dates and the place's two fields at least.
         expect(walk.basic).toBeGreaterThan(4);
+        // The place's fields first, the name next, each gone through once.
+        const groups = steps.groups as string[];
+        expect(groups.slice(0, 2)).toEqual(['place', 'name']);
+        expect(groups.filter(g => g === 'place')).toHaveLength(1);
+        expect(groups.filter(g => g === 'name')).toHaveLength(1);
     });
 
     it.each([

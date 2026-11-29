@@ -2,7 +2,7 @@
  * A task created in a note the user chooses, in the running E2E vault, as a
  * user does it: a Timeline's empty space, its menu's Create Task in a Note,
  * opens the hub on a task not written yet on its basic tab, the focus on
- * the note field under the dates, empty, the heading field on the settings'
+ * the note field above the name, empty, the heading field on the settings'
  * heading, the line above the create asking for a note and the create not
  * offered. The hub holds the day pressed (and the time, on the timed lane).
  * The note and the heading typed, the line above the create says each time

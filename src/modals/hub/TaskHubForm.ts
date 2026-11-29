@@ -33,7 +33,7 @@ export type TaskHubFocusField =
 
 /**
  * The form's two tabs. The basic one holds what a task is made with: the
- * name, the status, the dates and the place. The details hold what is
+ * place, then the name, the status and the dates. The details hold what is
  * mostly given by the section or the note: the tags, the colour, the line
  * style, the mask and the properties.
  */
@@ -81,7 +81,8 @@ export interface TaskHubFormDeps {
      */
     foot: HTMLElement;
     /**
-     * Builds where the task goes, as the last group of the basic tab: its
+     * Builds where the task goes, as the first group of the basic tab,
+     * above the name, built before the form's own groups there: its
      * fields are shut only with the whole form (`HubShut.reach`), focused
      * as `'place'`, and typing in them withdraws a close's question as the
      * form's own do. None on a hub that says no place.
@@ -193,7 +194,7 @@ export class TaskHubForm implements HubForm {
     /** Where the form says what is of it as a whole: above its tabs, in sight from either. */
     private readonly formSays: HTMLElement;
     private tabs!: TabStrip<HubTab>;
-    /** Where the task goes, built at the end of the basic tab; null on a hub that says no place. */
+    /** Where the task goes, the basic tab's first group; null on a hub that says no place. */
     private place: HubPlace | null = null;
     /** The row's own findings as last read (`hubFindings`), and the fields they lock. */
     private findings: readonly HubFinding[] = [];
@@ -269,6 +270,9 @@ export class TaskHubForm implements HubForm {
         basic.addClass('task-hub__pane--basic');
         detail.addClass('task-hub__pane--detail');
 
+        // --- Where the task goes: the entry's, the basic tab's first group ---
+        this.place = this.deps.place?.(basic) ?? null;
+
         // --- Name ---
         const nameGroup = basic.createDiv({ cls: 'tv-form__group' });
         this.nameField = new NameField(nameGroup, this.fieldCtx);
@@ -281,20 +285,17 @@ export class TaskHubForm implements HubForm {
             icons: { start: PROPERTY_ICONS.start, end: PROPERTY_ICONS.end, due: PROPERTY_ICONS.due },
         });
 
-        // --- Where the task goes: the entry's ---
-        this.place = this.deps.place?.(basic) ?? null;
-
         // Each group of the details opens with its heading, in the group, so
         // the group's padding stands above the heading and not under it.
         // --- Built-in properties: Tags / Color / Linestyle / Mask ---
         const builtinGroup = detail.createDiv({ cls: 'tv-form__group' });
-        builtinGroup.createEl('h4', { text: t('modal.hub.builtinProperties'), cls: 'tv-form__section-label tv-form__section-label--quiet' });
+        builtinGroup.createEl('h4', { text: t('modal.hub.builtinProperties'), cls: 'tv-form__section-label' });
         this.tagsField = new TagsFieldGroup(builtinGroup, this.fieldCtx);
         this.styleField = new StyleFieldGroup(builtinGroup, this.fieldCtx);
 
         // --- Custom properties ---
         const propsGroup = detail.createDiv({ cls: 'tv-form__group' });
-        propsGroup.createEl('h4', { text: t('modal.hub.customProperties'), cls: 'tv-form__section-label tv-form__section-label--quiet' });
+        propsGroup.createEl('h4', { text: t('modal.hub.customProperties'), cls: 'tv-form__section-label' });
         this.propsField = new PropertiesFieldGroup(propsGroup, this.fieldCtx);
 
         // The row of buttons, and the question a close puts in it, in the
