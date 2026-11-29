@@ -211,13 +211,14 @@ export interface HubHost {
      */
     moveRows(): MoveShown | null;
     /**
-     * Set the choice of `key`, a row of {@link moveRows}: the draft takes
-     * what it writes, and the form is told to draw it as it is told of a
-     * field's change taken. Refused, why is said as a change refused is
-     * (`HubForm.sayPut`), and the form draws the choice as it is. Nothing
-     * while the host moves nothing, or the fields are shut.
+     * Set the choice of `key`, a row of {@link moveRows}, or of every row
+     * (`'all'`): the draft takes what it writes, and the form is told to
+     * draw it as it is told of a field's change taken. Refused, why is said
+     * as a change refused is (`HubForm.sayPut`), and the form draws the
+     * choice as it is. Nothing while the host moves nothing, or the fields
+     * are shut.
      */
-    chooseMove(key: MoveKey, choice: MoveChoice): void;
+    chooseMove(key: MoveKey | 'all', choice: MoveChoice): void;
     /**
      * Whether the hub may close, asked once the form has saved its fields,
      * or at once while the whole form is shut: what is under way is waited

@@ -276,8 +276,8 @@ export class RowHost implements PanelHost, RowPlaceHost {
         return this.move?.rows() ?? null;
     }
 
-    /** The move's choice of `key` set (`RowMove.choose`); nothing out of a move. */
-    chooseMove(key: MoveKey, choice: MoveChoice): void {
+    /** The move's choice of `key`, or of every row, set (`RowMove.choose`); nothing out of a move. */
+    chooseMove(key: MoveKey | 'all', choice: MoveChoice): void {
         this.move?.choose(key, choice);
     }
 

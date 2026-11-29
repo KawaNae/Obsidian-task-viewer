@@ -388,6 +388,37 @@
     color: var(--tv-text-warning);
 }
 
+/* The row that sets every key of a move at once, after the sentences, out
+ * of their box, 4px under them as they stand apart, none over it with no
+ * sentence: how many keys have a choice, then a radio button and its word
+ * for each side, all in the text's color, as small as the sentences. Too
+ * narrow for one line, the sides go to the next. */
+.task-hub__create-all {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 12px;
+    margin-top: 4px;
+    font-size: 0.85em;
+    color: var(--tv-text);
+}
+
+.task-hub__create-all[hidden] {
+    display: none;
+}
+
+.task-hub__create-says:empty + .task-hub__create-all {
+    margin-top: 0;
+}
+
+.task-hub__create-all-side {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    cursor: pointer;
+    white-space: nowrap;
+}
+
 /* --- What a move says of a key under its field (MoveRowsView), from where
  * the field's control begins, as what the field says: the current side, an
  * arrow, the destination's side, each side a radio button (none in a row

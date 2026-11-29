@@ -562,7 +562,13 @@
         "none": "なし",
         "choiceOf": "移動した後の{{field}}",
         "tagsKept": "{{tags}} はこのタスクに書いて残します",
-        "tagsAdded": "{{tags}} は移動先から足されます"
+        "tagsAdded": "{{tags}} は移動先から足されます",
+        "lineTagsAdded": "タグ {{tags}} が足されます。",
+        "all": {
+          "count": "移動先と値が違うプロパティ {{count}} つ",
+          "current": "すべて今の値",
+          "destination": "すべて移動先"
+        }
       },
       "actLine": {
         "hide": "{{act}}の説明を隠す",
