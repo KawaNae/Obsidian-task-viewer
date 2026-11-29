@@ -42,32 +42,38 @@ const FACT_DATE: MoveRow = {
 };
 const TAG: MoveRow = { type: 'tag', key: 'tag:a', tag: 'a', kind: 'fact', held: true };
 
-function shown(rows: MoveRow[], added: string[] = []): MoveShown {
-    return { rows, added, newNote: false };
+const NEITHER = { current: false, destination: false };
+
+function shown(rows: MoveRow[], added: string[] = [], allChosen: MoveShown['allChosen'] = NEITHER): MoveShown {
+    return { rows, added, newNote: false, allChosen };
 }
 
 describe('CreateLine: the row of every key of a move', () => {
-    it('counts the keys with a choice, and stands after the box of sentences, out of it, each side a radio button in a label with its word', () => {
+    it('counts the keys with a choice, and stands after the box of sentences, out of it, each side a radio button in a label with its word, the two sides in a box', () => {
         const l = line();
         l.created.showMove(shown([style('color', 'current'), FACT_DATE, TAG, style('mask', 'current')]), true);
         expect(l.el.children.map(child => [...child.classes][0])).toEqual(['tv-form__says', 'task-hub__create-all']);
         expect(l.all().hidden).toBe(false);
         expect(l.all().find('task-hub__create-all-count')!.text).toBe(t('modal.hub.move.all.count', { count: '2' }));
         expect(l.all().getAttribute('role')).toBe('radiogroup');
-        expect(l.all().children.map(child => child.tagName)).toEqual(['SPAN', 'LABEL', 'LABEL']);
+        // The two sides in a box of their own, which wraps under the count as one.
+        expect(l.all().children.map(child => [child.tagName, [...child.classes][0]])).toEqual([['SPAN', 'task-hub__create-all-count'], ['DIV', 'task-hub__create-all-sides']]);
+        expect(l.all().find('task-hub__create-all-sides')!.children.map(child => child.tagName)).toEqual(['LABEL', 'LABEL']);
         const radios = l.all().findAll('task-hub__move-radio');
         expect(radios.map(one => [one.getAttribute('type'), one.dataset.press])).toEqual([['radio', 'move:all:current'], ['radio', 'move:all:destination']]);
         expect(radios[0].getAttribute('name')).toBe(radios[1].getAttribute('name'));
     });
 
-    it('chooses the side every key has, and neither while they differ', () => {
+    it('chooses the side the move says is every key\'s, and neither where it says none is, whatever the keys\' choices', () => {
         const l = line();
         const words = [t('modal.hub.move.all.current'), t('modal.hub.move.all.destination')];
-        l.created.showMove(shown([style('color', 'current'), style('mask', 'current')]), true);
+        const both = [style('color', 'current'), style('mask', 'current')];
+        l.created.showMove(shown(both, [], { current: true, destination: false }), true);
         expect(l.sides()).toEqual([[true, true, words[0]], [false, false, words[1]]]);
-        l.created.showMove(shown([style('color', 'destination'), style('mask', 'destination')]), true);
+        l.created.showMove(shown([style('color', 'destination'), style('mask', 'destination')], [], { current: false, destination: true }), true);
         expect(l.sides()).toEqual([[false, false, words[0]], [true, true, words[1]]]);
-        l.created.showMove(shown([style('color', 'current'), style('mask', 'destination')]), true);
+        // Every key "current", and a tag taken out that "all current" puts back.
+        l.created.showMove(shown(both), true);
         expect(l.sides()).toEqual([[false, false, words[0]], [false, false, words[1]]]);
     });
 
@@ -87,7 +93,7 @@ describe('CreateLine: the row of every key of a move', () => {
         l.created.showMove(shown([FACT_DATE, TAG]), true);
         expect(l.all().hidden).toBe(true);
         l.created.showMove(shown([style('color', 'current')]), true);
-        l.created.showMove({ rows: [], added: [], newNote: true }, true);
+        l.created.showMove({ rows: [], added: [], newNote: true, allChosen: NEITHER }, true);
         expect(l.all().hidden).toBe(true);
         l.created.showMove(shown([style('color', 'current')]), true);
         l.created.showMove(null, true);
@@ -107,7 +113,7 @@ describe('CreateLine: the tags a move\'s place adds', () => {
 
     it('none for a new note, nor out of a move', () => {
         const l = line();
-        l.created.showMove({ rows: [], added: [], newNote: true }, true);
+        l.created.showMove({ rows: [], added: [], newNote: true, allChosen: NEITHER }, true);
         expect(l.says()).toEqual([]);
         l.created.showMove(shown([], ['b']), true);
         l.created.showMove(null, true);
@@ -176,7 +182,7 @@ describe('CreateLine: a line the user hid shows again', () => {
 
     it('as the row of every key comes where there was none', () => {
         const l = hidden();
-        l.created.showMove({ rows: [], added: [], newNote: true }, true);
+        l.created.showMove({ rows: [], added: [], newNote: true, allChosen: NEITHER }, true);
         expect(l.el.hidden).toBe(true);
         l.created.showMove(shown([style('color', 'current')]), true);
         expect(l.el.hidden).toBe(false);

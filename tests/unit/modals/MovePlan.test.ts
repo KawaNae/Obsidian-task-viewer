@@ -215,7 +215,8 @@ describe('which keys are rows, and what the draft is filled with', () => {
         for (const heading of ['S', 'T']) {
             const m = rig(lines, 'Row');
             expect(m.moved(placeIn(same, heading))).toBeNull();
-            expect(m.shown()).toEqual({ rows: [], added: [], newNote: false });
+            // Neither side changes anything: either is the side of every key.
+            expect(m.shown()).toEqual({ rows: [], added: [], newNote: false, allChosen: { current: true, destination: true } });
         }
     });
 
@@ -250,7 +251,7 @@ describe('which keys are rows, and what the draft is filled with', () => {
     it('a new note has no rows and fills nothing', () => {
         const m = rig(HERE, 'Row');
         expect(m.moved({ kind: 'newNote' })).toBeNull();
-        expect(m.shown()).toEqual({ rows: [], added: [], newNote: true });
+        expect(m.shown()).toEqual({ rows: [], added: [], newNote: true, allChosen: { current: false, destination: false } });
         expect(m.draft.subtree()).toEqual(m.saved.subtreeLines);
     });
 
