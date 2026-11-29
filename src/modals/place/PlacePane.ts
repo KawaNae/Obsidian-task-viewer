@@ -15,25 +15,37 @@ export interface PlacePaneOptions {
     initial: DestinationAsk;
     /** Whom the fields tell what they name (the hub's host), and who reads it. */
     host: PlaceFieldsHost;
+    /**
+     * Who says what is under the fields: the fields, of what they read
+     * (`PlaceFields.state`), or the host, of the answers it is told, drawn
+     * by {@link PlacePane.render}. The fields, when none is said.
+     */
+    says?: 'fields' | 'host';
+    /** Enter in a field, when it is not picking from a list; none, it does nothing, what the fields name told as it is typed. */
+    onEnter?(): void;
 }
 
 /**
- * The place's fields of a hub on a task not written yet, as they look: a
- * group of the form's basic tab (`tv-form__group`, after the dates) holding
- * the note and the heading (`DestinationField`, the send dialog's fields),
- * and what is wrong of each said under it (`IssueBoard`). It draws what the
- * fields' logic says (`PlaceViewState`) and does nothing of its own; the
- * logic is `PlaceFields`. It is built of the form's shared pieces
- * (`_form.css`), as the form's other groups are; the title and the buttons
- * are the hub's.
+ * The place's fields of a hub, as they look: a group of the form's basic
+ * tab (`tv-form__group`, after the dates) holding the note and the heading
+ * (`DestinationField`), and what is said of each under it (`IssueBoard`).
+ * The hub on a task not written yet holds it, and the hub on a row while it
+ * moves the row, in the place of where the row stands (`RowPlace`). It
+ * draws what it is told (`PlaceViewState`) and does nothing of its own; the
+ * logic is `PlaceFields`, and what is said under the fields is theirs or
+ * the host's (`PlacePaneOptions.says`). It is built of the form's shared
+ * pieces (`_form.css`), as the form's other groups are; the title and the
+ * buttons are the hub's.
  *
  * Where its focus goes is the first field an error is said under, the
  * note's and then the heading's, else the note's: the field to mend first.
  * The caret goes after its text, a note's name and a heading having no
  * fixed shape and being mended as often as replaced. Its fields are shut
- * with the form's while a create is under way.
+ * with the form's while a create or a move is under way.
  */
 export class PlacePane implements HubPlace, PlaceSurface {
+    /** The group, the one element it puts in the form. */
+    readonly el: HTMLElement;
     private readonly field: DestinationField;
     private readonly issues: IssueBoard<PlaceField>;
     private readonly fields: PlaceFields;
@@ -41,17 +53,18 @@ export class PlacePane implements HubPlace, PlaceSurface {
     /** Build the group at the end of `parent`, among the form's groups. */
     constructor(app: App, parent: HTMLElement, opts: PlacePaneOptions) {
         const group = parent.createDiv({ cls: 'tv-form__group task-hub__place' });
+        this.el = group;
         this.field = new DestinationField(app, group, {
             initial: opts.initial,
             onChange: () => this.fields.fieldsChanged(this.field.ask()),
-            onEnter: () => { /* what the fields name is told as it is typed */ },
+            onEnter: () => opts.onEnter?.(),
         });
         // Every issue is of a field, said under its row; the group stands for any with no row.
         this.issues = new IssueBoard<PlaceField>({ field: (at) => this.field.slot(at), form: group });
 
         // What the fields show as they open, not the options they were built
         // from: the logic asks of what the user sees, by construction.
-        this.fields = new PlaceFields(this.field.ask(), opts.host, this);
+        this.fields = new PlaceFields(this.field.ask(), opts.host, opts.says === 'host' ? null : this);
     }
 
     focus(): FieldFocus<HTMLElement> {
@@ -66,10 +79,16 @@ export class PlacePane implements HubPlace, PlaceSurface {
     /** Nothing to draw again: its fields hold what the user typed, and the host follows them, not they the host. */
     refresh(): void { }
 
+    /** Have the fields read what they hold again, as the host asks (`PlaceFields.readAgain`). */
+    readAgain(): void {
+        this.fields.readAgain();
+    }
+
     dispose(): void {
         this.fields.dispose();
     }
 
+    /** The note's headings for the heading field to offer, and what is said under the fields. */
     render(state: PlaceViewState): void {
         this.field.offerHeadings(state.headings);
         this.issues.set('place', state.issues);

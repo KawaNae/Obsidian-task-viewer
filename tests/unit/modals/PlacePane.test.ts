@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { t } from '../../../src/i18n';
-import { PlacePane } from '../../../src/modals/place/PlacePane';
+import { PlacePane, type PlacePaneOptions } from '../../../src/modals/place/PlacePane';
 import type { PlaceFieldsHost } from '../../../src/modals/place/PlaceFields';
 import { DestinationField } from '../../../src/modals/noteops/DestinationField';
 import type { DestinationAsk, PlaceRead } from '../../../src/services/data/NotePlaces';
@@ -65,7 +65,7 @@ function vault(ask: DestinationAsk): PlaceRead {
     return { ...PLAN, to: { note: { kind: 'existing', path: 'Plan.md' }, spot }, heading, headings: ['Tasks', 'Done'] };
 }
 
-function setUp(initial: DestinationAsk = { note: { text: '', picked: null }, heading: 'Tasks' }) {
+function setUp(initial: DestinationAsk = { note: { text: '', picked: null }, heading: 'Tasks' }, opts: Pick<PlacePaneOptions, 'says' | 'onEnter'> = {}) {
     const el = new FakeEl('tv-tabs__pane');
     const told: unknown[] = [];
     const asked: DestinationAsk[] = [];
@@ -74,7 +74,7 @@ function setUp(initial: DestinationAsk = { note: { text: '', picked: null }, hea
         reading: () => { told.push('reading'); },
         answered: (answer) => { told.push(answer); },
     };
-    const pane = new PlacePane(app, asEl(el), { initial, host });
+    const pane = new PlacePane(app, asEl(el), { initial, host, ...opts });
     const placeholder = (text: string) => withAttr(el, 'placeholder', text)!;
     return {
         el, pane, told, asked,
@@ -237,5 +237,35 @@ describe('PlacePane', () => {
         await settle();
 
         expect(h.told).toEqual(['reading']);
+    });
+});
+
+describe('PlacePane held by a host that says what is under its fields', () => {
+    it('draws what the host tells it, and nothing of the logic\'s own', async () => {
+        const h = setUp({ note: { text: 'Plan', picked: null }, heading: 'Tasks' }, { says: 'host' });
+        h.note().type('Idea');
+        await settle();
+        expect(h.says()).toEqual([[], []]);
+        expect(h.told.at(-1)).toMatchObject({ kind: 'to' });
+
+        h.pane.render({ headings: ['Later'], issues: [{ at: 'heading', tone: 'info', text: 'under the heading' }] });
+        expect(h.says()).toEqual([[], ['info: under the heading']]);
+    });
+
+    it('gives an Enter in a field to the hub that holds it', async () => {
+        const onEnter = vi.fn();
+        const h = setUp({ note: { text: 'Plan', picked: null }, heading: '' }, { says: 'host', onEnter });
+        h.note().enter();
+        h.heading().enter();
+        expect(onEnter).toHaveBeenCalledTimes(2);
+    });
+
+    it('reads what its fields hold again as the host asks, telling it it is reading first', async () => {
+        const h = setUp({ note: { text: 'Plan', picked: null }, heading: '' }, { says: 'host' });
+        await settle();
+        h.pane.readAgain();
+        expect(h.told.at(-1)).toBe('reading');
+        await settle();
+        expect(h.asked).toEqual([{ note: { text: 'Plan', picked: null }, heading: '' }, { note: { text: 'Plan', picked: null }, heading: '' }]);
     });
 });

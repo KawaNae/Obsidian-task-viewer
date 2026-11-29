@@ -112,20 +112,25 @@ vi.mock('../../../src/modals/hub/TaskHubSourceView', () => ({
     },
 }));
 
-vi.mock('../../../src/modals/place/PlacePane', () => ({
-    // One field, as the place's first: what the panel hands it, and how it is shut, recorded.
-    PlacePane: class {
-        readonly input: unknown;
-        setEnabled = vi.fn();
-        refresh = vi.fn();
-        dispose = vi.fn();
-        constructor(_app: unknown, readonly el: { createEl(tag: string): unknown }, readonly opts: { initial: unknown; host: unknown }) {
-            this.input = el.createEl('input');
-            panes.push(this);
-        }
-        focus() { return paneHas.field ? { to: this.input, selection: 'end' } : null; }
-    },
-}));
+vi.mock('../../../src/modals/place/PlacePane', async (importOriginal) => {
+    const { PlacePane } = await importOriginal<typeof import('../../../src/modals/place/PlacePane')>();
+    return {
+        // One field, as the place's first: what the panel hands it, and how it is shut, recorded.
+        // The fields a row's place holds while the row moves, whose host says what is under them, are the real ones.
+        PlacePane: class {
+            readonly input: unknown;
+            setEnabled = vi.fn();
+            refresh = vi.fn();
+            dispose = vi.fn();
+            constructor(app: never, readonly el: { createEl(tag: string): unknown }, readonly opts: { initial: unknown; host: unknown; says?: string }) {
+                if (opts.says === 'host') return new PlacePane(app, el as never, opts as never) as never;
+                this.input = el.createEl('input');
+                panes.push(this);
+            }
+            focus() { return paneHas.field ? { to: this.input, selection: 'end' } : null; }
+        },
+    };
+});
 
 afterEach(() => {
     for (const shell of shells) shell.close();

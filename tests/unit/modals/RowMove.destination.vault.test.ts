@@ -7,7 +7,7 @@ import { NoteOps } from '../../../src/services/data/NoteOps';
 import { NotePlaces, type DestinationAsk } from '../../../src/services/data/NotePlaces';
 import { RowMove, type MoveHost } from '../../../src/modals/hub/RowMove';
 import type { FormIssue } from '../../../src/modals/form/FormIssue';
-import type { SendViewState } from '../../../src/modals/noteops/SendDialog';
+import { MovePlace } from '../helpers/movePlace';
 
 /**
  * Where the row goes, as the hub moving it says it over a vault: for each
@@ -78,8 +78,8 @@ async function open(files: Record<string, string[]> = {}) {
         edited: vi.fn(),
     };
     const move = new RowMove(preview, 'here', { settings: DEFAULT_SETTINGS, unit: '    ', ops, host });
-    const drawn: SendViewState[] = [];
-    move.show({ render: (state) => { drawn.push(state); } });
+    const place = new MovePlace(move);
+    const drawn = place.drawn;
     await settle();
 
     const last = () => drawn[drawn.length - 1];
@@ -87,9 +87,9 @@ async function open(files: Record<string, string[]> = {}) {
     return {
         move,
         /** The fields hold `ask` now, as typed in. */
-        change: async (ask: DestinationAsk) => { move.fieldsChanged(ask); await settle(); },
+        change: async (ask: DestinationAsk) => { place.change(ask); await settle(); },
         /** The fields hold `ask` now, the read of it not answered yet. */
-        changeNow: (ask: DestinationAsk) => { move.fieldsChanged(ask); },
+        changeNow: (ask: DestinationAsk) => { place.change(ask); },
         holdReads: () => { hold = true; },
         release: async () => { hold = false; held.splice(0).forEach(go => go()); await settle(); },
         failReads: (count: number) => { failing = count; },

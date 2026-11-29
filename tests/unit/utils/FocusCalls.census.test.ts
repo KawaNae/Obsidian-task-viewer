@@ -59,11 +59,6 @@ const PLACES: Array<{ file: string; line: string; why: string }> = [
         why: 'the dialog\'s initialFocus: answers where the overlay puts its first focus, and puts none',
     },
     {
-        file: 'modals/noteops/SendFields.ts',
-        line: 'return this.field.focus(at);',
-        why: 'answers where the focus goes in a send\'s fields, for the form that holds them, and puts none',
-    },
-    {
         file: 'modals/place/PlacePane.ts',
         line: 'return this.field.focus(wrong ?? \'note\');',
         why: 'answers where the focus goes in the place\'s fields (HubPlace.focus) and puts none',
@@ -71,7 +66,7 @@ const PLACES: Array<{ file: string; line: string; why: string }> = [
 
     {
         file: 'modals/hub/RowPlace.ts',
-        line: 'return this.editing?.fields.focus(this.errorAt ?? \'note\') ?? null;',
+        line: 'return this.editing?.pane.focus() ?? null;',
         why: 'answers where the focus goes in a move\'s fields (HubPlace.focus) and puts none',
     },
     {

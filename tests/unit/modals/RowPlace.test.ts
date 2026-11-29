@@ -3,6 +3,7 @@ import { t } from '../../../src/i18n';
 import { RowPlace, type PlaceMove, type RowPlaceHost } from '../../../src/modals/hub/RowPlace';
 import type { SendViewState } from '../../../src/modals/noteops/SendDialog';
 import type { ShownPlace } from '../../../src/modals/place/PlaceShown';
+import type { PlaceRead } from '../../../src/services/data/NotePlaces';
 import { FocusDoc, asEl, type FocusEl } from '../helpers/focusDom';
 
 /**
@@ -10,12 +11,14 @@ import { FocusDoc, asEl, type FocusEl } from '../helpers/focusDom';
  * with no field, and a button on the note's row that begins a move; in a
  * move, the destination's fields in its place, drawn as the move's send
  * says. Which of the two it is comes from the host each time it is
- * refreshed. The move is a stand-in that records what it is told.
+ * refreshed. The move is a stand-in that records what it is told, and whose
+ * fields' reads the test answers.
  */
 
 const app = { fileManager: { getNewFileParent: () => ({ path: '/' }) }, keymap: { pushScope: () => { }, popScope: () => { } }, scope: {} } as never;
 
 const HERE: ShownPlace = { note: 'note.md', heading: 'Tasks', parent: 'Parent' };
+const UNNAMED: PlaceRead = { kind: 'unnamed', why: { ok: false, why: 'chars', chars: '|', at: 'name' } };
 
 function setUp(movable = true) {
     const doc = new FocusDoc();
@@ -29,15 +32,19 @@ function setUp(movable = true) {
         beginMove: vi.fn<RowPlaceHost['beginMove']>(async () => { }),
     };
     const place = new RowPlace(app, asEl(pane), host, movable);
+    /** The reads the move's fields asked, each answered when the test says. */
+    const reads: ((read: PlaceRead) => void)[] = [];
     const made = () => ({
         initial: { note: { text: 'note', picked: 'note.md' }, heading: 'Tasks' },
-        fieldsChanged: vi.fn<PlaceMove['fieldsChanged']>(),
+        read: vi.fn<PlaceMove['read']>(() => new Promise<PlaceRead>((resolve) => { reads.push(resolve); })),
+        reading: vi.fn<PlaceMove['reading']>(),
+        answered: vi.fn<PlaceMove['answered']>(),
         check: vi.fn<PlaceMove['check']>(),
         submit: vi.fn<PlaceMove['submit']>(),
         show: vi.fn<PlaceMove['show']>(),
     });
     return {
-        doc, pane, before, place, host, made,
+        doc, pane, before, place, host, made, reads,
         /** The host is in `next` now, or in no move, and the form refreshes its fields. */
         moveTo: (next: PlaceMove | null) => { move = next; place.refresh(); },
         button: () => pane.find('task-hub__move'),
@@ -118,12 +125,54 @@ describe('in a move', () => {
         expect(heading.value).toBe('Tasks');
     });
 
-    it('tells the move what its fields hold as they are typed in', () => {
+    it('reads where the fields open, and what they hold as they are typed in, telling the move', async () => {
         const s = setUp();
         const move = s.made();
         s.moveTo(move);
+        expect(move.reading).toHaveBeenCalledTimes(1);
+        expect(move.read).toHaveBeenLastCalledWith(move.initial);
         (s.place.focus()!.to as unknown as FocusEl).type('Plan');
-        expect(move.fieldsChanged).toHaveBeenLastCalledWith(expect.objectContaining({ note: expect.objectContaining({ text: 'Plan' }), heading: 'Tasks' }));
+        expect(move.reading).toHaveBeenCalledTimes(2);
+        expect(move.read).toHaveBeenLastCalledWith(expect.objectContaining({ note: expect.objectContaining({ text: 'Plan' }), heading: 'Tasks' }));
+
+        s.reads[1](UNNAMED);
+        await vi.waitFor(() => expect(move.answered).toHaveBeenCalledWith(UNNAMED));
+        // What is said under the fields is the move's to say: the fields draw nothing of their own.
+        expect(said(s.pane)).not.toContain(t('modal.destination.nameChars', { chars: '|' }));
+    });
+
+    it('reads again as the move asks', () => {
+        const s = setUp();
+        const move = s.made();
+        s.moveTo(move);
+        s.place.readAgain();
+        expect(move.reading).toHaveBeenCalledTimes(2);
+        expect(move.read).toHaveBeenCalledTimes(2);
+    });
+
+    it('takes an Enter in a field as the move\'s write', () => {
+        const s = setUp();
+        const move = s.made();
+        s.moveTo(move);
+        (s.place.focus()!.to as unknown as FocusEl).enter();
+        expect(move.submit).toHaveBeenCalledTimes(1);
+    });
+
+    it('draws the values offered after the fields, a section for each place they are written in, and tells the move a check', () => {
+        const s = setUp();
+        const move = s.made();
+        s.moveTo(move);
+        s.place.render({ ...STATE, candidates: [{ key: 'tv-color', to: 'frontmatter', value: 'red', from: 'f', checked: true, shut: null }] });
+        expect(s.pane.children[1].classList.contains('task-hub__place')).toBe(true);
+        expect(s.pane.children[2].text).toBe(t('modal.send.frontmatter'));
+        expect(s.pane.children[3].classList.contains('tv-send__candidates--frontmatter')).toBe(true);
+        const box = s.pane.children[3].findAll('tv-send__candidate')[0].children[0];
+        (box as unknown as { checked: boolean }).checked = false;
+        box.dispatchEvent(new Event('change'));
+        expect(move.check).toHaveBeenCalledWith('tv-color', false);
+
+        s.place.render(STATE);
+        expect(s.pane.children).toHaveLength(2);
     });
 
     it('shuts its fields with the form', () => {
@@ -133,16 +182,20 @@ describe('in a move', () => {
         expect((s.place.focus()!.to as unknown as FocusEl).disabled).toBe(true);
     });
 
-    it('gives way to the shown place again once the host is in no move, the focus on the button', () => {
+    it('gives way to the shown place again once the host is in no move, the focus on the button, and an answer read after tells the move nothing', async () => {
         const s = setUp();
         const move = s.made();
         s.moveTo(move);
-        s.place.render(STATE);
+        s.place.render({ ...STATE, candidates: [{ key: 'tv-color', to: 'frontmatter', value: 'red', from: 'f', checked: true, shut: null }] });
         s.moveTo(null);
         expect(s.pane.children).toEqual([s.before, s.shownGroup()]);
         expect(said(s.pane)).not.toContain('under the note');
         expect(move.show).toHaveBeenLastCalledWith(null);
         expect(s.doc.activeElement).toBe(s.button());
         expect(s.place.focus()).toBeNull();
+
+        s.reads[0](UNNAMED);
+        await new Promise(resolve => setTimeout(resolve, 0));
+        expect(move.answered).not.toHaveBeenCalled();
     });
 });

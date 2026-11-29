@@ -7,12 +7,14 @@ import { NotePlaces } from '../../../src/services/data/NotePlaces';
 import { RowMove, type MoveHost, type MoveStart } from '../../../src/modals/hub/RowMove';
 import type { FormIssue } from '../../../src/modals/form/FormIssue';
 import type { SendViewState } from '../../../src/modals/noteops/SendDialog';
+import { MovePlace } from '../helpers/movePlace';
 
 /**
  * The hub moving a row (`RowMove`) over a vault: the draft is a real
- * `RowDraft`, where the row goes is a real `SendDialog`, and the move is the
- * real send (`NoteOps.send`). The host records what it was told; a view of
- * where the row goes records what it was drawn.
+ * `RowDraft`, where the row goes is a real `SendDialog` told by real place
+ * fields (`MovePlace`), and the move is the real send (`NoteOps.send`). The
+ * host records what it was told; the view of where the row goes records
+ * what it was drawn.
  */
 
 const FILE = 'note.md';
@@ -50,11 +52,11 @@ async function open(lines: string[] = NOTE, start: MoveStart = 'here', files: Re
         edited: vi.fn(),
     };
     const move = new RowMove(preview, start, { settings: DEFAULT_SETTINGS, unit: '    ', ops, host });
-    const drawn: SendViewState[] = [];
-    move.show({ render: (state) => { drawn.push(state); } });
+    const place = new MovePlace(move);
+    const drawn = place.drawn;
     await settle();
     return {
-        session, move, host, said, refused, drawn, row, preview,
+        session, move, place, host, said, refused, drawn, row, preview,
         lines: () => contents.get(FILE)!.split('\n'),
         file: (path: string) => contents.get(path)?.split('\n'),
         lastSaid: () => said[said.length - 1].map(issue => issue.text),
@@ -91,7 +93,7 @@ describe('opening', () => {
     it('the view drawn later is drawn what the move says now', async () => {
         const m = await open();
         const later: SendViewState[] = [];
-        m.move.show({ render: (state) => { later.push(state); } });
+        m.move.show({ render: (state) => { later.push(state); }, readAgain: () => { } });
         expect(later).toEqual([m.drawn[m.drawn.length - 1]]);
     });
 });
@@ -107,7 +109,7 @@ describe('where the row stands', () => {
 
     it('another heading of the note is a move', async () => {
         const m = await open();
-        m.move.fieldsChanged({ ...m.move.initial, heading: 'Done' });
+        m.place.change({ ...m.move.initial, heading: 'Done' });
         await settle();
         expect(m.move.canWrite()).toBe(true);
         expect(m.noteSays()).not.toContainEqual(['info', t('modal.send.samePlace')]);
@@ -141,7 +143,7 @@ describe('the move', () => {
     it('writes the draft where the fields name in one send, and closes the hub', async () => {
         const m = await open();
         m.move.put({ content: 'Renamed' });
-        m.move.fieldsChanged({ ...m.move.initial, heading: 'Done' });
+        m.place.change({ ...m.move.initial, heading: 'Done' });
         await settle();
         m.move.write();
         expect(m.move.writing()).toBe(true);
@@ -155,7 +157,7 @@ describe('the move', () => {
     it('to another note carries the draft there', async () => {
         const m = await open(NOTE, 'here', { 'Plan.md': ['# Tasks', ''] });
         m.move.put({ content: 'Renamed' });
-        m.move.fieldsChanged({ note: { text: 'Plan', picked: 'Plan.md' }, heading: 'Tasks' });
+        m.place.change({ note: { text: 'Plan', picked: 'Plan.md' }, heading: 'Tasks' });
         await settle();
         m.move.write();
         await vi.waitFor(() => expect(m.host.close).toHaveBeenCalled());
@@ -166,7 +168,7 @@ describe('the move', () => {
     it('not made keeps the draft, says why above the write, and may be asked again', async () => {
         const m = await open();
         m.move.put({ content: 'Renamed' });
-        m.move.fieldsChanged({ ...m.move.initial, heading: 'Done' });
+        m.place.change({ ...m.move.initial, heading: 'Done' });
         await settle();
         // The send answers as one the operations refused.
         const send = vi.spyOn(NoteOps.prototype, 'send').mockResolvedValueOnce({ kind: 'not-done', why: 'refused here' });
@@ -185,7 +187,7 @@ describe('the row changed outside', () => {
     it('keeps the draft and asks no move, why said above the write, as the index\'s row is compared, not the telling', async () => {
         const m = await open();
         m.move.put({ content: 'Renamed' });
-        m.move.fieldsChanged({ ...m.move.initial, heading: 'Done' });
+        m.place.change({ ...m.move.initial, heading: 'Done' });
         await settle();
         m.move.follow(m.session.index.getTask(m.row.id));
         expect(m.move.canWrite()).toBe(true);
@@ -198,7 +200,7 @@ describe('the row changed outside', () => {
 
     it('lost: the same, said as lost', async () => {
         const m = await open();
-        m.move.fieldsChanged({ ...m.move.initial, heading: 'Done' });
+        m.place.change({ ...m.move.initial, heading: 'Done' });
         await settle();
         m.move.follow(undefined);
         expect(m.move.canWrite()).toBe(false);
@@ -211,7 +213,7 @@ describe('what the row inherits while the fields name another note', () => {
         const lines = ['---', 'tv-color: red', '---', '# Tasks', '- [ ] Row', '    - [ ] Child', ''];
         const m = await open(lines, 'here', { 'Plan.md': ['---', 'tv-color: blue', '---', '# Tasks', ''] });
         expect(m.move.task().cascadeContext).toMatchObject({ color: 'red' });
-        m.move.fieldsChanged({ note: { text: 'Plan', picked: 'Plan.md' }, heading: 'Tasks' });
+        m.place.change({ note: { text: 'Plan', picked: 'Plan.md' }, heading: 'Tasks' });
         await settle();
 
         expect(m.move.canWrite()).toBe(true);
@@ -224,7 +226,7 @@ describe('what the row inherits while the fields name another note', () => {
 describe('whether there is a change to lose', () => {
     it('the fields alone moved to another note: a change', async () => {
         const m = await open(NOTE, 'here', { 'Plan.md': ['# Tasks', ''] });
-        m.move.fieldsChanged({ note: { text: 'Plan', picked: 'Plan.md' }, heading: 'Tasks' });
+        m.place.change({ note: { text: 'Plan', picked: 'Plan.md' }, heading: 'Tasks' });
         await settle();
         expect(m.move.task().content).toBe('Row');
         expect(m.move.changed()).toBe(true);
@@ -240,12 +242,12 @@ describe('whether there is a change to lose', () => {
     it('both changed and put back as they opened: none', async () => {
         const m = await open(NOTE, 'here', { 'Plan.md': ['# Tasks', ''] });
         m.move.put({ content: 'Renamed' });
-        m.move.fieldsChanged({ note: { text: 'Plan', picked: 'Plan.md' }, heading: 'Done' });
+        m.place.change({ note: { text: 'Plan', picked: 'Plan.md' }, heading: 'Done' });
         await settle();
         expect(m.move.changed()).toBe(true);
 
         m.move.put({ content: 'Row' });
-        m.move.fieldsChanged({ ...m.move.initial });
+        m.place.change({ ...m.move.initial });
         await settle();
         expect(m.move.changed()).toBe(false);
     });
@@ -254,9 +256,9 @@ describe('whether there is a change to lose', () => {
 describe('throwing it away', () => {
     it('is the host\'s leave; a field changed back to where it opened leaves nothing to lose', async () => {
         const m = await open();
-        m.move.fieldsChanged({ ...m.move.initial, heading: 'Done' });
+        m.place.change({ ...m.move.initial, heading: 'Done' });
         expect(m.move.changed()).toBe(true);
-        m.move.fieldsChanged({ ...m.move.initial });
+        m.place.change({ ...m.move.initial });
         expect(m.move.changed()).toBe(false);
         m.move.discard();
         expect(m.host.leave).toHaveBeenCalledTimes(1);

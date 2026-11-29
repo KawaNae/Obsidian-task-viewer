@@ -3,15 +3,16 @@ import { t } from '../../i18n';
 import type { FieldFocus } from '../../utils/FieldFocus';
 import { placeFocus } from '../../views/sharedUI/FocusPlacement';
 import { takesTyped } from '../../views/sharedUI/PressCommit';
-import { IssueBoard } from '../form/FormIssue';
-import { SendFields } from '../noteops/SendFields';
-import type { SendSurface, SendViewState } from '../noteops/SendDialog';
+import { SendCandidates } from '../noteops/SendCandidates';
+import type { SendViewState } from '../noteops/SendDialog';
+import type { PlaceFieldsHost } from '../place/PlaceFields';
+import { PlacePane } from '../place/PlacePane';
 import { PlaceShown, type ShownPlace } from '../place/PlaceShown';
 import type { HubPlace } from './HubHost';
-import type { MoveStart, RowMove } from './RowMove';
+import type { MoveStart, MoveView, RowMove } from './RowMove';
 
-/** What the place asks of a move the hub is in: what its fields open with, and what they tell it. */
-export type PlaceMove = Pick<RowMove, 'initial' | 'fieldsChanged' | 'check' | 'submit' | 'show'>;
+/** What the place asks of a move the hub is in: what its fields open with, whom they tell what they name, and what it draws. */
+export type PlaceMove = Pick<RowMove, 'initial' | 'check' | 'submit' | 'show'> & PlaceFieldsHost;
 
 /** What the place of a row reads, and what it asks, of the hub's host (`RowHost`). */
 export interface RowPlaceHost {
@@ -28,12 +29,13 @@ export interface RowPlaceHost {
  * while the hub moves it. Out of a move it is the place shown with no field
  * (`PlaceShown`), with a button at the end of the note's row that begins a
  * move, named as the card menu's item that moves the row; a hub on a row
- * read only has no button. In a move its group is the destination's fields
- * and the values offered (`SendFields`), drawn as the move's send says
- * (`SendSurface`), what is said of the note and the heading under them; the
- * parent's row is not there, since a move takes the row from under its
- * parent. What the send says of the move as a whole is the host's to say,
- * above the write.
+ * read only has no button. In a move its group is the place's fields
+ * (`PlacePane`), which tell the move what they name, and after them the
+ * values offered (`SendCandidates`): drawn as the move's send says
+ * (`MoveView`), what is said of the note and the heading under the fields,
+ * an Enter in them the move's write. The parent's row is not there, since a
+ * move takes the row from under its parent. What the send says of the move
+ * as a whole is the host's to say, above the write.
  *
  * Which of the two it is, it reads from the host each time it is refreshed.
  * Coming out of a move, the focus goes to the button. Going into one, the
@@ -42,14 +44,12 @@ export interface RowPlaceHost {
  * it once all of it is drawn (`HubForm.focusPlace`), on the field
  * {@link focus} answers.
  */
-export class RowPlace implements HubPlace, SendSurface {
+export class RowPlace implements HubPlace, MoveView {
     private readonly shown: PlaceShown;
     /** The button that begins a move; null on a row read only. */
     private readonly moveButton: HTMLButtonElement | null;
-    /** The move's fields, while the hub is in one. */
-    private editing: { move: PlaceMove; fields: SendFields; issues: IssueBoard<'note' | 'heading'> } | null = null;
-    /** The field the first error is said under, as last drawn. */
-    private errorAt: 'note' | 'heading' | null = null;
+    /** The move's fields and the values it offers, while the hub is in one. */
+    private editing: { move: PlaceMove; pane: PlacePane; candidates: SendCandidates } | null = null;
     private enabled = true;
 
     /** Build the group at the end of `parent`, the form's basic tab; with a button to move the row when it is `movable`. */
@@ -72,13 +72,13 @@ export class RowPlace implements HubPlace, SendSurface {
 
     /** In a move, the field the first error is said under, else the note; none out of one. */
     focus(): FieldFocus<HTMLElement> | null {
-        return this.editing?.fields.focus(this.errorAt ?? 'note') ?? null;
+        return this.editing?.pane.focus() ?? null;
     }
 
     setEnabled(enabled: boolean): void {
         this.enabled = enabled;
         if (this.moveButton) this.moveButton.disabled = !enabled;
-        this.editing?.fields.setEnabled(enabled);
+        this.editing?.pane.setEnabled(enabled);
     }
 
     refresh(): void {
@@ -90,36 +90,38 @@ export class RowPlace implements HubPlace, SendSurface {
         if (!this.editing) this.shown.refresh();
     }
 
-    /** The move's send as it is now: the note's headings and the values offered, and what is said of the note and the heading. */
+    /**
+     * The move's send as it is now: the note's headings and what is said of
+     * the note and the heading, under the fields, and the values offered.
+     * What is of the move as a whole the host says above the write.
+     */
     render(state: SendViewState): void {
         const editing = this.editing;
         if (!editing) return;
-        editing.fields.render(state);
         const ofFields = state.issues.filter(issue => issue.at === 'note' || issue.at === 'heading')
             .map(issue => ({ ...issue, at: issue.at as 'note' | 'heading' }));
-        editing.issues.set('send', ofFields);
-        this.errorAt = ofFields.find(issue => issue.tone === 'error')?.at ?? null;
+        editing.pane.render({ headings: state.headings, issues: ofFields });
+        editing.candidates.render(state.candidates);
     }
 
-    /** The shown place gives way to the move's fields. */
+    /** Have the move's fields read what they hold again. */
+    readAgain(): void {
+        this.editing?.pane.readAgain();
+    }
+
+    /** The shown place gives way to the move's fields, which read what they open on. */
     private enter(move: PlaceMove): void {
-        const fields = new SendFields(this.app, this.shown.el.parentElement!, {
+        const parent = this.shown.el.parentElement!;
+        const pane = new PlacePane(this.app, parent, {
             initial: move.initial,
-            groupClass: 'task-hub__place',
-            onChange: (ask) => move.fieldsChanged(ask),
+            host: move,
+            says: 'host',
             onEnter: () => move.submit(),
-            onCheck: (key, checked) => move.check(key, checked),
         });
-        this.shown.el.replaceWith(fields.group);
-        // Only what is of the note and of the heading is said here, each under
-        // its field; what is of the move as a whole the host says above the write.
-        const issues = new IssueBoard<'note' | 'heading'>({
-            field: (at) => fields.slot(at),
-            form: fields.group,
-        });
-        this.editing = { move, fields, issues };
-        this.errorAt = null;
-        fields.setEnabled(this.enabled);
+        this.shown.el.replaceWith(pane.el);
+        const candidates = new SendCandidates(parent, pane.el, (key, checked) => move.check(key, checked));
+        this.editing = { move, pane, candidates };
+        pane.setEnabled(this.enabled);
         move.show(this);
     }
 
@@ -127,14 +129,15 @@ export class RowPlace implements HubPlace, SendSurface {
     private leave(): void {
         const editing = this.editing!;
         this.editing = null;
-        this.errorAt = null;
         editing.move.show(null);
-        editing.fields.group.replaceWith(this.shown.el);
-        editing.fields.remove();
+        editing.pane.dispose();
+        editing.pane.el.replaceWith(this.shown.el);
+        editing.candidates.remove();
         if (this.moveButton) placeFocus({ to: this.moveButton });
     }
 
     dispose(): void {
         this.editing?.move.show(null);
+        this.editing?.pane.dispose();
     }
 }

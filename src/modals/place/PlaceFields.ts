@@ -6,39 +6,44 @@ import { LastAnswer } from '../form/LastAnswer';
 import { DestinationText } from '../noteops/DestinationText';
 
 /**
- * The place fields of a hub on a task not written yet: a note and where in
- * it (a heading's section, or the note's end) the task is made. This is
- * their logic, apart from the DOM: what they name, told to the hub's host,
- * and what is said under them. What they look like is the place's group
- * of the form's basic tab (`PlacePane`).
+ * The place fields of a hub: a note and where in it (a heading's section,
+ * or the note's end) the task is made, or a row moved to. This is their
+ * logic, apart from the DOM: what they name, told to the hub's host, and
+ * what is said under them. What they look like is the place's group of the
+ * form's basic tab (`PlacePane`). The hub on a task not written yet holds
+ * them, and the hub on a row while it moves the row.
  *
  * - What the destination is, is asked of the vault whenever a field
  *   changes, as they open, and when the host asks it again
  *   (`PlaceFieldsHost.read`, the fields read once with what a line put
- *   there inherits: `NotePlaces.readPlace`), and at no other time. The host is told the fields are being read at once, before
- *   the answer (`reading`), so a create asked meanwhile waits for it; and
- *   then the answer to what they hold now (`answered`): the note, where in
- *   it and what a line there inherits, why they name no note, or that it
- *   could not be read (a read that fails or throws). Each `reading` is followed by one answer to what the
- *   fields hold then, unless a later `reading` came first: an asking a
- *   later one came after hands on nothing, its read answered or failed,
- *   and the later one answers. The host waits on this.
+ *   there inherits: `NotePlaces.readPlace`), and at no other time. The
+ *   host is told the fields are being read at once, before the answer
+ *   (`reading`), so a create asked meanwhile waits for it; and then the
+ *   answer to what they hold now (`answered`): the note, where in it and
+ *   what a line there inherits, why they name no note, or that it could
+ *   not be read (a read that fails or throws). Each `reading` is followed
+ *   by one answer to what the fields hold then, unless a later `reading`
+ *   came first: an asking a later one came after hands on nothing, its
+ *   read answered or failed, and the later one answers. The host waits on
+ *   this.
  * - The note and the heading go as they are named, a heading by the name
  *   more than once too: whether the task has one place there is the host's
  *   to find, as it reads the place.
- * - Under the fields, unless the host says what is said there of the
- *   answers it is told, only what is wrong or to be warned of is said: a name
- *   no note can have, more than one note by the name, more than one heading
- *   by the name; a note made, the folder made with it, notes by its name in
- *   other folders, a note the views do not show. Which note and where in it
- *   the task goes is said by the line above the create, which is in sight
- *   from either tab; the empty note field is asked for there too.
+ * - What is said under the fields is theirs ({@link PlaceFields.state}),
+ *   unless the host says it, of the answers it is told (the move does, as
+ *   its send says it). Of their own, only what is wrong or to be warned of
+ *   is said: a name no note can have, more than one note by the name, more
+ *   than one heading by the name; a note made, the folder made with it,
+ *   notes by its name in other folders, a note the views do not show.
+ *   Which note and where in it the task goes is said by the line above the
+ *   create, which is in sight from either tab; the empty note field is
+ *   asked for there too.
  * - A note not there yet has no headings to choose from, and nothing is said
  *   under the fields of its headings or of whether the views read it,
  *   whatever lines it is to be made of (a daily note's template): what those
  *   lines say of where the task goes is said by the line above the create.
- * - An Enter in a field does nothing: what the fields name is told as it is
- *   typed.
+ * - An Enter in a field is not theirs: the hub that holds them says what it
+ *   does (`PlacePaneOptions.onEnter`).
  */
 
 /** What the fields' issues are said of: the note field, or the heading field. */
@@ -70,7 +75,7 @@ export class PlaceFields {
     private readonly answer = new LastAnswer<PlaceRead | null>();
     private disposed = false;
 
-    /** @param surface what draws what is said under the fields; null where the host says it, of the answers it is told */
+    /** @param surface what draws what is said under the fields; null where the host says it, of the answers it is told (`PlacePaneOptions.says`) */
     constructor(
         initial: DestinationAsk,
         private readonly host: PlaceFieldsHost,
