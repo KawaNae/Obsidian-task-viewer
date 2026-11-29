@@ -15,7 +15,7 @@ import { FocusDoc, asEl, type FocusEl } from '../helpers/focusDom';
  * fields' reads the test answers.
  */
 
-const app = { fileManager: { getNewFileParent: () => ({ path: '/' }) }, keymap: { pushScope: () => { }, popScope: () => { } }, scope: {} } as never;
+const app = { vault: { on: () => ({}), offref: () => { } }, fileManager: { getNewFileParent: () => ({ path: '/' }) }, keymap: { pushScope: () => { }, popScope: () => { } }, scope: {} } as never;
 
 const HERE: ShownPlace = { note: 'note.md', heading: 'Tasks', parent: 'Parent' };
 const UNNAMED: PlaceRead = { kind: 'unnamed', why: { ok: false, why: 'chars', chars: '|', at: 'name' } };

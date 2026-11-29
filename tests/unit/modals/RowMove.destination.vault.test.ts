@@ -8,6 +8,8 @@ import { NotePlaces, type DestinationAsk } from '../../../src/services/data/Note
 import { RowMove, type MoveHost } from '../../../src/modals/hub/RowMove';
 import type { FormIssue } from '../../../src/modals/form/FormIssue';
 import { MovePlace } from '../helpers/movePlace';
+import { vaultChanges } from '../../../src/modals/place/PlacePane';
+import type { SendResult } from '../../../src/services/data/NoteOps';
 
 /**
  * Where the row goes, as the hub moving it says it over a vault: for each
@@ -15,7 +17,8 @@ import { MovePlace } from '../helpers/movePlace';
  * under the heading, what is said above [Move], and whether [Move] may be
  * pressed. The vault's reads may be held, and made to fail: while what the
  * fields hold now is read, what the last answer said stays and [Move] is
- * not pressed.
+ * not pressed. With `listen`, the fields read again as the vault tells
+ * of a change, as the hub's do.
  */
 
 const FILE = 'Projects/note.md';
@@ -34,8 +37,8 @@ const typed = (text: string, heading = 'Tasks'): DestinationAsk => ({ note: { te
  * note it is reckoned from. While `hold` is on, each read of a note waits
  * until `release`; `failReads` makes the next reads fail.
  */
-async function open(files: Record<string, string[]> = {}) {
-    const { session } = await openLiveVault({ [FILE]: NOTE, ...files }, s => { live = s; });
+async function open(files: Record<string, string[]> = {}, opts: { listen?: boolean } = {}) {
+    const { session, contents } = await openLiveVault({ [FILE]: NOTE, ...files }, s => { live = s; });
     (session.app.fileManager as unknown as { getNewFileParent: (from: string) => TFolder }).getNewFileParent = (from) => {
         const path = from.includes('/') ? from.slice(0, from.lastIndexOf('/')) : '/';
         return Object.assign(new TFolder(), { path, name: path });
@@ -79,14 +82,15 @@ async function open(files: Record<string, string[]> = {}) {
         edited: vi.fn(),
     };
     const move = new RowMove(preview, 'here', { settings: DEFAULT_SETTINGS, unit: '    ', ops, host });
-    const place = new MovePlace(move);
+    const place = opts.listen ? new MovePlace(move, vaultChanges(session.app.vault)) : new MovePlace(move);
     const drawn = place.drawn;
     await settle();
 
     const last = () => drawn[drawn.length - 1];
     const of = (at: 'note' | 'heading') => last().issues.filter(issue => issue.at === at).map(issue => [issue.tone, issue.text]);
     return {
-        move,
+        move, ops, host, session, contents,
+        phase: () => last().phase,
         /** The fields hold `ask` now, as typed in. */
         change: async (ask: DestinationAsk) => { place.change(ask); await settle(); },
         /** The fields hold `ask` now, the read of it not answered yet. */
@@ -247,6 +251,45 @@ describe('a note that could not be read', () => {
         await m.change(typed('Other'));
         expect(m.form()).toEqual([]);
         expect(m.note()).toEqual([['warning', t('modal.destination.noteExisting', { note: 'Other.md' })]]);
+        expect(m.move.canWrite()).toBe(true);
+    });
+});
+
+describe('read again as the vault tells of a change', () => {
+    it('a new note made outside: read again as the note there is', async () => {
+        const m = await open({}, { listen: true });
+        await m.change(typed('Fresh'));
+        expect(m.note()).toEqual([['warning', t('modal.destination.noteNewByName', { note: 'Projects/Fresh.md' })]]);
+
+        await m.session.app.vault.create('Projects/Fresh.md', '# Later\n# Tasks\n');
+        await settle();
+        expect(m.note()).toEqual([['warning', t('modal.destination.noteExisting', { note: 'Projects/Fresh.md' })]]);
+        expect(m.heading()).toEqual([['warning', t(SIDE, { heading: 'Tasks' })]]);
+        expect(m.headings()).toEqual(['Later', 'Tasks']);
+        expect(m.move.canWrite()).toBe(true);
+    });
+
+    it('takes no answer while the move is under way, its own write read again meanwhile; a move not made reads the note again', async () => {
+        const m = await open({}, { listen: true });
+        await m.change(typed('Fresh'));
+        let finish: (result: SendResult) => void = () => { };
+        const placed = vi.mocked(m.host.placed).mock.calls.length;
+        vi.spyOn(m.ops, 'send').mockImplementationOnce(async () => {
+            await m.session.app.vault.create('Projects/Fresh.md', '# Tasks\n');
+            return new Promise<SendResult>(resolve => { finish = resolve; });
+        });
+        m.move.write();
+        await settle();
+
+        expect(m.phase()).toBe('sending');
+        expect(m.note()).toEqual([['warning', t('modal.destination.noteNewByName', { note: 'Projects/Fresh.md' })]]);
+        expect(vi.mocked(m.host.placed).mock.calls.length).toBe(placed);
+
+        finish({ kind: 'not-done', why: 'not moved' });
+        await settle();
+        expect(m.phase()).toBe('open');
+        expect(m.note()).toEqual([['warning', t('modal.destination.noteExisting', { note: 'Projects/Fresh.md' })]]);
+        expect(vi.mocked(m.host.placed).mock.calls.length).toBe(placed + 1);
         expect(m.move.canWrite()).toBe(true);
     });
 });

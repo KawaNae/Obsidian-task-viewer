@@ -175,6 +175,8 @@ function rig(updateTask: () => Promise<WriteAnswer> = async () => ({ written: tr
     const vault = {
         getAbstractFileByPath: (path: string) => (path in notes ? Object.assign(new TFile(), { path }) : null),
         cachedRead: async (file: TFile) => notes[file.path],
+        on: () => ({}),
+        offref: () => { },
     };
     // New notes go in Inbox, whatever note they are reckoned from.
     const app = { keymap: {}, vault, fileManager: { getNewFileParent: () => ({ path: 'Inbox' }) } } as never;

@@ -14,10 +14,15 @@ import { DestinationText } from '../noteops/DestinationText';
  * them, and the hub on a row while it moves the row.
  *
  * - What the destination is, is asked of the vault whenever a field
- *   changes, as they open, and when the host asks it again
- *   (`PlaceFieldsHost.read`, the fields read once with what a line put
- *   there inherits: `NotePlaces.readPlace`), and at no other time. The
- *   host is told the fields are being read at once, before the answer
+ *   changes, as they open, when the host asks it again, and when the vault
+ *   tells of a change to a note they may name (`VaultChanges`), and at no
+ *   other time (`PlaceFieldsHost.read`, the fields read once with what a
+ *   line put there inherits: `NotePlaces.readPlace`). A change from
+ *   outside (a note made, written, removed or renamed, by the editor, a
+ *   sync or another plugin) is read as typing what the fields hold again
+ *   is: what is typed in them stays. The changes listened to are those
+ *   that may change the answer ({@link concerns}): a note or a folder by
+ *   a name the fields or their last answer name. The host is told the fields are being read at once, before the answer
  *   (`reading`), so a create asked meanwhile waits for it; and then the
  *   answer to what they hold now (`answered`): the note, where in it and
  *   what a line there inherits, why they name no note, or that it could
@@ -60,6 +65,23 @@ export interface PlaceSurface {
     render(state: PlaceViewState): void;
 }
 
+/**
+ * A change the vault tells of (`create`, `modify`, `delete`, `rename`): the
+ * path of the note or the folder now, and before a rename.
+ */
+export interface VaultChange {
+    kind: 'create' | 'modify' | 'delete' | 'rename';
+    path: string;
+    /** The path before a rename. */
+    oldPath?: string;
+    folder: boolean;
+}
+
+/** What tells the fields of the vault's changes: listened to until the returned function is called. */
+export interface VaultChanges {
+    on(listener: (change: VaultChange) => void): () => void;
+}
+
 export interface PlaceFieldsHost {
     /** What the destination the fields name is, and what a line put there inherits (`NotePlaces.readPlace`). */
     read(ask: DestinationAsk): Promise<PlaceRead>;
@@ -74,14 +96,23 @@ export class PlaceFields {
     /** What the destination is, as last answered, null where it could not be read: an answer is taken only to the last asking. */
     private readonly answer = new LastAnswer<PlaceRead | null>();
     private disposed = false;
+    /** Stop listening to the vault's changes. */
+    private readonly unlisten: () => void;
 
-    /** @param surface what draws what is said under the fields; null where the host says it, of the answers it is told (`PlacePaneOptions.says`) */
+    /**
+     * @param surface what draws what is said under the fields; null where the host says it, of the answers it is told (`PlacePaneOptions.says`)
+     * @param changes what tells of the vault's changes, listened to until {@link dispose}
+     */
     constructor(
         initial: DestinationAsk,
         private readonly host: PlaceFieldsHost,
         private readonly surface: PlaceSurface | null,
+        changes: VaultChanges,
     ) {
         this.ask = { ...initial };
+        this.unlisten = changes.on((change) => {
+            if (this.concerns(change)) this.lookUp();
+        });
         this.lookUp();
     }
 
@@ -111,6 +142,27 @@ export class PlaceFields {
 
     dispose(): void {
         this.disposed = true;
+        this.unlisten();
+    }
+
+    /**
+     * Whether `change` may change what the fields' answer is: a note, there
+     * or not, by the name the fields hold or the last answer named (the
+     * note, its namesakes, the notes the name points at), whose being there,
+     * lines or path the answer is read of, the notes by its name elsewhere
+     * among them; or a folder holding one of the notes the last answer named,
+     * or on the path of the note it makes. A note is told by its name alone,
+     * case and normalization aside, as the note field finds a note by it.
+     */
+    private concerns(change: VaultChange): boolean {
+        const paths = change.oldPath === undefined ? [change.path] : [change.path, change.oldPath];
+        const read = this.answer.value;
+        if (change.folder) {
+            const notes = pathsOf(read).map(folded);
+            return paths.some(folder => notes.some(note => note.startsWith(`${folded(folder)}/`)));
+        }
+        const names = new Set([nameOf(this.ask.note.picked ?? this.ask.note.text), ...pathsOf(read).map(nameOf)]);
+        return paths.some(path => /\.md$/i.test(path) && names.has(nameOf(path)));
     }
 
     /** Tell the host the fields are being read, and ask what they name; the answer is taken only if no asking came after. */
@@ -136,6 +188,24 @@ export class PlaceFields {
             return null;
         }
     }
+}
+
+/** The paths of the notes `read` names: the note, there or to be made, and its namesakes; the notes a name points at. */
+function pathsOf(read: PlaceRead | null): string[] {
+    if (read === null || read.kind === 'unnamed') return [];
+    if (read.kind === 'ambiguous') return read.files.map(file => file.path);
+    return read.kind === 'new' ? [read.path, ...read.namesakes.map(file => file.path)] : [read.path];
+}
+
+/** The name of the note a path, or a note field's text, names: its last part, without `.md`, case and normalization aside. */
+function nameOf(text: string): string {
+    const name = text.trim().replace(/\.md$/i, '').trim();
+    return folded(name.slice(name.lastIndexOf('/') + 1));
+}
+
+/** A name or a path as compared with another: case and normalization aside, as the note field compares them. */
+function folded(text: string): string {
+    return text.normalize('NFC').toLowerCase();
 }
 
 /** What the host is told of `read`: the note, where in it and what a line there inherits, why the fields name no note, or that it could not be read. */

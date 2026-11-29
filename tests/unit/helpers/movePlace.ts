@@ -1,7 +1,10 @@
-import { PlaceFields } from '../../../src/modals/place/PlaceFields';
+import { PlaceFields, type VaultChanges } from '../../../src/modals/place/PlaceFields';
 import type { MoveView, RowMove } from '../../../src/modals/hub/RowMove';
 import type { SendViewState } from '../../../src/modals/noteops/SendDialog';
 import type { DestinationAsk } from '../../../src/services/data/NotePlaces';
+
+/** Changes of a vault that tells of none. */
+export const NO_CHANGES: VaultChanges = { on: () => () => { } };
 
 /**
  * The fields of where a moved row goes, as the hub's place holds them while
@@ -14,8 +17,9 @@ export class MovePlace implements MoveView {
     readonly drawn: SendViewState[] = [];
     private readonly fields: PlaceFields;
 
-    constructor(readonly move: RowMove) {
-        this.fields = new PlaceFields(move.initial, move, null);
+    /** @param changes what tells the fields of the vault's changes; none, nothing does */
+    constructor(readonly move: RowMove, changes: VaultChanges = NO_CHANGES) {
+        this.fields = new PlaceFields(move.initial, move, null, changes);
         move.show(this);
     }
 

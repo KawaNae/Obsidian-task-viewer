@@ -4,6 +4,7 @@ import type { TFile } from 'obsidian';
 import type { HubForm } from '../../../src/modals/hub/HubHost';
 import { PlaceFields, type PlaceViewState } from '../../../src/modals/place/PlaceFields';
 import { draftHostOf } from '../../../src/modals/hub/TaskHubPanel';
+import { vaultChanges } from '../../../src/modals/place/PlacePane';
 import { CreatePlaces, type CreatePlace } from '../../../src/services/data/CreatePlaces';
 import { NotePlaces } from '../../../src/services/data/NotePlaces';
 import type { IndexRefusal } from '../../../src/services/core/RefusalClause';
@@ -100,7 +101,7 @@ async function rig(files: Record<string, string>, place: (p: CreatePlaces) => Cr
 
     // As the panel builds the hub: the fields first, the form bound, then the host attached.
     const states: PlaceViewState[] = [];
-    const fields = new PlaceFields(opens!.initial, opens!.host, { render: (state) => { states.push(state); } });
+    const fields = new PlaceFields(opens!.initial, opens!.host, { render: (state) => { states.push(state); } }, vaultChanges(session.app.vault));
     host.bind(form);
     host.attach(panel);
 
@@ -113,7 +114,7 @@ async function rig(files: Record<string, string>, place: (p: CreatePlaces) => Cr
         }
     };
     return {
-        contents, host, form, panel, told, fields, refusals,
+        contents, host, form, panel, told, fields, refusals, session,
         holdReads: () => { hold = true; },
         failReads: (count: number) => { failing = count; },
         reads: () => reads,
@@ -330,5 +331,52 @@ describe('the hub on a daily note not there yet, made of its day\'s template', (
         r.host.create();
         await r.release();
         expect(r.contents.get(NOTE)).toBe('## Tasks\n- tv-color:: green\n- [ ] \n');
+    });
+});
+
+describe('the place read again as the vault tells of a change', () => {
+    it('a daily note not there made outside: read as the note there is, its heading\'s place and what it gives, and created under it', async () => {
+        const r = await rig({}, p => p.dailyNote(DAY));
+        await r.release();
+        expect(r.under().issues).toEqual([{ at: 'note', tone: 'warning', text: t('modal.newTask.noteNew') }]);
+        expect(r.form.place.at(-1)).toEqual([{ at: 'form', tone: 'info', text: t('modal.newTask.toNew', { note: NOTE, heading: 'Tasks' }) }]);
+
+        await r.session.app.vault.create(NOTE, '');
+        await r.release();
+        const file = r.session.app.vault.getAbstractFileByPath(NOTE) as TFile;
+        await r.session.app.vault.process(file, () => '## Tasks\n- tv-color:: green\n## Later\n');
+        await r.release();
+
+        expect(r.under()).toEqual({ headings: ['Tasks', 'Later'], issues: [] });
+        expect(r.form.place.at(-1)).toEqual([{ at: 'form', tone: 'info', text: t('modal.newTask.toHead', { note: NOTE, heading: 'Tasks' }) }]);
+        expect(r.host.task().cascadeContext).toEqual({ color: 'green' });
+        r.host.create();
+        await r.release();
+        expect(r.contents.get(NOTE)).toBe('## Tasks\n- tv-color:: green\n- [ ] \n## Later\n');
+    });
+
+    it('the note named written outside: what it gives read again, what was given kept', async () => {
+        const r = await rig(VAULT, p => p.dailyNote(DAY));
+        await r.release();
+        r.type('other');
+        await r.release();
+        expect(r.host.task().cascadeContext).toEqual({ color: 'blue' });
+
+        const file = r.session.app.vault.getAbstractFileByPath('other.md') as TFile;
+        await r.session.app.vault.process(file, () => '---\ntv-color: red\n---\n## Tasks\n');
+        await r.release();
+        expect(r.host.task()).toMatchObject({ file: 'other.md', cascadeContext: { color: 'red' } });
+    });
+
+    it('reads nothing again for a change to another note', async () => {
+        const r = await rig(VAULT, p => p.dailyNote(DAY));
+        await r.release();
+        const states = r.fields.state();
+        r.told.length = 0;
+        const file = r.session.app.vault.getAbstractFileByPath('other.md') as TFile;
+        await r.session.app.vault.process(file, () => '## Tasks\n');
+        await r.release();
+        expect(r.told).toEqual([]);
+        expect(r.fields.state()).toEqual(states);
     });
 });

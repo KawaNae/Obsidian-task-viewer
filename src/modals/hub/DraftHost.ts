@@ -42,13 +42,14 @@ export interface DraftHostDeps {
  *   in the place anew (`withPlace`): what it inherits changes, what it was
  *   given stays. A create is not offered until the place has answered, nor
  *   where the task cannot go.
- * - The place fields tell each time they are typed in (`reading`) and then
+ * - The place fields tell each time they are read (`reading`) and then
  *   the answer to what they hold now (`answered`), which comes without fail.
  *   An answer naming a note is the place `fromDestination` makes of it by
  *   the place the hub opened on, so an answer in that note is that note
  *   still, a daily note made of its day's template, and what the answer
- *   read of it is taken, unless it is the place the draft is in already,
- *   read or being read again. An answer naming no note, or
+ *   read of it is taken, of the place the draft is in already too: the
+ *   fields read it again as the note changes under them, and an asking of
+ *   the place still under way is not taken. An answer naming no note, or
  *   saying the fields could not be read, leaves the draft in no place, says
  *   why above the create, and offers no create. Moving takes back why a
  *   create was refused: that was of the place left. A place moved to that
@@ -98,7 +99,7 @@ export class DraftHost implements PanelHost {
     private asked = 0;
     /** The asking last done with, answered or failed: one after it is still under way. */
     private settled = 0;
-    /** The place fields were typed in, and their answer is yet to come. */
+    /** The place fields are being read, and their answer is yet to come. */
     private fieldsReading = false;
     /**
      * The create under way, from its press until it is written or found not
@@ -213,7 +214,7 @@ export class DraftHost implements PanelHost {
     /**
      * Whether a create's write is under way. It is made once nothing is being
      * read, so no asking of the place ends during it; what the fields tell
-     * then is not taken.
+     * then (read again as the write changes the note) is not taken.
      */
     private writing(): boolean {
         return this.making?.writing === true;
@@ -357,17 +358,19 @@ export class DraftHost implements PanelHost {
         else if (!this.place) this.form?.sayPlace(noPlaceIssues(NO_NOTE));
     }
 
-    /** The place fields were typed in: their answer is waited for. Nothing is taken while a write is under way. */
+    /** The place fields are being read: their answer is waited for. Nothing is taken while a write is under way. */
     reading(): void {
         if (this.writing() || this.closed) return;
         this.fieldsReading = true;
     }
 
     /**
-     * The place fields' answer to what they hold now: the draft moves to the
-     * place it names, as the answer read it, unless it is there already, or
-     * to no place. Nothing is taken while a write is under way (the fields
-     * are shut, and no answer is to come), nor once the hub closed.
+     * The place fields' answer to what they hold now: the draft is put in
+     * the place it names, as the answer read it, the place it is in already
+     * too (the note may have changed under it), or in no place. Nothing is
+     * taken while a write is under way (the fields are shut, but read again
+     * as the write changes the note: a write refused has the place read
+     * again), nor once the hub closed.
      */
     answered(answer: PlaceAnswer): void {
         if (this.writing() || this.closed) return;
@@ -379,15 +382,10 @@ export class DraftHost implements PanelHost {
         }
         const next = this.deps.places.fromDestination(answer.place.to, this.openedOn ?? undefined);
         const moved = this.place === null || !samePlace(next, this.place);
-        if (!moved && (this.read !== null || this.waiting())) {
-            this.form?.showDraft();
-            this.readDone();
-            return;
-        }
         this.place = next;
         // Moving takes back why a create was refused: that was of the place left.
         if (moved) this.form?.sayWrite(null);
-        // No asking still under way is taken: it is of the place left, or of this one before the fields read it.
+        // No asking still under way is taken: it is of the place left, or of this one, read before the fields read it.
         this.settled = ++this.asked;
         this.take(next, answer.place);
     }

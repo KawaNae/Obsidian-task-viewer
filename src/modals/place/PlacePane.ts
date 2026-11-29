@@ -1,10 +1,10 @@
-import type { App } from 'obsidian';
+import { TFolder, type App, type TAbstractFile } from 'obsidian';
 import type { DestinationAsk } from '../../services/data/NotePlaces';
 import type { FieldFocus } from '../../utils/FieldFocus';
 import { IssueBoard } from '../form/FormIssue';
 import { DestinationField } from '../noteops/DestinationField';
 import type { HubPlace } from '../hub/HubHost';
-import { PlaceFields, type PlaceField, type PlaceFieldsHost, type PlaceSurface, type PlaceViewState } from './PlaceFields';
+import { PlaceFields, type PlaceField, type PlaceFieldsHost, type PlaceSurface, type PlaceViewState, type VaultChange, type VaultChanges } from './PlaceFields';
 
 /** The fields in the order they stand. */
 const PLACE_FIELDS: readonly PlaceField[] = ['note', 'heading'];
@@ -64,7 +64,7 @@ export class PlacePane implements HubPlace, PlaceSurface {
 
         // What the fields show as they open, not the options they were built
         // from: the logic asks of what the user sees, by construction.
-        this.fields = new PlaceFields(this.field.ask(), opts.host, opts.says === 'host' ? null : this);
+        this.fields = new PlaceFields(this.field.ask(), opts.host, opts.says === 'host' ? null : this, vaultChanges(app.vault));
     }
 
     focus(): FieldFocus<HTMLElement> {
@@ -93,4 +93,22 @@ export class PlacePane implements HubPlace, PlaceSurface {
         this.field.offerHeadings(state.headings);
         this.issues.set('place', state.issues);
     }
+}
+
+/** The vault's changes to its notes and folders, as the place fields listen to them. */
+export function vaultChanges(vault: App['vault']): VaultChanges {
+    return {
+        on(listener) {
+            const tell = (kind: VaultChange['kind'], file: TAbstractFile, oldPath?: string) => {
+                listener({ kind, path: file.path, ...(oldPath !== undefined && { oldPath }), folder: file instanceof TFolder });
+            };
+            const refs = [
+                vault.on('create', (file) => tell('create', file)),
+                vault.on('modify', (file) => tell('modify', file)),
+                vault.on('delete', (file) => tell('delete', file)),
+                vault.on('rename', (file, oldPath) => tell('rename', file, oldPath)),
+            ];
+            return () => refs.forEach(ref => vault.offref(ref));
+        },
+    };
 }

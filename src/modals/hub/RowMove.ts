@@ -341,7 +341,9 @@ export class RowMove implements HubDraft, SendHost, SendSurface, PlaceFieldsHost
         return this.deps.ops.readDestination(this.preview, ask);
     }
 
+    /** The fields are being read; not told the send while the move is under way, whose write the fields read again as it changes the note. */
     reading(): void {
+        if (this.sending) return;
         this.dialog.reading();
     }
 
@@ -356,9 +358,13 @@ export class RowMove implements HubDraft, SendHost, SendSurface, PlaceFieldsHost
      * throws, as a place not read. Nor is one asked to a place the draft
      * waits to be filled for until the source goes back: the send is not
      * told, and stays waiting for the answer, what the last said kept.
+     * None is taken while the move is under way: the fields are read again
+     * as its own write changes the note, and filling the draft then would
+     * show another draft than the one sent. A move not made has the fields
+     * read again (`SendDialog.send`).
      */
     answered(answer: PlaceAnswer): void {
-        if (this.disposed) return;
+        if (this.disposed || this.sending) return;
         const place = MovePlans.placeOf(answer.kind === 'to' ? { kind: 'to', place: this.madeOf(answer.place) } : answer);
         if (!place || answer.kind !== 'to') {
             this.fillRefused = null;

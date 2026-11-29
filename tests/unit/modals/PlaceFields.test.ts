@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { TFile } from 'obsidian';
 import { t } from '../../../src/i18n';
-import { PlaceFields, type PlaceFieldsHost, type PlaceViewState } from '../../../src/modals/place/PlaceFields';
+import { PlaceFields, type PlaceFieldsHost, type PlaceViewState, type VaultChange, type VaultChanges } from '../../../src/modals/place/PlaceFields';
 import type { DestinationAsk, NoteDestination, PlaceFound, PlaceRead } from '../../../src/services/data/NotePlaces';
 
 /**
@@ -54,6 +54,25 @@ const typed = (text: string) => ({ text, picked: null });
 const EMPTY: PlaceRead = { kind: 'unnamed', why: { ok: false, why: 'empty', at: 'name' } };
 const CHARS: PlaceRead = { kind: 'unnamed', why: { ok: false, why: 'chars', chars: '|', at: 'name' } };
 
+/** A vault's changes the test tells of (`tell`), and whether the fields listen to them. */
+function changesOf() {
+    const listeners = new Set<(change: VaultChange) => void>();
+    const changes: VaultChanges = {
+        on: (listener) => {
+            listeners.add(listener);
+            return () => { listeners.delete(listener); };
+        },
+    };
+    return {
+        changes,
+        tell: (change: Omit<VaultChange, 'folder'> & { folder?: boolean }) => listeners.forEach(fn => fn({ folder: false, ...change })),
+        listening: () => listeners.size,
+    };
+}
+
+/** Changes of a vault that tells of none. */
+const NO_CHANGES: VaultChanges = { on: () => () => { } };
+
 /**
  * Fields on `initial`, the host's readings left to the test to answer, and
  * what the host was told in one list, in the order it was told: `reading`
@@ -75,9 +94,10 @@ function setUp(initial: DestinationAsk = { note: typed(''), heading: 'Tasks' }) 
         reading: vi.fn(() => { told.push('reading'); }),
         answered: vi.fn((answer) => { told.push(answer); }),
     };
-    const fields = new PlaceFields(initial, host, { render: (state) => { states.push(state); } });
+    const vault = changesOf();
+    const fields = new PlaceFields(initial, host, { render: (state) => { states.push(state); } }, vault.changes);
     return {
-        fields, asks, host, told,
+        fields, asks, host, told, vault,
         state: () => states[states.length - 1],
         /** Answer the last asking of the destination. */
         answer: (read: PlaceRead) => asks[asks.length - 1].answer(read),
@@ -150,7 +170,7 @@ describe('answering', () => {
             read: () => new Promise<PlaceRead>((resolve) => { answer = resolve; }),
             reading: () => { },
             answered,
-        }, null);
+        }, null, NO_CHANGES);
         answer(CHARS);
         await vi.waitFor(() => expect(answered).toHaveBeenCalledWith(CHARS));
     });
@@ -209,7 +229,7 @@ describe('answering', () => {
             reading: () => { told.push('reading'); },
             answered: (answer) => { told.push(answer); },
         };
-        new PlaceFields({ note: typed('Plan'), heading: '' }, host, { render: () => { } });
+        new PlaceFields({ note: typed('Plan'), heading: '' }, host, { render: () => { } }, NO_CHANGES);
         await Promise.resolve();
         await Promise.resolve();
 
@@ -246,6 +266,117 @@ describe('answering', () => {
 
         expect(h.state()).toBe(before);
         expect(h.told).toEqual(['reading']);
+    });
+});
+
+describe('read again as the vault changes', () => {
+    it('reads the note it answered again as it is written, telling the host it is reading first, what the fields hold kept', async () => {
+        const h = await answered(place(), { note: typed('Plan'), heading: 'Tasks' });
+        h.vault.tell({ kind: 'modify', path: 'Plan.md' });
+
+        expect(h.told).toEqual(['reading', expect.anything(), 'reading']);
+        expect(h.asks.map(one => one.ask)).toEqual([{ note: typed('Plan'), heading: 'Tasks' }, { note: typed('Plan'), heading: 'Tasks' }]);
+        await h.answer(place({ headings: ['Tasks', 'Done', 'Later'], inherits: { color: 'red' } }));
+        expect(h.told.at(-1)).toEqual({ kind: 'to', place: expect.objectContaining({ inherits: { color: 'red' } }) });
+        expect(h.state().headings).toEqual(['Tasks', 'Done', 'Later']);
+    });
+
+    it('answers the note there once one is made where it answered a note to make, the warning taken back', async () => {
+        const made = place({ kind: 'new', path: 'Inbox/A.md' });
+        const h = await answered(made, { note: { text: 'A', picked: 'Inbox/A.md' }, heading: 'Tasks' });
+        expect(says(h.state(), 'note')).toEqual([{ text: t('modal.newTask.noteNew'), tone: 'warning' }]);
+
+        h.vault.tell({ kind: 'create', path: 'Inbox/A.md' });
+        await h.answer(place({ path: 'Inbox/A.md' }));
+
+        expect(h.told.at(-1)).toEqual({ kind: 'to', place: expect.objectContaining({ kind: 'existing', path: 'Inbox/A.md' }) });
+        expect(h.state().issues).toEqual([]);
+    });
+
+    it('reads again as a note by the name typed is made, removed or renamed in any folder, case aside: the name finds it there', async () => {
+        const h = await answered(place({ kind: 'new', path: 'Plan.md' }), { note: typed('plan'), heading: 'Tasks' });
+        h.vault.tell({ kind: 'create', path: 'Far/Away/Plan.md' });
+        expect(h.asks).toHaveLength(2);
+        await h.answer(place({ path: 'Far/Away/Plan.md' }));
+
+        h.vault.tell({ kind: 'delete', path: 'Elsewhere/PLAN.md' });
+        expect(h.asks).toHaveLength(3);
+        h.vault.tell({ kind: 'rename', path: 'Other.md', oldPath: 'Far/Away/Plan.md' });
+        expect(h.asks).toHaveLength(4);
+    });
+
+    it('reads again as a note by the name of a note picked, or the end of a path typed, is made', async () => {
+        const picked = await answered(place(), { note: { text: 'Plan', picked: 'Work/Plan.md' }, heading: '' });
+        picked.vault.tell({ kind: 'create', path: 'Home/Plan.md' });
+        expect(picked.asks).toHaveLength(2);
+
+        const byPath = await answered(place({ kind: 'new', by: 'path', path: 'Work/Plan.md' }), { note: typed('Work/Plan.md'), heading: '' });
+        byPath.vault.tell({ kind: 'create', path: 'Old/Work/Plan.md' });
+        expect(byPath.asks).toHaveLength(2);
+    });
+
+    it('reads again as a note by the name the last answer named is changed, the fields typed since', async () => {
+        const h = await answered(place({ path: 'Plan.md' }), { note: typed('Plan'), heading: 'Tasks' });
+        h.fields.fieldsChanged({ note: typed('Pla'), heading: 'Tasks' });
+        h.vault.tell({ kind: 'modify', path: 'Plan.md' });
+
+        expect(h.asks).toHaveLength(3);
+        expect(h.asks[2].ask).toEqual({ note: typed('Pla'), heading: 'Tasks' });
+    });
+
+    it('reads again as one of the notes a name points at goes, or one more comes', async () => {
+        const files = [Object.assign(new TFile(), { path: 'a/本.md' }), Object.assign(new TFile(), { path: 'b/本.md' })];
+        const h = await answered({ kind: 'ambiguous', name: '本', files }, { note: typed('本'), heading: '' });
+        h.vault.tell({ kind: 'delete', path: 'b/本.md' });
+        expect(h.asks).toHaveLength(2);
+    });
+
+    it('reads again as a folder on the path of the note to make, or holding the note answered, is made, removed or renamed', async () => {
+        const made = await answered(place({ kind: 'new', by: 'path', path: 'P/Q/A.md', folderMade: 'P' }), { note: typed('P/Q/A'), heading: '' });
+        made.vault.tell({ kind: 'create', path: 'P', folder: true });
+        expect(made.asks).toHaveLength(2);
+        await made.answer(place({ kind: 'new', by: 'path', path: 'P/Q/A.md', folderMade: 'P/Q' }));
+        made.vault.tell({ kind: 'create', path: 'p/q', folder: true });
+        expect(made.asks).toHaveLength(3);
+
+        const there = await answered(place({ path: 'Work/Plan.md' }), { note: typed('Plan'), heading: '' });
+        there.vault.tell({ kind: 'rename', path: 'Archive', oldPath: 'Work', folder: true });
+        expect(there.asks).toHaveLength(2);
+    });
+
+    it('reads nothing again for a change to another note, a file that is no note, or a folder off the path', async () => {
+        const h = await answered(place({ kind: 'new', path: 'Inbox/A.md' }), { note: typed('A'), heading: 'Tasks' });
+        h.vault.tell({ kind: 'create', path: 'Inbox/B.md' });
+        h.vault.tell({ kind: 'modify', path: 'Plan.md' });
+        h.vault.tell({ kind: 'create', path: 'Inbox/A.png' });
+        h.vault.tell({ kind: 'rename', path: 'Inbox/AB.md', oldPath: 'Inbox/AA.md' });
+        h.vault.tell({ kind: 'create', path: 'Inbox/A', folder: true });
+        h.vault.tell({ kind: 'create', path: 'Other', folder: true });
+
+        expect(h.asks).toHaveLength(1);
+        expect(h.told).toEqual(['reading', expect.anything()]);
+    });
+
+    it('hands on the answer to the last of changes that come one on another alone', async () => {
+        const h = await answered(place({ kind: 'new', path: 'Inbox/A.md' }), { note: { text: 'A', picked: 'Inbox/A.md' }, heading: 'Tasks' });
+        h.vault.tell({ kind: 'create', path: 'Inbox/A.md' });
+        h.vault.tell({ kind: 'modify', path: 'Inbox/A.md' });
+        expect(h.told.slice(2)).toEqual(['reading', 'reading']);
+
+        await h.asks[2].answer(place({ path: 'Inbox/A.md', inherits: { color: 'red' } }));
+        await h.asks[1].answer(place({ path: 'Inbox/A.md' }));
+
+        expect(h.told.slice(2)).toEqual(['reading', 'reading', { kind: 'to', place: expect.objectContaining({ inherits: { color: 'red' } }) }]);
+    });
+
+    it('listens no more once disposed', async () => {
+        const h = await answered(place(), { note: typed('Plan'), heading: 'Tasks' });
+        expect(h.vault.listening()).toBe(1);
+        h.fields.dispose();
+
+        expect(h.vault.listening()).toBe(0);
+        h.vault.tell({ kind: 'modify', path: 'Plan.md' });
+        expect(h.asks).toHaveLength(1);
     });
 });
 
