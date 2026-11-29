@@ -24,7 +24,7 @@ import type { NewRow } from '../persistence/NewRow';
 import type { SendTo } from '../persistence/writers/SendWriter';
 import type { OnDisk } from '../core/ReadingCheck';
 import { outermostRows } from '../persistence/writers/SendRows';
-import { openPeriodicNote, putInNote, seedOf, type NoteSeed, type NoteSpot } from '../persistence/Notes';
+import { openNote, openPeriodicNote, putInNote, seedOf, type NoteSeed, type NoteSpot } from '../persistence/Notes';
 import { saveTemplateNote } from '../template/TemplateNote';
 import { dailyNotes, notePath, type PeriodicNote } from '../../utils/PeriodicNotes';
 import { notWritten, WRITTEN, type WriteAnswer, type WriteTelling } from './WriteAnswer';
@@ -894,6 +894,19 @@ export class Operations {
     async openPeriodicNote(desc: PeriodicNote, date: string): Promise<TFile | null> {
         if (this.refuseAfterDispose('openPeriodicNote')) return null;
         return openPeriodicNote(this.app, desc, date, this.channels);
+    }
+
+    /**
+     * The note at `path`, made of `seed` (`Notes.seedOf`) when it is not
+     * there, nothing put in it (`Notes.openNote`): a note the hub's place
+     * fields name, made before the task. Whether the note is there now, and
+     * why not, told as {@link updateTask} tells it.
+     */
+    async openNote(path: string, seed: NoteSeed, opts: WriteTelling = {}): Promise<WriteAnswer> {
+        if (this.refuseAfterDispose('openNote')) return notWritten();
+        logInfo(`[openNote] path=${path} seed=${seed.kind}`);
+        const had = await openNote(this.app, path, this.channelsTelling(opts)(path), () => seedOf(this.app, seed));
+        return had.written ? WRITTEN : notWritten(had.refused);
     }
 
     /**

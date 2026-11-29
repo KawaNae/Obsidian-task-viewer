@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { TFile } from 'obsidian';
-import { createNote, noteWith, putBlock, putInNote, type NoteValue } from '../../../src/services/persistence/Notes';
+import { createNote, noteWith, openNote, putBlock, putInNote, type NoteValue } from '../../../src/services/persistence/Notes';
 import { writeBench, FILE } from '../helpers/writeBench';
 import { draftOver, UnfollowableDraft } from '../../../src/services/persistence/FileLines';
 import type { Section } from '../../../src/services/persistence/Destination';
@@ -341,6 +341,62 @@ describe('Notes: a note made with lines put in it', () => {
 
         expect(b.text('a.md')).toBe('');
         expect(b.text('b.md')).toBe('- [ ] b\n');
+    });
+});
+
+describe('Notes: a note had, made of its seed when not there', () => {
+    const NEW = '2026-10-01.md';
+    const LOG: Section = { heading: 'Log', level: 2, side: 'end' };
+
+    it('answers the note there as it is, making nothing and asking no seed', async () => {
+        const b = await writeBench({ [FILE]: '# note' });
+        let asked = 0;
+
+        const had = await openNote(b.app, FILE, b.channel(FILE), () => { asked++; return 'x'; });
+
+        expect(had.written && had.file.path).toBe(FILE);
+        expect(asked).toBe(0);
+        expect(b.text(FILE)).toBe('# note');
+    });
+
+    it('makes a note not there of its seed, nothing put in it', async () => {
+        const b = await writeBench({ [FILE]: '# note' });
+
+        const had = await openNote(b.app, NEW, b.channel(NEW), () => '# 2026-10-01\n');
+
+        expect(had.written && had.file.path).toBe(NEW);
+        expect(b.text(NEW)).toBe('# 2026-10-01\n');
+        expect(b.refused).toEqual([]);
+    });
+
+    it('runs in turn with a row put at its path: the note made once, the row put in the note made', async () => {
+        const b = await writeBench({ [FILE]: '# note' });
+        const create = b.app.vault.create;
+        b.app.vault.create = async (path: string, data: string) => {
+            await Promise.resolve();
+            if (b.contents.has(path)) throw new Error('File already exists.');
+            return create(path, data);
+        };
+
+        const [had, put] = await Promise.all([
+            openNote(b.app, NEW, b.channel(NEW), () => '# 2026-10-01\n'),
+            putInNote(b.app, NEW, b.channel(NEW), { where: LOG, row: { line: '- [ ] a' }, create: () => '' }),
+        ]);
+
+        expect(had.written).toBe(true);
+        expect(put.written).toBe(true);
+        expect(b.refused).toEqual([]);
+        expect(b.text(NEW)).toBe('# 2026-10-01\n\n## Log\n- [ ] a\n');
+    });
+
+    it('a seed that could not be made: refused as failed, told once, nothing created', async () => {
+        const b = await writeBench({ [FILE]: '# note' });
+
+        const had = await openNote(b.app, NEW, b.channel(NEW), async () => { throw new Error('template unreadable'); });
+
+        expect(had.refused?.reason).toEqual({ kind: 'failed' });
+        expect(b.refused).toHaveLength(1);
+        expect(b.contents.has(NEW)).toBe(false);
     });
 });
 
