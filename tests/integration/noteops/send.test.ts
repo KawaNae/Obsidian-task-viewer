@@ -400,13 +400,13 @@ describe('a row moved from the hub the card\'s menu opens', () => {
         `);
     }
 
-    it('to a new note: each value as spelt in its layer, a heading\'s under the heading typed, no value as none, what they hide and the frontmatter\'s custom keys none', async () => {
+    it('to a new note: each value as spelt in its layer, a heading\'s under the heading typed, a custom property\'s no value as no value, a built-in\'s none, what they hide and the frontmatter\'s custom keys none', async () => {
         deleteTestFile(`${NEW}.md`);
         await writeIndexedTestFile(SRC, ['---', 'tv-color: red', 'note-only: x', '---', '- area:: lab', '## S', '- area::', "- sq:: 'abc'", '- id:: "123"', '- tv-color:: null', '- [ ] 値', ''].join('\n'));
 
         moveToNew('値', 'Tasks');
 
-        expect(readTestFile(`${NEW}.md`)).toBe(['## Tasks', '- tv-color:: null', '- area::', "- sq:: 'abc'", '- id:: "123"', '- [ ] 値', ''].join('\n'));
+        expect(readTestFile(`${NEW}.md`)).toBe(['## Tasks', '- area::', "- sq:: 'abc'", '- id:: "123"', '- [ ] 値', ''].join('\n'));
         deleteTestFile(`${NEW}.md`);
     });
 

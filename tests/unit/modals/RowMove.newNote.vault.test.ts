@@ -146,10 +146,10 @@ describe('moved to a new note, each key keeps its value in effect', () => {
         }
     }
 
-    it('the values it inherited are written into the note, each in its layer; to the note\'s end, the root and the heading as one', async () => {
+    it('the values it inherited are written into the note, each in its layer, a built-in with no value none; to the note\'s end, the root and the heading as one', async () => {
         const lines = LAYERS['the root and a heading, the date of one and the time of the other'];
         expect((await toNewNote(lines, 'Tasks')).note).toEqual([
-            '- tv-start:: 2026-12-01', '- tv-due:: 2026-12-05', '- tags:: #a', '', '## Tasks', '- tv-start:: 11:00', '- tv-mask::', '- tags:: #b', '- [ ] Row', '',
+            '- tv-start:: 2026-12-01', '- tv-due:: 2026-12-05', '- tags:: #a', '', '## Tasks', '- tv-start:: 11:00', '- tags:: #b', '- [ ] Row', '',
         ]);
         expect((await toNewNote(lines, '')).note).toEqual([
             '- tv-start:: 2026-12-01 11:00', '- tv-due:: 2026-12-05', '- tags:: #a #b', '- [ ] Row', '',
