@@ -3,6 +3,8 @@ import realMoment from 'moment';
 import { openVault, type VaultSession } from '../helpers/vaultSession';
 import { byKey, valuesOf } from '../helpers/properties';
 import { CreatePlaces, type CreatePlace } from '../../../src/services/data/CreatePlaces';
+import { NotePlaces } from '../../../src/services/data/NotePlaces';
+import { readPlaceIn } from '../helpers/placeRead';
 import { draftTask, newRowOf, type DraftSeed } from '../../../src/services/data/TaskDraft';
 import type { NoteSpot } from '../../../src/services/persistence/Notes';
 import { DEFAULT_SCOPE_KEYS, DEFAULT_SETTINGS, type PropertyScalar, type Task } from '../../../src/types';
@@ -13,7 +15,8 @@ vi.mock('obsidian', async () => {
 });
 
 /**
- * A draft made at a place as the place answers (`CreatePlaces.facts`), its
+ * A draft made at a place as the place answers (in a note as the hub reads
+ * it, `readPlaceIn`; under a row, `CreatePlaces.facts`), its
  * row put there (`newRowOf`, `CreatePlaces.create`), and the task the index
  * reads back from the note: each value the draft shows is the one the row
  * reads as once written, its own and what it inherits and from where. In a
@@ -76,7 +79,8 @@ async function open(files: Record<string, string>) {
         getPluginById: (id: string) => (id === 'daily-notes' ? { instance: { options: { format: 'YYYY-MM-DD', folder: '', template: '' } } } : null),
     };
     const places = new CreatePlaces(opened.session.app, opened.session.ops, () => DEFAULT_SETTINGS, (id) => opened.session.index.getTask(id));
-    return { ...opened, places };
+    const notePlaces = new NotePlaces(opened.session.app, () => DEFAULT_SETTINGS);
+    return { ...opened, places, notePlaces };
 }
 
 /**
@@ -112,8 +116,8 @@ function atPath(path: string, spot: NoteSpot): CreatePlace {
 
 /** The draft of `seed` at `place`, put there; the draft and the task the index reads of the row written. */
 async function putDraft(s: Awaited<ReturnType<typeof open>>, place: CreatePlace, seed: DraftSeed, file: string) {
-    const facts = await s.places.facts(place);
-    const draft = draftTask({ file: s.places.noteOf(place)!, ...facts }, seed);
+    const { inherits, inheritedFrom } = place.kind === 'childOf' ? await s.places.facts(place) : await readPlaceIn(s.places, s.notePlaces, place);
+    const draft = draftTask({ file: s.places.noteOf(place)!, inherits, ...(inheritedFrom && { inheritedFrom }) }, seed);
     const before = new Set(s.session.index.getTasks().map(task => task.id));
     const answer = await s.places.create(place, newRowOf(draft, DEFAULT_SCOPE_KEYS), { tellRefusal: false });
     expect(answer.written).toBe(true);

@@ -13,7 +13,9 @@ import type { NewRow } from '../persistence/NewRow';
  * (`DraftAt`).
  *
  * Its own values are what the user gives it; what the layers above give
- * it, and from where, are what the place answers (`CreatePlaces.facts`),
+ * it, and from where, are what the place answers (a place in a note as
+ * the place fields read it, `NotePlaces.readPlace`; under a row,
+ * `CreatePlaces.facts`),
  * whatever the draft says itself, as the reading gives a row
  * (`NoteTasks.inheritance`): the draft reads as the row will once it is
  * written and read.

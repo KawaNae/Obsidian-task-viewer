@@ -4,12 +4,11 @@ import type { Task, TaskViewerSettings } from '../../types';
 import { dailyNotes, notePath } from '../../utils/PeriodicNotes';
 import { Destination } from '../persistence/Destination';
 import { splitLines } from '../persistence/FileLines';
-import { seedOf, type NoteSeed, type NoteSpot } from '../persistence/Notes';
-import type { HeadingLookup } from '../persistence/utils/Placement';
+import type { NoteSeed, NoteSpot } from '../persistence/Notes';
 import type { Operations } from '../operations/Operations';
 import type { WriteAnswer, WriteTelling } from '../operations/WriteAnswer';
-import { inheritanceAt, inheritanceOf, sectionAt, type Inheritance } from './Inheritance';
-import { spotIn, type DestinationAsk, type NoteDestination } from './NotePlaces';
+import { inheritanceOf, sectionAt, type Inheritance } from './Inheritance';
+import type { DestinationAsk, NoteDestination } from './NotePlaces';
 import { NoteName } from './NoteName';
 
 /**
@@ -38,37 +37,23 @@ export type CreatePlace =
 /** A place in a note: the place the place fields of the hub on a task to make name, and are opened on. */
 export type PlaceInNote = Extract<CreatePlace, { kind: 'note' }>;
 
+/** The head of a row's children: the place a line put under a row goes, the hub on a task not written yet opened on it (Add child task). */
+export type ChildPlace = Extract<CreatePlace, { kind: 'childOf' }>;
+
 /**
- * What a place is, for the hub on a task not written yet to say before the
- * line is written (`CreatePlaces.facts`), and what a line put there inherits
- * (`inherits`):
- * what the read layer gives the line once it is written, and nothing else,
- * with where it comes from (`inheritedFrom`).
- * A daily note's day is not one of them: the reading gives a line no date of
- * the note's name.
+ * What the head of a row's children is, for the hub on a task not written
+ * yet to say before the line is written (`CreatePlaces.facts`), and what a
+ * line put there inherits (`inherits`): what the read layer gives the line
+ * once it is written, and nothing else, with where it comes from
+ * (`inheritedFrom`). A place in a note is read as the place fields read it
+ * (`NotePlaces.readPlace`).
  *
- * - `note`: the note at `path`, there (`existing`) or made of `seed` when
- *   it is not (`new`: empty, or the daily note's template), and where in it
- *   the line goes (`spot`): in a section, whose heading is as the note
- *   stands now (`heading`: one, none — the write makes it — or more than
- *   one, where the write puts the line nowhere); or at the end of the note
- *   (`heading` null). `ignored`: a note the index does not read
- *   (`tv-ignore`), where the line is not seen.
  * - `childOf`: the row the line goes under, by its text (`parent`), the
  *   note it is in (`path`), and the heading of the section it stands in
  *   (`under`: the nearest above it; null above the note's first heading).
  * - `gone`: the row is no longer in the index.
  */
 export type PlaceFacts =
-    | {
-        kind: 'note';
-        path: string;
-        spot: NoteSpot;
-        note: 'existing' | 'new';
-        seed: NoteSeed['kind'];
-        heading: HeadingLookup | null;
-        ignored: boolean;
-    } & Inheritance
     | { kind: 'childOf'; parent: string; path: string; under: string | null } & Inheritance
     | { kind: 'gone' } & Inheritance;
 
@@ -76,8 +61,9 @@ export type PlaceFacts =
  * The places a new task line is made in, as the hub on a task not written
  * yet asks of them: the daily note's place ({@link dailyNote}), the place
  * a note and a spot chosen name ({@link fromDestination}) and the place
- * fields that name a place ({@link askOf}), what a place
- * is and what a line there inherits ({@link facts}), the note a line put
+ * fields that name a place ({@link askOf}), what the head of a row's
+ * children is and what a line there inherits ({@link facts}), what a note
+ * not there is made of ({@link seedAt}), the note a line put
  * there is in ({@link noteOf}), and the write of the line there
  * ({@link create}). Beside `NoteOps`, which answers the same of a send's
  * destination.
@@ -143,32 +129,15 @@ export class CreatePlaces {
     }
 
     /**
-     * What `place` is, read as the vault holds it now (see
-     * {@link PlaceFacts}). What a line there inherits is what the reading
-     * gives a line in the section it lands in:
-     *
-     * - in a note, where the write puts it (`inheritanceAt`) — in the note's
-     *   lines, or the lines a note not there is made of (`Notes.seedOf`, as
-     *   the write makes it);
-     * - under a row, the row's section, which its children stand in.
+     * What the head of a row's children `place` is, read as the vault holds
+     * it now (see {@link PlaceFacts}). What a line there inherits is what the
+     * reading gives the row's section, which its children stand in.
      */
-    async facts(place: CreatePlace): Promise<PlaceFacts> {
-        const settings = this.getSettings();
-        if (place.kind === 'childOf') {
-            const parent = this.getTask(place.taskId);
-            if (!parent) return { kind: 'gone', inherits: {} };
-            const section = sectionAt(await this.linesOf(parent.file) ?? [], parent.line, settings);
-            return { kind: 'childOf', parent: parent.content, path: parent.file, under: section?.heading?.text ?? null, ...inheritanceOf(section) };
-        }
-
-        const { spot } = place;
-        const path = this.pathOf(place.note);
-        const seed = seedFor(place.note);
-        const there = await this.linesOf(path);
-        const lines = there ?? splitLines(await seedOf(this.app, seed)).lines;
-        const { heading, ignored } = spotIn(lines, spot, settings);
-        const facts = { kind: 'note' as const, path, spot, note: there ? 'existing' as const : 'new' as const, seed: seed.kind, heading, ignored };
-        return { ...facts, ...inheritanceAt(lines, spot, settings, path) };
+    async facts(place: ChildPlace): Promise<PlaceFacts> {
+        const parent = this.getTask(place.taskId);
+        if (!parent) return { kind: 'gone', inherits: {} };
+        const section = sectionAt(await this.linesOf(parent.file) ?? [], parent.line, this.getSettings());
+        return { kind: 'childOf', parent: parent.content, path: parent.file, under: section?.heading?.text ?? null, ...inheritanceOf(section) };
     }
 
     /**

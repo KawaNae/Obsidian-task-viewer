@@ -438,10 +438,7 @@ export class DraftHost implements PanelHost {
     /** What `place` is, as the vault holds it now: under a row, the row's place; in a note, as the place fields read it. Null where it could not be read. */
     private async readOf(place: CreatePlace): Promise<PlaceKnown | null> {
         try {
-            if (place.kind === 'childOf') {
-                const facts = await this.deps.places.facts(place);
-                return facts.kind === 'note' ? null : facts;
-            }
+            if (place.kind === 'childOf') return await this.deps.places.facts(place);
             const read = await this.deps.readPlace(place);
             if (read.kind !== 'unnamed' && read.kind !== 'ambiguous') return read;
             logWarn(`[DraftHost] the place names no one note: ${read.kind}`);
@@ -513,7 +510,7 @@ export function noPlaceIssues(read: Exclude<PlaceAnswer, { kind: 'to' }>): FormI
  * inherits, as the place fields read it (`PlaceFound`); or the row a line
  * goes under, or that it is gone (`CreatePlaces.facts`).
  */
-export type PlaceKnown = PlaceFound | Exclude<PlaceFacts, { kind: 'note' }>;
+export type PlaceKnown = PlaceFound | PlaceFacts;
 
 /** Where a line put in the place read as `known` goes, as a place shown with no field says it: under a row only. */
 export function shownOf(known: PlaceKnown): ShownPlace | null {

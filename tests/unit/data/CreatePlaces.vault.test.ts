@@ -3,6 +3,7 @@ import realMoment from 'moment';
 import { Notice } from '../mocks/obsidian';
 import { CreatePlaces, samePlace, type CreatePlace, type PlaceInNote } from '../../../src/services/data/CreatePlaces';
 import { NotePlaces } from '../../../src/services/data/NotePlaces';
+import { readPlaceIn } from '../helpers/placeRead';
 import type { NoteSpot } from '../../../src/services/persistence/Notes';
 import { DEFAULT_SETTINGS, type TaskViewerSettings } from '../../../src/types';
 import { openLiveVault, type VaultSession } from '../helpers/vaultSession';
@@ -14,7 +15,9 @@ vi.mock('obsidian', async () => {
 
 /**
  * What the hub on a task not written yet is told of a place before the line
- * is written (`CreatePlaces.facts`): where the line goes, and what it inherits there —
+ * is written, read as it reads a place in a note (`NotePlaces.readPlaceAt`
+ * as the place fields name it, `readPlaceIn`) and the head of a row's
+ * children (`CreatePlaces.facts`): where the line goes, and what it inherits there —
  * what the reading gives the line once it is written, and nothing else (a
  * daily note's day is not given) — with where each value comes from, as the
  * reading says it of the line once it is written (`inheritedFrom`).
@@ -34,80 +37,86 @@ async function places(files: Record<string, string>, template = '', settings: Pa
         getPluginById: (id: string) => (id === 'daily-notes' ? { instance: { options: { format: 'YYYY-MM-DD', folder, template } } } : null),
     };
     const full = { ...DEFAULT_SETTINGS, ...settings };
+    const createPlaces = new CreatePlaces(session.app, session.ops, () => full, (id) => session.index.getTask(id));
+    const notePlaces = new NotePlaces(session.app, () => full);
     return {
         contents,
         session,
-        places: new CreatePlaces(session.app, session.ops, () => full, (id) => session.index.getTask(id)),
-        notePlaces: new NotePlaces(session.app, () => full),
+        places: createPlaces,
+        notePlaces,
+        /** What a place in a note is, as the hub opened on it reads it. */
+        read: (place: PlaceInNote) => readPlaceIn(createPlaces, notePlaces, place),
     };
 }
 
 describe('a daily note as a place', () => {
     it('there, with its heading: the line goes under it, and inherits nothing of the note\'s name', async () => {
-        const { places: p } = await places({ [NOTE]: '# day\n## Tasks\n- [ ] 既存\n' });
-        const facts = await p.facts(p.dailyNote(DAY));
-        expect(facts).toMatchObject({ kind: 'note', path: NOTE, note: 'existing', heading: { kind: 'one' }, ignored: false, inherits: {} });
+        const { places: p, read } = await places({ [NOTE]: '# day\n## Tasks\n- [ ] 既存\n' });
+        const found = await read(p.dailyNote(DAY));
+        expect(found).toMatchObject({ kind: 'existing', path: NOTE, heading: { kind: 'one' }, ignored: false });
+        expect(found.inherits).toEqual({});
     });
 
     it('inherits what the frontmatter and the section give a line put there', async () => {
-        const { places: p } = await places({
+        const { places: p, read } = await places({
             [NOTE]: ['---', 'tv-start: "2031-01-15"', '---', '## Tasks', '- tv-start:: 10:00', '- tv-color:: ff0000', '- [ ] 既存', ''].join('\n'),
         });
-        const facts = await p.facts(p.dailyNote(DAY));
-        expect(facts.inherits).toMatchObject({ startDate: '2031-01-15', startTime: '10:00', color: 'ff0000' });
+        const found = await read(p.dailyNote(DAY));
+        expect(found.inherits).toMatchObject({ startDate: '2031-01-15', startTime: '10:00', color: 'ff0000' });
     });
 
     it('says where each inherited value comes from, as the reading says it of the line once it is written', async () => {
-        const { session, places: p } = await places({
+        const { session, places: p, read } = await places({
             [NOTE]: ['---', 'tags: [ft]', 'tv-start: "2031-01-15"', '---', '## Tasks', '- tv-color:: ff0000', '- area:: lab', '- [ ] 既存', ''].join('\n'),
         });
-        const facts = await p.facts(p.dailyNote(DAY));
-        expect(facts.inheritedFrom?.fields.startDate).toMatchObject({ kind: 'frontmatter' });
-        expect(facts.inheritedFrom?.fields.color).toMatchObject({ kind: 'section' });
-        expect(Object.keys(facts.inheritedFrom?.properties ?? {})).toEqual(['area']);
+        const found = await read(p.dailyNote(DAY));
+        expect(found.inheritedFrom?.fields.startDate).toMatchObject({ kind: 'frontmatter' });
+        expect(found.inheritedFrom?.fields.color).toMatchObject({ kind: 'section' });
+        expect(Object.keys(found.inheritedFrom?.properties ?? {})).toEqual(['area']);
 
         await p.create(p.dailyNote(DAY), { line: '- [ ] 新しい' }, { tellRefusal: false });
         const written = session.index.getTasks().find(task => task.content === '新しい')!;
-        expect(facts.inheritedFrom).toEqual(written.inheritedFrom);
-        expect(facts.inherits).toEqual(written.cascadeContext);
+        expect(found.inheritedFrom).toEqual(written.inheritedFrom);
+        expect(found.inherits).toEqual(written.cascadeContext);
     });
 
     it('there without the heading: the write makes it at the end, where the line inherits the frontmatter', async () => {
-        const { places: p } = await places({ [NOTE]: ['---', 'tv-due: "2031-01-20"', '---', '# day', ''].join('\n') });
-        const facts = await p.facts(p.dailyNote(DAY));
-        expect(facts).toMatchObject({ note: 'existing', heading: { kind: 'none' }, inherits: { due: '2031-01-20' } });
+        const { places: p, read } = await places({ [NOTE]: ['---', 'tv-due: "2031-01-20"', '---', '# day', ''].join('\n') });
+        const found = await read(p.dailyNote(DAY));
+        expect(found).toMatchObject({ kind: 'existing', heading: { kind: 'none' }, inherits: { due: '2031-01-20' } });
     });
 
     it('inherits a value written above the first heading, and none of the frontmatter\'s custom keys', async () => {
-        const { places: p } = await places({
+        const { places: p, read } = await places({
             [NOTE]: ['---', 'tv-color: ff0000', '体重[kg]:', 'owner: me', '---', 'Inherit properties:', '- 時給:: 1450', '- tv-color:: 00ff00', '', '## Tasks', '- [ ] 既存', ''].join('\n'),
         });
-        const facts = await p.facts(p.dailyNote(DAY));
-        if (facts.kind !== 'note') throw new Error(facts.kind);
-        expect(facts.inherits.color).toBe('00ff00');
-        expect(Object.keys(facts.inherits.properties ?? {})).toEqual(['時給']);
-        expect(facts.inherits.properties?.['時給']?.value).toMatchObject({ type: 'number', number: 1450 });
+        const found = await read(p.dailyNote(DAY));
+        expect(found.inherits.color).toBe('00ff00');
+        expect(Object.keys(found.inherits.properties ?? {})).toEqual(['時給']);
+        expect(found.inherits.properties?.['時給']?.value).toMatchObject({ type: 'number', number: 1450 });
     });
 
     it('with the heading twice: no one place, and nothing inherited', async () => {
-        const { places: p } = await places({ [NOTE]: '## Tasks\n## Tasks\n' });
-        const facts = await p.facts(p.dailyNote(DAY));
-        expect(facts).toMatchObject({ heading: { kind: 'many', count: 2 }, inherits: {} });
-        expect(facts.inheritedFrom).toBeUndefined();
+        const { places: p, read } = await places({ [NOTE]: '## Tasks\n## Tasks\n' });
+        const found = await read(p.dailyNote(DAY));
+        expect(found).toMatchObject({ heading: { kind: 'many', count: 2 } });
+        expect(found.inherits).toEqual({});
+        expect(found.inheritedFrom).toBeUndefined();
     });
 
     it('not there: read as its template makes it for the day', async () => {
-        const { places: p } = await places({
+        const { places: p, read } = await places({
             [TEMPLATE]: ['# {{title}}', '## Tasks', '- tv-start:: 09:00', ''].join('\n'),
         }, 'Templates/Daily');
-        const facts = await p.facts(p.dailyNote(DAY));
-        expect(facts).toMatchObject({ kind: 'note', path: NOTE, note: 'new', heading: { kind: 'one' }, inherits: { startTime: '09:00' } });
+        const found = await read(p.dailyNote(DAY));
+        expect(found).toMatchObject({ kind: 'new', path: NOTE, seed: 'daily', heading: { kind: 'one' }, inherits: { startTime: '09:00' } });
     });
 
     it('a note the views do not read (tv-ignore): said as such', async () => {
-        const { places: p } = await places({ [NOTE]: ['---', 'tv-ignore: true', '---', '## Tasks', ''].join('\n') });
-        const facts = await p.facts(p.dailyNote(DAY));
-        expect(facts).toMatchObject({ ignored: true, inherits: {} });
+        const { places: p, read } = await places({ [NOTE]: ['---', 'tv-ignore: true', '---', '## Tasks', ''].join('\n') });
+        const found = await read(p.dailyNote(DAY));
+        expect(found).toMatchObject({ ignored: true });
+        expect(found.inherits).toEqual({});
     });
 
     it('the write puts the line under the heading, the note made when it is not there', async () => {
@@ -118,12 +127,12 @@ describe('a daily note as a place', () => {
     });
 
     it('not there, at its end: made of its template for the day, the line put after it', async () => {
-        const { contents, places: p } = await places({
+        const { contents, places: p, read } = await places({
             [TEMPLATE]: ['# {{title}}', '## Log', '- tv-color:: ff0000', ''].join('\n'),
         }, 'Templates/Daily');
         const place = { ...p.dailyNote(DAY), spot: 'end' as const };
-        const facts = await p.facts(place);
-        expect(facts).toMatchObject({ kind: 'note', path: NOTE, spot: 'end', note: 'new', seed: 'daily', heading: null, inherits: { color: 'ff0000' } });
+        const found = await read(place);
+        expect(found).toMatchObject({ kind: 'new', path: NOTE, to: { spot: 'end' }, seed: 'daily', heading: null, inherits: { color: 'ff0000' } });
         expect((await p.create(place, { line: '- [ ] 末尾' }, { tellRefusal: false })).written).toBe(true);
         expect(contents.get(NOTE)).toBe(['# 2031-01-15', '## Log', '- tv-color:: ff0000', '- [ ] 末尾', ''].join('\n'));
     });
@@ -145,7 +154,7 @@ describe('a daily note as a place', () => {
     });
 
     it('is the day\'s note by the daily notes\' settings, its path and its template read off the one day', async () => {
-        const { places: p } = await places({});
+        const { places: p, read } = await places({});
         expect(p.dailyNote(DAY)).toEqual({ kind: 'note', note: { kind: 'daily', date: DAY }, spot: { heading: 'Tasks', level: 2, side: 'head' } });
         expect(p.noteOf(p.dailyNote(DAY))).toBe(NOTE);
     });
@@ -153,79 +162,83 @@ describe('a daily note as a place', () => {
 
 describe('a note at a path as a place', () => {
     const TASKS = { heading: 'Tasks', level: 2, side: 'head' } as const;
-    const at = (path: string, spot: NoteSpot): CreatePlace => ({ kind: 'note', note: { kind: 'path', path }, spot });
+    const at = (path: string, spot: NoteSpot): PlaceInNote => ({ kind: 'note', note: { kind: 'path', path }, spot });
 
-    /** The facts of `place`, and what the index reads of the line once the write puts it there. */
-    async function factsAndWritten(files: Record<string, string>, place: CreatePlace) {
-        const { contents, session, places: p } = await places(files);
-        const facts = await p.facts(place);
+    /** The found of `place`, and what the index reads of the line once the write puts it there. */
+    async function foundAndWritten(files: Record<string, string>, place: PlaceInNote) {
+        const { contents, session, places: p, read } = await places(files);
+        const found = await read(place);
         expect((await p.create(place, { line: '- [ ] 新しい' }, { tellRefusal: false })).written).toBe(true);
         const written = session.index.getTasks().find(task => task.content === '新しい')!;
-        return { contents, facts, written };
+        return { contents, found, written };
     }
 
     it('there, with the heading: the line goes at its head, or its end as the section says', async () => {
-        const { places: p } = await places({ 'n.md': '# n\n## Tasks\n- [ ] 既存\n' });
-        expect(await p.facts(at('n.md', TASKS))).toMatchObject({ kind: 'note', path: 'n.md', spot: TASKS, note: 'existing', seed: 'empty', heading: { kind: 'one' }, ignored: false });
-        expect(await p.facts(at('n.md', { ...TASKS, side: 'end' }))).toMatchObject({ spot: { side: 'end' }, heading: { kind: 'one' } });
+        const { read } = await places({ 'n.md': '# n\n## Tasks\n- [ ] 既存\n' });
+        expect(await read(at('n.md', TASKS))).toMatchObject({ kind: 'existing', path: 'n.md', to: { spot: TASKS }, heading: { kind: 'one' }, ignored: false });
+        expect(await read(at('n.md', { ...TASKS, side: 'end' }))).toMatchObject({ to: { spot: { side: 'end' } }, heading: { kind: 'one' } });
     });
 
     it('there without the heading, or with it twice: made by the write, or no one place', async () => {
-        const { places: p } = await places({ 'n.md': '# n\n', 'twice.md': '## Tasks\n## Tasks\n' });
-        expect(await p.facts(at('n.md', TASKS))).toMatchObject({ note: 'existing', heading: { kind: 'none' } });
-        expect(await p.facts(at('twice.md', TASKS))).toMatchObject({ heading: { kind: 'many', count: 2 }, inherits: {} });
+        const { read } = await places({ 'n.md': '# n\n', 'twice.md': '## Tasks\n## Tasks\n' });
+        expect(await read(at('n.md', TASKS))).toMatchObject({ kind: 'existing', heading: { kind: 'none' } });
+        const twice = await read(at('twice.md', TASKS));
+        expect(twice).toMatchObject({ heading: { kind: 'many', count: 2 } });
+        expect(twice.inherits).toEqual({});
     });
 
     it('there, at its end: inherits what the last section gives, as the index reads the line once written', async () => {
-        const { contents, facts, written } = await factsAndWritten(
+        const { contents, found, written } = await foundAndWritten(
             { 'n.md': ['---', 'tv-due: "2031-01-20"', '---', '## Work', '- tv-color:: ff0000', '- [ ] 既存', ''].join('\n') },
             at('n.md', 'end'),
         );
-        expect(facts).toMatchObject({ spot: 'end', note: 'existing', heading: null, inherits: { due: '2031-01-20', color: 'ff0000' } });
-        expect(facts.inherits).toEqual(written.cascadeContext);
-        expect(facts.inheritedFrom).toEqual(written.inheritedFrom);
+        expect(found).toMatchObject({ kind: 'existing', to: { spot: 'end' }, heading: null, inherits: { due: '2031-01-20', color: 'ff0000' } });
+        expect(found.inherits).toEqual(written.cascadeContext);
+        expect(found.inheritedFrom).toEqual(written.inheritedFrom);
         expect(contents.get('n.md')).toMatch(/- \[ \] 既存\n- \[ \] 新しい\n$/);
     });
 
     it('there, under a heading among sections that give a line different values: what that section gives, as the index reads the line once written', async () => {
-        const { facts, written } = await factsAndWritten(
+        const { found, written } = await foundAndWritten(
             { 'n.md': ['## Work', '- tv-color:: ff0000', '- [ ] 既存', '## Tasks', '- tv-color:: 00ff00', '- [ ] 既存', '## Log', '- tv-color:: 0000ff', ''].join('\n') },
             at('n.md', TASKS),
         );
-        expect(facts.inherits.color).toBe('00ff00');
-        expect(facts.inherits).toEqual(written.cascadeContext);
-        expect(facts.inheritedFrom).toEqual(written.inheritedFrom);
+        expect(found.inherits.color).toBe('00ff00');
+        expect(found.inherits).toEqual(written.cascadeContext);
+        expect(found.inheritedFrom).toEqual(written.inheritedFrom);
     });
 
     it('not there, under a heading: an empty note made with the heading, as the index reads the line once written', async () => {
-        const { contents, facts, written } = await factsAndWritten({}, at('new.md', TASKS));
-        expect(facts).toMatchObject({ kind: 'note', path: 'new.md', note: 'new', seed: 'empty', heading: { kind: 'none' }, ignored: false, inherits: {} });
-        expect(facts.inherits).toEqual(written.cascadeContext ?? {});
+        const { contents, found, written } = await foundAndWritten({}, at('new.md', TASKS));
+        expect(found).toMatchObject({ kind: 'new', path: 'new.md', seed: 'empty', heading: { kind: 'none' }, ignored: false });
+        expect(found.inherits).toEqual(written.cascadeContext ?? {});
         expect(contents.get('new.md')).toBe('## Tasks\n- [ ] 新しい\n');
     });
 
     it('not there, at its end: an empty note made with the line alone', async () => {
-        const { contents, facts, written } = await factsAndWritten({}, at('new.md', 'end'));
-        expect(facts).toMatchObject({ note: 'new', seed: 'empty', heading: null, inherits: {} });
-        expect(facts.inherits).toEqual(written.cascadeContext ?? {});
+        const { contents, found, written } = await foundAndWritten({}, at('new.md', 'end'));
+        expect(found).toMatchObject({ kind: 'new', seed: 'empty', heading: null });
+        expect(found.inherits).toEqual(written.cascadeContext ?? {});
         expect(contents.get('new.md')).toBe('- [ ] 新しい\n');
     });
 
     it('not there, in folders not there: the note made at its path, the folders with it', async () => {
-        const { contents } = await factsAndWritten({}, at('a/b/new.md', 'end'));
+        const { contents } = await foundAndWritten({}, at('a/b/new.md', 'end'));
         expect(contents.get('a/b/new.md')).toBe('- [ ] 新しい\n');
     });
 
     it('a note the views do not read (tv-ignore): said as such', async () => {
-        const { places: p } = await places({ 'n.md': ['---', 'tv-ignore: true', '---', '## Tasks', ''].join('\n') });
-        expect(await p.facts(at('n.md', 'end'))).toMatchObject({ ignored: true, inherits: {} });
+        const { read } = await places({ 'n.md': ['---', 'tv-ignore: true', '---', '## Tasks', ''].join('\n') });
+        const ignored = await read(at('n.md', 'end'));
+        expect(ignored).toMatchObject({ ignored: true });
+        expect(ignored.inherits).toEqual({});
     });
 
     it('a path that is the day\'s note is still a note made empty, not of the template', async () => {
-        const { contents, places: p } = await places({
+        const { contents, places: p, read } = await places({
             [TEMPLATE]: ['# {{title}}', ''].join('\n'),
         }, 'Templates/Daily');
-        expect(await p.facts(at(NOTE, 'end'))).toMatchObject({ note: 'new', seed: 'empty' });
+        expect(await read(at(NOTE, 'end'))).toMatchObject({ kind: 'new', seed: 'empty' });
         await p.create(at(NOTE, 'end'), { line: '- [ ] 空' }, { tellRefusal: false });
         expect(contents.get(NOTE)).toBe('- [ ] 空\n');
     });
@@ -250,9 +263,9 @@ describe('the place a note and a spot chosen name', () => {
     });
 
     it('a note not there: made empty with the heading, even at the path of a daily note not there', async () => {
-        const { contents, places: p } = await places({ [TEMPLATE]: '# {{title}}\n' }, 'Templates/Daily');
+        const { contents, places: p, read } = await places({ [TEMPLATE]: '# {{title}}\n' }, 'Templates/Daily');
         const place = p.fromDestination({ note: { kind: 'new', path: NOTE }, spot: TASKS });
-        expect(await p.facts(place)).toMatchObject({ note: 'new', seed: 'empty', heading: { kind: 'none' } });
+        expect(await read(place)).toMatchObject({ kind: 'new', seed: 'empty', heading: { kind: 'none' } });
         await p.create(place, { line: '- [ ] 新しい' }, { tellRefusal: false });
         expect(contents.get(NOTE)).toBe('## Tasks\n- [ ] 新しい\n');
     });
