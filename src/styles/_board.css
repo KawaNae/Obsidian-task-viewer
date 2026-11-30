@@ -110,3 +110,100 @@ body.is-phone .kanban-board__column {
     flex-shrink: 0;
     container-type: inline-size;
 }
+
+/* ==========================================================================
+   Column settings — a dialog of a board's columns (BoardColumnsModal): a row
+   per value, the other column under a rule, then whether a card names its
+   value. A row is its handle, its checkbox and name, and its eye.
+   ========================================================================== */
+
+.tv-overlay__panel--dialog.board-columns {
+    width: min(24em, calc(100vw - 32px));
+}
+
+.board-columns__row {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    align-items: center;
+    gap: 8px;
+    min-height: 32px;
+}
+
+.board-columns__label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+
+.board-columns__check {
+    flex-shrink: 0;
+    margin: 0;
+}
+
+.board-columns__name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* A hidden column's name fades, its eye struck through */
+.board-columns__row.is-hidden .board-columns__name {
+    color: var(--tv-text-faint);
+}
+
+/* The handle a column is dragged by; touch-action keeps a drag from scrolling */
+.board-columns__handle {
+    display: flex;
+    color: var(--tv-text-faint);
+    cursor: grab;
+    touch-action: none;
+}
+
+.board-columns__handle svg {
+    width: 14px;
+    height: 14px;
+}
+
+/* A value that is no column, and the other column, keep the room of a handle and a checkbox */
+.board-columns .is-placeholder {
+    visibility: hidden;
+}
+
+.board-columns__row.is-dragging {
+    opacity: 0.5;
+}
+
+.board-columns__row.is-drop-before {
+    box-shadow: 0 -2px 0 var(--tv-accent);
+}
+
+.board-columns__row.is-drop-after {
+    box-shadow: 0 2px 0 var(--tv-accent);
+}
+
+.board-columns__eye {
+    width: 28px;
+    height: 28px;
+}
+
+.board-columns__eye svg {
+    width: 14px;
+    height: 14px;
+}
+
+.board-columns__rule {
+    margin: 6px 0;
+}
+
+.board-columns__value-name {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 12px;
+}
+
+.board-columns__value-name input {
+    margin: 0;
+}

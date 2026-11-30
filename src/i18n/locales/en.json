@@ -956,7 +956,11 @@
     "other": "Other",
     "sort": "Sort",
     "hideColumn": "Hide column",
-    "removeColumn": "Remove column"
+    "showColumn": "Show column",
+    "removeColumn": "Remove column",
+    "columnSettings": "Column settings",
+    "moveColumn": "Drag to reorder",
+    "showValueName": "Show the value's name on cards"
   },
   "calendar": {
     "weekdaysShort": "Sun,Mon,Tue,Wed,Thu,Fri,Sat",

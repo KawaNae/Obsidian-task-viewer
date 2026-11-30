@@ -5,7 +5,7 @@
  * menu, the board's settings) writes what an edit here gives back.
  */
 
-import type { BoardColumnLook, BoardConfig, TaskViewerSettings, TopRightConfig } from '../../types';
+import type { BoardColumn, BoardColumnLook, BoardConfig, BoardField, TaskViewerSettings, TopRightConfig } from '../../types';
 import { allOf, type FilterState } from '../filter/FilterTypes';
 import type { ListQuery } from '../filter/PinnedListQuery';
 import { boardFieldDef } from './BoardFields';
@@ -37,15 +37,38 @@ export function resolveBoard(stored: BoardConfig | undefined, settings: TaskView
 
 function defaultBoard(settings: TaskViewerSettings): BoardConfig {
     const field = { kind: 'status' } as const;
-    const def = boardFieldDef(field);
-    // The settings may hold a row with no character yet, or one twice.
-    const values = [...new Set(def.choices(settings).filter(v => def.takes(v)))];
     return {
         field,
-        columns: values.slice(0, DEFAULT_COLUMN_COUNT).map(value => ({ value })),
+        columns: offered(field, settings).slice(0, DEFAULT_COLUMN_COUNT).map(value => ({ value })),
         other: {},
         showValueName: false,
     };
+}
+
+/** The values the settings offer for `field` that a column can have, each once, in the settings' order. */
+function offered(field: BoardField, settings: TaskViewerSettings): string[] {
+    const def = boardFieldDef(field);
+    // The settings may hold a row with no character yet, or one twice.
+    return [...new Set(def.choices(settings).filter(v => def.takes(v)))];
+}
+
+/** A value a board may make a column of, and its column while it is one. */
+export interface BoardChoice {
+    value: string;
+    column?: BoardColumn;
+}
+
+/**
+ * The values `board` may make columns of: its columns, in their order, then
+ * the values the settings offer that no column has, in the settings' order.
+ * A column of a value the settings no longer name is among them, as a column.
+ */
+export function boardChoices(board: BoardConfig, settings: TaskViewerSettings): BoardChoice[] {
+    const held = new Set(board.columns.map(c => c.value));
+    return [
+        ...board.columns.map(column => ({ value: column.value, column })),
+        ...offered(board.field, settings).filter(v => !held.has(v)).map(value => ({ value })),
+    ];
 }
 
 /** The text of a column, unique on its board. */
@@ -103,4 +126,20 @@ export function withLook(board: BoardConfig, id: BoardLaneId, patch: Partial<Boa
 /** `board` without the column of `value`: its tasks go to the other column. */
 export function withoutColumn(board: BoardConfig, value: string): BoardConfig {
     return { ...board, columns: board.columns.filter(c => c.value !== value) };
+}
+
+/**
+ * `board` with `column` at `at` among its columns, counted with the column
+ * of its value taken out: a value made a column, or a column moved with
+ * its look. Its tasks leave the other column for it.
+ */
+export function withColumnAt(board: BoardConfig, column: BoardColumn, at: number): BoardConfig {
+    const columns = withoutColumn(board, column.value).columns;
+    columns.splice(Math.max(0, Math.min(at, columns.length)), 0, column);
+    return { ...board, columns };
+}
+
+/** `board` whose cards name their value at their top right, or do not. */
+export function withValueName(board: BoardConfig, showValueName: boolean): BoardConfig {
+    return { ...board, showValueName };
 }

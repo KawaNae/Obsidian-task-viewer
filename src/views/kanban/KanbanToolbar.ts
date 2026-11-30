@@ -8,6 +8,8 @@ import type { KanbanState } from './KanbanSchema';
 
 export interface KanbanToolbarDeps {
     context: ViewToolbarContext<KanbanState>;
+    /** Open the settings of the board's columns. */
+    openColumnSettings(): void;
 }
 
 /**
@@ -53,7 +55,12 @@ export class KanbanToolbar extends ViewToolbarBase {
             setMaskMode: (next) => this.store.update({ maskMode: next }),
         });
 
-        ViewSettingsMenu.renderButton(toolbar, context.settingsOptions());
+        ViewSettingsMenu.renderButton(toolbar, context.settingsOptions((menu) => {
+            menu.addItem(item => item
+                .setTitle(t('kanban.columnSettings'))
+                .setIcon('columns-3')
+                .onClick(() => this.deps.openColumnSettings()));
+        }));
     }
 
     override update(): void {

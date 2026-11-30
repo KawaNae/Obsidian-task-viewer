@@ -151,6 +151,11 @@ const PLACES: Array<{ file: string; line: string; why: string }> = [
         why: 'a tab gone to by the arrow keys, chosen with the focus by its caller (focusTab: the hub form\'s basic tab, for a place with no field), or chosen while the focus was in the pane it hides: its button takes the focus, which raises no keyboard',
     },
     {
+        file: 'views/board/BoardColumnsModal.ts',
+        line: 'if (focusKey) body.querySelector<HTMLElement>(`[data-focus-key="${CSS.escape(focusKey)}"]`)?.focus();',
+        why: 'the column settings\' rows drawn anew after a change: the checkbox or the eye the focus was on takes it again, which raises no keyboard',
+    },
+    {
         file: 'views/sharedUI/NativePicker.ts',
         line: 'input.focus();',
         why: 'the native picker refused (showPicker threw): the date, time or colour input is focused and clicked in the press\'s own task, the best left to open it',
