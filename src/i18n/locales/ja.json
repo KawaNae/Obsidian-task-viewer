@@ -1264,6 +1264,7 @@
       "tofixed-expects-number": "'toFixed' には数値が必要です",
       "unary-minus-operand": "単項の '-' には数値または期間が必要です（{{actual}} でした）",
       "unbound-name": "'{{name}}' はここでは束縛されていません",
+      "unknown-cell": "ここでは '{{name}}' というセルに届きません",
       "unknown-member": "{{receiver}} に '{{name}}' はありません",
       "until-not-datish": "until() は日付または日時になる必要があります（{{actual}} でした）",
       "use-name-not-string": "use() のブロック名は文字列です（{{actual}} でした）",

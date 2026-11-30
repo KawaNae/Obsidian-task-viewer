@@ -206,8 +206,9 @@ function planGenerated(
             `No generation block named '${name.value}' in this file`, { name: name.value });
     }
 
-    // A copy per fire. The block writes into this one, and a fire that fails
-    // before it is read leaves the command holding what it held.
+    // The cells as the command holds them. The render writes into a copy of
+    // its own and hands back what it came to, so a fire that fails leaves the
+    // command holding what it held.
     const cells: CellStore = new Map(
         program.cells?.entries.map((c): [string, Value] => [c.name, c.value]));
 

@@ -1,7 +1,7 @@
 import type { Span } from '../lang/Diagnostic';
 import { type EvalContext, EvalError } from '../lang/ExprEvaluator';
 import { type RenderedPart, renderInterpolation } from '../lang/Interpolation';
-import { type CellStore, type Scope, SECTION_FUEL, cellScope, execProgram } from '../lang/StmtEvaluator';
+import { type CellStore, SECTION_FUEL, execProgram } from '../lang/StmtEvaluator';
 import type { Value } from '../lang/Value';
 import { TaskLineClassifier } from '../parsing/utils/TaskLineClassifier';
 import { Outline } from '../parsing/utils/Outline';
@@ -63,17 +63,17 @@ export function renderGenBody(body: GenBody, outerCtx: EvalContext): GenRenderRe
         // The section runs first because it is written first — the whole of
         // the evaluation order is that one sentence, and the body reads the
         // scope it leaves behind.
-        const ctx: EvalContext = { ...outerCtx, fuel: { left: SECTION_FUEL, depth: 0 } };
-        // The cells are a frame of their own, and the body reads it whether or
-        // not a section was written: a one-line counter block has nowhere else
-        // to bind `n`, and it is the shape the design leads with.
-        const cells = outerCtx.cells?.size ? cellScope(outerCtx.cells, outerCtx.vars) : null;
-        if (body.js) ctx.scope = execProgram(body.js.program, ctx, cells);
-        else if (cells) ctx.scope = cells;
+        // The block writes its cells into a copy of its own. The section and
+        // the body lines reach the same copy through `state.n`, whether or not
+        // a section was written: a one-line counter block is the shape the
+        // design leads with.
+        const cells: CellStore = new Map(outerCtx.cells ?? []);
+        const ctx: EvalContext = { ...outerCtx, cells, fuel: { left: SECTION_FUEL, depth: 0 } };
+        if (body.js) ctx.scope = execProgram(body.js.program, ctx);
 
-        // Document order, parent line included: `${n = n + 1}` has to run in
-        // the order the writer reads. Rendering the parent line first would
-        // move it.
+        // Document order, parent line included: `${state.n = state.n + 1}`
+        // has to run in the order the writer reads. Rendering the parent line
+        // first would move it.
         const ordered = body.parent === null ? body.children :
             [body.parent, ...body.children].sort((a, b) => a.line - b.line);
         const entries: RenderedEntry[] = [];
@@ -105,7 +105,7 @@ export function renderGenBody(body: GenBody, outerCtx: EvalContext): GenRenderRe
             ok: true,
             parentText: parent?.body ?? null,
             children: entries.filter(e => e !== parent).map(({ depth, body: text }) => ({ depth, body: text })),
-            cells: finalCells(outerCtx.cells, cells),
+            cells,
         };
     } catch (e) {
         if (e instanceof EvalError) return { ok: false, error: e };
@@ -125,20 +125,6 @@ export function renderGenBody(body: GenBody, outerCtx: EvalContext): GenRenderRe
         }
         throw e;
     }
-}
-
-/**
- * The cells as the render leaves them.
- *
- * Read from the cell frame by the names the command declared, so a name the
- * section introduced is not mistaken for state: only what the flow line
- * carries is carried on.
- */
-function finalCells(declared: CellStore | undefined, frame: Scope | null): ReadonlyMap<string, Value> {
-    const out = new Map<string, Value>();
-    if (!declared) return out;
-    for (const [name, initial] of declared) out.set(name, frame?.lookup(name) ?? initial);
-    return out;
 }
 
 /** A rendered line, with the block line it came from for diagnostics. */
