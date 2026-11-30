@@ -409,7 +409,9 @@ export class TaskApi {
      * A task that holds no time of day — a bare date, a span of whole days,
      * a line with no dates — has no slot to move out of, so its copies are
      * the line again, written out unchanged. Child lines travel verbatim on
-     * either axis, dates and times included, and a due date never shifts.
+     * either axis, dates and times included. With an offset a copy's start,
+     * end and due move by its days; along the clock only the start and the
+     * end move, and the due stays as written.
      */
     async duplicate(params: DuplicateParams): Promise<DuplicateResult> {
         assertParams(params, DUPLICATE_SCHEMA, 'duplicate');

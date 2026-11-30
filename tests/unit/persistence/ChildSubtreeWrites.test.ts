@@ -247,6 +247,22 @@ describe('a duplicate with a day offset shifts along the calendar', () => {
         ]);
     });
 
+    it('moves the due of a copy by its days, as it moves the start and the end', async () => {
+        const h = await writeBench('- [ ] parent @2026-08-15T10:00>11:00>2026-08-20');
+
+        await h.writer.write(h.taskAt(0).file, plannedOn(h.taskAt(0)), [planDuplicate(h.taskAt(0), { dayOffset: 1 }, 0)]);
+
+        expect(h.lines()[0]).toBe('- [ ] parent @2026-08-16T10:00>11:00>2026-08-21');
+    });
+
+    it('keeps the due of a copy along the clock where it was written', async () => {
+        const h = await writeBench('- [ ] parent @2026-08-15T10:00>11:00>2026-08-20');
+
+        await h.writer.write(h.taskAt(0).file, plannedOn(h.taskAt(0)), [planDuplicate(h.taskAt(0), undefined, 0)]);
+
+        expect(h.lines()[1]).toMatch(/>2026-08-20$/);
+    });
+
     it('leaves the children on their own dates', async () => {
         const h = await writeBench([
             '- [ ] parent @2026-08-15T10:00>11:00',

@@ -51,4 +51,10 @@ describe('readExportOptions', () => {
             'output-folder': 'out', filename: 'a.png', template: 'T', 'keep-open': 'true',
         })).toMatchObject({ folder: 'out', filename: 'a.png', name: 'T', keepOpen: true });
     });
+
+    it('reads keep-open as set only when given by name or as true', () => {
+        expect(readExportOptions({ 'keep-open': 'true' })).toMatchObject({ keepOpen: true });
+        expect(readExportOptions({ 'keep-open': '1' })).toMatchObject({ keepOpen: false });
+        expect(readExportOptions({})).toMatchObject({ keepOpen: false });
+    });
 });

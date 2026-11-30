@@ -613,9 +613,12 @@ Run "obsidian help obsidian-task-viewer:<command>" for a command's flags alone.
 ${VOCABULARY}
 
   Flags use key=value only (--flag is not taken). Unknown flags are errors
-  (with a did-you-mean suggestion). A flag given empty (x=) is an error.
-  Boolean flags (leaf, root, keep-open) are given by name ("leaf") or
-  as "leaf=true".
+  with a did-you-mean suggestion; export-image lists its available flags
+  instead. A flag given empty (x=) is an error.
+  Boolean flags (leaf, root) are given by name ("leaf") or as "leaf=true";
+  any other value ("leaf=1") is an error. export-image's keep-open is given
+  by name or as "keep-open=true"; any other value ("keep-open=1") is read as
+  not given.
 
 ${heading('Errors')}
   An error prints { "error": "<what is wrong>", "help": "${PREFIX}help" }.

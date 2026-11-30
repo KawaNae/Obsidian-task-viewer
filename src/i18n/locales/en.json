@@ -66,7 +66,7 @@
       "exportFolder": "Image Export Folder",
       "exportFolderDesc": "Vault folder where exported images are saved. Defaults to '{{folder}}' when empty.",
       "intervalTemplateFolder": "Interval Template Folder",
-      "intervalTemplateFolderDesc": "Vault folder containing interval timer template files (.md with _tv-segments in frontmatter). Leave empty to disable.",
+      "intervalTemplateFolderDesc": "Vault folder containing interval timer template files (.md files with a JSON code block holding icon and groups; the name is the _tv-name frontmatter property, or the file name when it is missing). Leave empty to disable.",
       "longPressThreshold": "Long Press Threshold",
       "longPressThresholdDesc": "Duration in milliseconds to trigger context menu on touch/stylus long press (100-2000). Lower values make it faster.",
       "reuseExistingTab": "Reuse Existing Tab",
