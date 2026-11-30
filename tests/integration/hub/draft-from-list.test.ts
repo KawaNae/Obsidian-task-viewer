@@ -180,6 +180,23 @@ describe('a task created from a list of the sidebar', () => {
         ]);
     });
 
+    it('the filter naming more than one note: no warning while no note is chosen; one once a note the filter does not name is, taken back once it names it', async () => {
+        await writeIndexedTestFile(RED, RED_NOTE);
+        await writeIndexedTestFile(PLAIN, PLAIN_NOTE);
+        const steps = run<{ opened: Opened; plain: string[]; red: string[] }>(`
+            const opened = await openFrom(${filter(TAGGED, { property: 'file', operator: 'includes', value: [RED, 'test-int-draft-list-none.md'] })});
+            const plain = await retyped(noteInput(), ${JSON.stringify(PLAIN_NAME)});
+            const red = await retyped(noteInput(), ${JSON.stringify(RED_NAME)});
+            return JSON.stringify({ opened, plain, red });
+        `);
+        expect(steps.opened).toMatchObject({ note: '', line: [`${INFO}: ${tr('modal.newTask.noNote')}`] });
+        expect(steps.plain).toEqual([
+            `${INFO}: ${tr('modal.newTask.toHead', { note: PLAIN, heading: 'Tasks' })}`,
+            `${WARNING}: ${tr('modal.newTask.unmet.list')}`,
+        ]);
+        expect(steps.red).toEqual([`${INFO}: ${tr('modal.newTask.toHead', { note: RED, heading: 'Tasks' })}`]);
+    });
+
     it('warns above the create while the task would not meet the filter, takes it back once it does, and creates either way', async () => {
         await writeIndexedTestFile(PLAIN, PLAIN_NOTE);
         const steps = run<{ unmet: string[]; met: string[] }>(`
