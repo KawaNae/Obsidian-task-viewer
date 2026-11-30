@@ -3,8 +3,9 @@ import type { Diagnostic } from '../lang/Diagnostic';
 import type { FlowInstance } from '../persistence/FlowInstanceLines';
 
 /**
- * Effect descriptors produced by the pure planner and applied by the
- * FlowExecutor's interpreter against TaskRepository.
+ * Effect descriptors produced by the pure planner. The FlowExecutor's
+ * interpreter makes them the ops of the completing write; it writes nothing
+ * itself.
  *
  * ORDER: the planner emits effects in the order
  *   create-instance → move / strip-flow
