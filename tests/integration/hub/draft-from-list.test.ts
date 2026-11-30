@@ -6,7 +6,8 @@
  * heading; where it names none, the note field opens empty. A value the note
  * chosen gives the same of is not written on the task's line, and choosing
  * another note compares again. A task that would not meet the filter is
- * warned of above the create, and is created all the same.
+ * warned of above the create, the conditions it does not meet listed under
+ * the warning, and is created all the same.
  *
  * The notes' bytes are read back from the disk.
  *
@@ -94,6 +95,8 @@ const filter = (...filters: unknown[]) => JSON.stringify({ filters, logic: 'and'
 const RED_IN = { property: 'color', operator: 'includes', value: ['red'] };
 const TAGGED = { property: 'tag', operator: 'includes', value: [TAG] };
 const DOING = { property: 'status', operator: 'includes', value: ['/'] };
+const MEETING = { property: 'content', operator: 'contains', value: '会議' };
+const READY = { property: 'content', operator: 'contains', value: '準備' };
 
 /** The task's line named `name` in `file`, and the lines under it, trimmed. */
 function written(file: string, name: string): string[] {
@@ -219,4 +222,45 @@ describe('a task created from a list of the sidebar', () => {
         expect(steps.met).toEqual([place]);
         expect(written(PLAIN, '別の名前')).toEqual(['- [ ] 別の名前', `- tags:: #${TAG}`]);
     });
+
+    it('lists under the warning each condition the task does not meet, one fewer as the name meets one, and none with the warning once it meets them all', async () => {
+        await writeIndexedTestFile(PLAIN, PLAIN_NOTE);
+        const steps = run<{ two: string[][]; one: string[][]; none: string[][]; line: string[] }>(`
+            await openFrom(${filter(TAGGED, MEETING, READY)});
+            await retyped(noteInput(), ${JSON.stringify(PLAIN_NAME)});
+            const two = lineList();
+            typeIn(nameInput(), '会議');
+            nameInput().dispatchEvent(new FocusEvent('blur'));
+            await until(() => JSON.stringify(lineList()) !== JSON.stringify(two));
+            const one = lineList();
+            typeIn(nameInput(), '会議の準備');
+            nameInput().dispatchEvent(new FocusEvent('blur'));
+            await until(() => lineSays().length === 1);
+            return JSON.stringify({ two, one, none: lineList(), line: lineSays() });
+        `);
+        expect(steps.two).toEqual([[contains('会議'), contains('準備')]]);
+        expect(steps.one).toEqual([[contains('準備')]]);
+        expect(steps.none).toEqual([]);
+        expect(steps.line).toEqual([`${INFO}: ${tr('modal.newTask.toHead', { note: PLAIN, heading: 'Tasks' })}`]);
+    });
+
+    it('lists a choice none of whose branches the task meets under "One of the following", and nothing of it once one branch is met', async () => {
+        await writeIndexedTestFile(PLAIN, PLAIN_NOTE);
+        const steps = run<{ unmet: unknown[]; met: unknown[] }>(`
+            await openFrom(${filter(TAGGED, { filters: [MEETING, READY], logic: 'or' })});
+            await retyped(noteInput(), ${JSON.stringify(PLAIN_NAME)});
+            const unmet = lineList();
+            typeIn(nameInput(), '準備');
+            nameInput().dispatchEvent(new FocusEvent('blur'));
+            await until(() => lineSays().length === 1);
+            return JSON.stringify({ unmet, met: lineList() });
+        `);
+        expect(steps.unmet).toEqual([[{ text: tr('modal.newTask.unmet.anyOf'), list: [contains('会議'), contains('準備')] }]]);
+        expect(steps.met).toEqual([]);
+    });
 });
+
+/** The sentence of a condition that the content contains `text`, as the list under the warning says it. */
+function contains(text: string): string {
+    return tr('filter.sentence.content.contains', { property: tr('filter.property.content'), value: text });
+}
