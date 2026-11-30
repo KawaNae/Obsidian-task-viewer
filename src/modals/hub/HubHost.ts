@@ -3,6 +3,7 @@ import type { TaskLookup } from '../../services/display/DisplayTaskConverter';
 import type { CloseAnswer } from '../../views/sharedUI/CloseGate';
 import type { FieldFocus } from '../../utils/FieldFocus';
 import type { FormIssue } from '../form/FormIssue';
+import type { UnmetFix } from '../../services/filter/FilterFix';
 import type { Written } from '../form/bindField';
 import type { MoveChoice, MoveKey, MoveShown } from './MovePlan';
 import type { LineTarget } from './SourceLine';
@@ -41,6 +42,14 @@ export interface HubForm {
      * hidden stays hidden as it does.
      */
     sayFilter(issues: readonly FormIssue<never>[]): void;
+    /**
+     * Meet a condition the task does not meet as `fix` says (`fixOf`), as a
+     * user would in the fields, the button pressed for it being `anchor`:
+     * a value written, as its field writes one; one of more chosen first
+     * from a menu under the button; or the field a value is typed in
+     * focused. Nothing while the form is shut.
+     */
+    meet(fix: UnmetFix, anchor: HTMLElement): void;
     /**
      * Ask `HubHost.draft` again and draw the row of buttons as it answers
      * now: with something held, cancel, its write (whether it may be asked,
@@ -274,6 +283,8 @@ export interface HubPlace {
     focus(): FieldFocus<HTMLElement> | null;
     /** Its fields enabled or not, as the form's are. */
     setEnabled(enabled: boolean): void;
+    /** Name the note at `path` where the task goes, as one picked; none where it has no field naming a note. */
+    nameNote?(path: string): void;
     /** Draw again what it shows of the host's value, as the form takes the value into its fields again. */
     refresh(): void;
     /** The hub closed: it takes nothing more. */

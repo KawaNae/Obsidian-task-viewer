@@ -64,6 +64,7 @@ async function rig(given: DraftGiven, place: (p: CreatePlaces) => CreatePlace | 
         sayWrite: (refusal) => { createLine.say('write', refusal === null ? [] : [{ at: 'form', tone: 'error', text: refusal }]); },
         sayPlace(issues) { this.place.push(issues); createLine.say('place', issues); },
         sayFilter(issues) { this.filter.push(issues); createLine.say('filter', issues); },
+        meet: () => { },
         showDraft: () => { },
         write: () => { host.create(); },
         putTyped: () => true,

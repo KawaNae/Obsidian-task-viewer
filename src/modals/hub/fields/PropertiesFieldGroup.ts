@@ -21,7 +21,7 @@ import type { ClosingPart, FieldGroupContext, HubField, UnsavedField } from './F
 import { PropertyListField, type ListFocus, type RowMenu } from './PropertyListField';
 import { FieldLookView } from './FieldLookView';
 import { FieldMenus } from './FieldMenus';
-import type { FieldAction } from './FieldState';
+import type { FieldAction, OwnSide } from './FieldState';
 import {
     PropertyRows,
     type PropertyConversion,
@@ -431,15 +431,27 @@ export class PropertiesFieldGroup implements ClosingPart {
                 break;
             case 'writeInherited':
                 // Written as the layer above spells it: `"123"` stays a text.
-                if (state.inherited.kind === 'value') void this.setValue(key, state.inherited.value);
-                break;
+                if (state.inherited.kind === 'value') this.write(key, { kind: 'value', value: state.inherited.value });
+                return;
             case 'noValue':
-                void this.setValue(key, NO_VALUE);
-                break;
+                this.write(key, { kind: 'noValue' });
+                return;
             case 'dropOwn':
-                void this.remove(key);
-                break;
+                this.write(key, { kind: 'none' });
+                return;
         }
+        this.render(true);
+    }
+
+    /**
+     * Make the task's own line of the property `key`, its case aside, say
+     * `to`, as the row's menu does: a value, none (the line taken out, what
+     * a layer above gives coming through), or no value (`- key::`). The rows
+     * are built anew.
+     */
+    write(key: string, to: OwnSide<PropertyValue>): void {
+        if (this.ctx.isShut()) return;
+        void (to.kind === 'none' ? this.remove(key) : this.setValue(key, to.kind === 'value' ? to.value : NO_VALUE));
         this.render(true);
     }
 

@@ -447,6 +447,7 @@ class PlaceOnly implements HubForm {
     sayWrite(): void { }
     sayPlace(): void { }
     sayFilter(): void { }
+    meet(): void { }
     showDraft(): void { }
     write(): void { }
     putTyped(): boolean {

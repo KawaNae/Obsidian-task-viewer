@@ -55,6 +55,8 @@ export class NoteField {
     private readonly clear: ClearButton;
     /** The path of the note picked. */
     private readonly picked: TextPick<string>;
+    /** Whom a change of the field is told to. */
+    private readonly changed: () => void;
 
     constructor(app: App, container: HTMLElement, opts: NoteFieldOptions) {
         const { row, says } = createFormRow(container, t('modal.note'), { icon: 'file-text' });
@@ -67,18 +69,28 @@ export class NoteField {
         this.suggest = new NoteSuggest(app, this.input, {
             kinds: { attachments: false, aliases: true, unresolved: opts.offersUnresolved },
             pick: (candidate) => {
-                if (candidate.kind === 'unresolved') {
-                    this.picked.pick(null, candidate.linkpath);
-                    this.input.value = candidate.linkpath;
-                } else {
-                    this.picked.pick(candidate.file.path, candidate.file.basename);
-                    this.input.value = candidate.file.basename;
-                }
-                this.clear.sync();
-                opts.onChange();
+                if (candidate.kind === 'unresolved') this.put(null, candidate.linkpath);
+                else this.put(candidate.file.path, candidate.file.basename);
             },
         });
+        this.changed = opts.onChange;
         onFormEnter(this.input, () => opts.onEnter(), { takesEnter: () => this.suggest.listShown });
+    }
+
+    /**
+     * Name the note at `path`, as one picked from the list is: its name in
+     * the field, the note held as picked, whether it is there yet or not.
+     */
+    name(path: string): void {
+        this.put(path, (path.split('/').pop() ?? path).replace(/\.md$/i, ''));
+    }
+
+    /** Put `text` in the field, `picked` the note it names (none: the text read on its own), and tell of it as a pick. */
+    private put(picked: string | null, text: string): void {
+        this.picked.pick(picked, text);
+        this.input.value = text;
+        this.clear.sync();
+        this.changed();
     }
 
     /** The focus on the field, its text met as a name's is ({@link NAME_ON_FOCUS}). */

@@ -90,6 +90,7 @@ async function rig(files: Record<string, string>, place: (p: CreatePlaces) => Cr
         sayWrite(refusal) { this.said.push(refusal); },
         sayPlace(issues) { this.place.push(issues); },
         sayFilter: () => { },
+        meet: () => { },
         showDraft: () => { told.push(`draft:${host.canCreate()}:${host.creating()}`); },
         write: vi.fn(() => { told.push('form create'); host.create(); }),
         putTyped: () => true,
