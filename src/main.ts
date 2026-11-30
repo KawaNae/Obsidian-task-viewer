@@ -47,7 +47,7 @@ import { Operations } from './services/operations/Operations';
 import { NoteOps } from './services/data/NoteOps';
 import { NotePlaces } from './services/data/NotePlaces';
 import { CreatePlaces, type CreatePlace } from './services/data/CreatePlaces';
-import type { DraftSeed } from './services/data/TaskDraft';
+import type { DraftOptions, DraftSeed } from './services/data/TaskDraft';
 import { initI18n, t } from './i18n';
 import { enabledLineParserIds } from './services/parsing/TaskParser';
 import { initLog, logInfo, logWarn } from './log/log';
@@ -349,8 +349,8 @@ export default class TaskViewerPlugin extends Plugin {
         this.taskHub.open(taskId, options);
     }
 
-    openDraftHub(place: CreatePlace | null, seed: DraftSeed): void {
-        this.taskHub.openDraft(place, seed);
+    openDraftHub(place: CreatePlace | null, seed: DraftSeed, options?: DraftOptions): void {
+        this.taskHub.openDraft(place, seed, options);
     }
 
     // Public accessors for services

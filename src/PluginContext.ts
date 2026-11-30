@@ -6,7 +6,7 @@ import type { Operations } from './services/operations/Operations';
 import type { NoteOps } from './services/data/NoteOps';
 import type { NotePlaces } from './services/data/NotePlaces';
 import type { CreatePlace, CreatePlaces } from './services/data/CreatePlaces';
-import type { DraftSeed } from './services/data/TaskDraft';
+import type { DraftOptions, DraftSeed } from './services/data/TaskDraft';
 import type { RowHubOptions } from './modals/hub/TaskHubPanel';
 import type { MenuPresenter } from './interaction/menu/MenuPresenter';
 import type { LogManager } from './log/log-manager';
@@ -89,9 +89,10 @@ export interface PluginContext {
      * Open the hub on a task not written yet, to be put in `place`, holding
      * `seed`'s values: nothing is written until it is created there. Null
      * for a note the user chooses in the hub's note field. The one way in for
-     * every place a task is made from, a view's or the editor's.
+     * every place a task is made from, a view's or the editor's. `options`
+     * says what else it is made with (`DraftOptions`).
      */
-    openDraftHub(place: CreatePlace | null, seed: DraftSeed): void;
+    openDraftHub(place: CreatePlace | null, seed: DraftSeed, options?: DraftOptions): void;
 
     /** Tell the editor's inline task menu that its settings moved. */
     notifyEditorMenuSettingsChanged(): void;

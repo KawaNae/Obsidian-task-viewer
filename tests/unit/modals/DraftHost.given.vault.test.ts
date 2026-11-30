@@ -1,0 +1,152 @@
+import { describe, it, expect, vi, afterEach } from 'vitest';
+import realMoment from 'moment';
+import type { HubForm } from '../../../src/modals/hub/HubHost';
+import { PlaceFields } from '../../../src/modals/place/PlaceFields';
+import { draftHostOf } from '../../../src/modals/hub/TaskHubPanel';
+import { vaultChanges } from '../../../src/modals/place/PlacePane';
+import { CreatePlaces, type CreatePlace } from '../../../src/services/data/CreatePlaces';
+import { NotePlaces } from '../../../src/services/data/NotePlaces';
+import type { DraftGiven, DraftSeed } from '../../../src/services/data/TaskDraft';
+import { TaskUpdateBuilder } from '../../../src/modals/form/TaskUpdateBuilder';
+import type { FormIssue } from '../../../src/modals/form/FormIssue';
+import { DEFAULT_SETTINGS } from '../../../src/types';
+import { openLiveVault, type VaultSession } from '../helpers/vaultSession';
+
+vi.mock('obsidian', async () => {
+    const actual = await vi.importActual<typeof import('../mocks/obsidian')>('../mocks/obsidian');
+    return { ...actual, moment: realMoment };
+});
+
+/**
+ * The hub on a task not written yet given values a place may give already
+ * (`DraftGiven`), as its entry wires it (`draftHostOf`): the draft writes
+ * them as its own where nothing is named, takes out what the place named
+ * gives the same of, writes back what the next does not, keeps what the
+ * user typed, and creates the line as the draft holds it.
+ */
+
+const settle = async () => { for (let i = 0; i < 8; i++) await Promise.resolve(); };
+const typed = (text: string) => ({ text, picked: null });
+
+let live: VaultSession | undefined;
+afterEach(() => { live?.dispose(); live = undefined; });
+
+const VAULT = {
+    'red.md': '## Tasks\n- tv-color:: red\n- tags:: #work\n',
+    'blue.md': '## Tasks\n- tv-color:: blue\n',
+    'plain.md': '## Tasks\n',
+};
+
+async function rig(given: DraftGiven, place: (p: CreatePlaces) => CreatePlace | null = () => null, seed: DraftSeed = {}) {
+    const { contents, session } = await openLiveVault(VAULT, s => { live = s; });
+    const places = new CreatePlaces(session.app, session.ops, () => DEFAULT_SETTINGS, (id) => session.index.getTask(id));
+    const notePlaces = new NotePlaces(session.app, () => DEFAULT_SETTINGS);
+    const { host, fields: opens } = draftHostOf(session.app, place(places), seed, { places, notePlaces, settings: () => DEFAULT_SETTINGS }, { given });
+    const form: HubForm & { place: (readonly FormIssue<never>[])[] } = {
+        place: [],
+        refresh: () => { },
+        showShut: () => { },
+        sayPut: () => { },
+        sayWrite: () => { },
+        sayPlace(issues) { this.place.push(issues); },
+        showDraft: () => { },
+        write: () => { host.create(); },
+        putTyped: () => true,
+        saveTyped: () => { },
+        notWritten: () => { },
+        edited: () => { },
+        focusPlace: () => { },
+    };
+    const panel = { redrawPreview: () => { }, close: vi.fn() };
+    const fields = new PlaceFields(opens!.initial, opens!.host, { render: () => { } }, vaultChanges(session.app.vault));
+    host.bind(form);
+    host.attach(panel);
+    await settle();
+    return {
+        contents, host, panel, session,
+        type: async (note: string) => {
+            fields.fieldsChanged({ note: typed(note), heading: 'Tasks' });
+            await settle();
+        },
+        /** The draft's lines under its task, dedented. */
+        lines: () => host.task().childLines.map(line => line.text.trim()),
+    };
+}
+
+describe('the hub on a task not written yet, given values a place may give', () => {
+    it('writes them all as the task\'s own while no note is named', async () => {
+        const r = await rig({ color: 'red', tags: ['work'], startDate: '2026-12-01' });
+        expect(r.host.task()).toMatchObject({ color: 'red', tags: ['work'], startDate: '2026-12-01' });
+        expect(r.host.changed()).toBe(false);
+    });
+
+    it('takes out what the note named gives the same of, and writes back what the next does not', async () => {
+        const r = await rig({ color: 'red', tags: ['work'] });
+        await r.type('red');
+        expect(r.host.task()).toMatchObject({ file: 'red.md', tags: [], cascadeContext: { color: 'red', tags: ['work'] } });
+        expect(r.host.task().color).toBeUndefined();
+        expect(r.lines()).toEqual([]);
+
+        await r.type('blue');
+        expect(r.host.task()).toMatchObject({ file: 'blue.md', color: 'red', tags: ['work'] });
+        expect(r.host.changed()).toBe(true);
+
+        await r.type('plain');
+        expect(r.host.task()).toMatchObject({ color: 'red', tags: ['work'] });
+    });
+
+    it('counts no fill a change to lose: only what the user changed, the place aside', async () => {
+        const r = await rig({ color: 'red' }, p => ({ kind: 'note', note: { kind: 'path', path: 'red.md' }, spot: { heading: 'Tasks', level: 2, side: 'head' } }));
+        expect(r.host.task().color).toBeUndefined();
+        expect(r.host.changed()).toBe(false);
+        expect(r.host.put(TaskUpdateBuilder.styleField(r.host.task(), 'color', 'green'))).toBe(true);
+        expect(r.host.changed()).toBe(true);
+    });
+
+    it('keeps what the user typed: a value the field emptied is not written back, nor one typed taken out', async () => {
+        const r = await rig({ color: 'red', linestyle: 'dashed' });
+        expect(r.host.put({ color: undefined })).toBe(true);
+        expect(r.host.put(TaskUpdateBuilder.styleField(r.host.task(), 'linestyle', 'dotted'))).toBe(true);
+        await r.type('plain');
+        expect(r.host.task().color).toBeUndefined();
+        expect(r.host.task().linestyle).toBe('dotted');
+    });
+
+    it('writes nothing of what it was not given, whatever the place gives', async () => {
+        const r = await rig({ tags: ['work'] });
+        await r.type('blue');
+        expect(r.lines()).toEqual(['- tags:: #work']);
+        expect(r.host.task()).toMatchObject({ tags: ['work'], cascadeContext: { color: 'blue' } });
+        expect(r.host.task().color).toBeUndefined();
+    });
+
+    it('writes the seed whatever the place gives', async () => {
+        const r = await rig({ color: 'red' }, () => null, { statusChar: '/' });
+        await r.type('red');
+        expect(r.host.task()).toMatchObject({ statusChar: '/' });
+        expect(r.host.task().color).toBeUndefined();
+    });
+
+    it('creates the line as the draft holds it where the note is named', async () => {
+        const r = await rig({ color: 'red', tags: ['work'], due: '2026-12-05' });
+        await r.type('red');
+        r.host.create();
+        await settle();
+        await settle();
+        expect(r.panel.close).toHaveBeenCalledTimes(1);
+        expect(r.contents.get('red.md')).toBe('## Tasks\n- tv-color:: red\n- tags:: #work\n- [ ] @>>2026-12-05\n');
+    });
+
+    it('creates a task of an end date alone that the index reads with no error', async () => {
+        const r = await rig({ endDate: '2026-12-03' });
+        await r.type('plain');
+        r.host.create();
+        await settle();
+        await settle();
+        expect(r.contents.get('plain.md')).toBe('## Tasks\n- [ ] @>2026-12-03\n');
+        await r.session.settle('plain.md');
+        const made = r.session.index.getTasks().find(task => task.file === 'plain.md');
+        expect(made).toMatchObject({ endDate: '2026-12-03' });
+        expect(made?.validation).toBeUndefined();
+    });
+});

@@ -6,6 +6,7 @@ import { draftHostOf } from '../../../src/modals/hub/TaskHubPanel';
 import { vaultChanges } from '../../../src/modals/place/PlacePane';
 import { TaskHubSource, type SourceViewState } from '../../../src/modals/hub/TaskHubSource';
 import { CreatePlaces, type CreatePlace } from '../../../src/services/data/CreatePlaces';
+import type { DraftGiven } from '../../../src/services/data/TaskDraft';
 import { NotePlaces } from '../../../src/services/data/NotePlaces';
 import { DEFAULT_SETTINGS } from '../../../src/types';
 import { t } from '../../../src/i18n';
@@ -36,14 +37,14 @@ afterEach(() => { live?.dispose(); live = undefined; });
 const settle = async () => { for (let i = 0; i < 4; i++) await new Promise(resolve => setTimeout(resolve, 0)); };
 
 /** A hub on a task not written yet at `place` (none: the user chooses) over a vault of `files`, its source built. */
-async function rig(files: Record<string, string>, place: (p: CreatePlaces) => CreatePlace | null = () => IN_NOTE, seed = {}) {
+async function rig(files: Record<string, string>, place: (p: CreatePlaces) => CreatePlace | null = () => IN_NOTE, seed = {}, given?: DraftGiven) {
     const { contents, session } = await openLiveVault(files, s => { live = s; });
     (session.app as unknown as { internalPlugins: unknown }).internalPlugins = { getPluginById: () => null };
     const places = new CreatePlaces(session.app, session.ops, () => DEFAULT_SETTINGS, (id) => session.index.getTask(id));
     const notePlaces = new NotePlaces(session.app, () => DEFAULT_SETTINGS);
     let source: TaskHubSource | null = null;
     const link = { redraw: () => source?.redraw(), hold: (held: boolean) => source?.hold(held) };
-    const { host, fields: opens } = draftHostOf(session.app, place(places), seed, { places, notePlaces, settings: () => DEFAULT_SETTINGS, source: link });
+    const { host, fields: opens } = draftHostOf(session.app, place(places), seed, { places, notePlaces, settings: () => DEFAULT_SETTINGS, source: link }, given && { given });
     const states: SourceViewState[] = [];
     const editors: MoveHubEditor[] = [];
     source = new TaskHubSource({ seat: () => host.seat(), indentUnit: () => '\t' }, {
@@ -275,6 +276,23 @@ describe('the source on a task not written yet', () => {
         underRow.editor().type({ parent: '7. [ ] 新' });
         await underRow.create();
         expect(underRow.note()).toEqual(['- [ ] 親', '    1. [ ] 新', '    1. [ ] x', '    2. [ ] y', '']);
+    });
+
+    it('given values, an answer that would fill the draft while it is open waits: no create meanwhile, and the place is asked again once it goes back', async () => {
+        const r = await rig({ [FILE]: NOTE }, () => IN_NOTE, {}, { color: 'blue' });
+        expect(r.host.task().color).toBe('blue');
+        await r.enter();
+        r.contents.set(FILE, '---\ntv-color: blue\n---\n## Tasks\n');
+        await r.session.fireVault('modify', r.session.app.vault.getAbstractFileByPath(FILE));
+        await settle();
+        expect(r.host.seat().row()?.lines).toEqual(['- [ ] ', '\t- tv-color:: blue']);
+        expect(r.host.canCreate()).toBe(false);
+
+        r.source.back();
+        await settle();
+        expect(r.host.task().color).toBeUndefined();
+        expect(r.host.task().cascadeContext).toEqual({ color: 'blue' });
+        expect(r.host.canCreate()).toBe(true);
     });
 });
 
