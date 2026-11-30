@@ -153,7 +153,7 @@ Frontmatter はタスクを作りません。frontmatter の `tv-status`、`tv-c
 - **プロパティ**：タスクカードの色や線スタイルをカスタマイズ。任意のプロパティを見出しやノートから受け継ぐ（[詳細](docs/notation.md#プロパティ)）
 - **ビューテンプレート**：フィルタやレイアウトの設定を保存・再利用
 - **URI**：`obsidian://task-viewer?view=timeline` のような URI でビューを開く。ツールバーの「ビュー設定」の「URIをコピー」は今のビューを開く URI を、「リンクとしてコピー」はその URI のマークダウンのリンクを写す
-- **画像として保存**：Timeline、Schedule、Calendar、Kanban のツールバーの「ビュー設定」から、ビューを PNG の画像にして、設定の「画像エクスポート保存先」に書き出す。CLI からも書き出せる（[詳細](docs/cli.md#export-imageビューを画像として保存)）
+- **画像として保存**：Timeline、Schedule、Calendar、Kanban のツールバーの「ビュー設定」から、ビューを PNG の画像にして、設定の「画像エクスポート保存先」に書き出す。CLI からも書き出せる（[詳細](docs/cli.md#export-image--ビューを画像として保存)）
 - **エディタ統合**：エディタ上のタスク行にインラインメニューを表示
 - **他プラグイン互換**：Tasks Plugin / Day Planner の記法を読み取り可能（読み取り専用）
 - **CLI**：Obsidian CLI からタスクデータにアクセス（[詳細](docs/cli.md)）
