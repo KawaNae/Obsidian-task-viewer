@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import type { Task } from '../../../src/types';
-import { decidedSeed, meetSeeds, seedOfExpr, seedOfFilter, type FilterSeed, type Possible } from '../../../src/services/filter/FilterSeed';
+import { decidedSeed, meetSeeds as meetIn, seedOfExpr as seedOfExprIn, seedOfFilter as seedIn, type FilterSeed, type Possible } from '../../../src/services/filter/FilterSeed';
+import type { FilterExpr } from '../../../src/services/filter/FilterExpr';
 import { compileFilter } from '../../../src/services/filter/FilterExpr';
 import type { FilterItem, FilterState } from '../../../src/services/filter/FilterTypes';
 import { PropertyMatch } from '../../../src/services/filter/PropertyMatch';
@@ -15,8 +16,12 @@ const prop = (key: string, operator: 'equals' | 'contains' | 'notContains' | 'is
 /** A clock at noon of 2026-12-01, the day starting at midnight. */
 const CTX = { weekStartDay: 1 as const, startHour: 0, now: new Date(2026, 11, 1, 12, 0) };
 
+const seedOfFilter = (filter: FilterState | undefined, ctx = CTX) => seedIn(filter, ctx);
+const seedOfExpr = (expr: FilterExpr, ctx = CTX) => seedOfExprIn(expr, ctx);
+const meetSeeds = (a: FilterSeed, b: FilterSeed, ctx = CTX) => meetIn(a, b, ctx);
+
 /** What a task made to meet `filter` opens with. */
-function decided(filter: FilterState | undefined, ctx?: typeof CTX) {
+function decided(filter: FilterState | undefined, ctx = CTX) {
     return decidedSeed(seedOfFilter(filter, ctx));
 }
 
@@ -173,7 +178,6 @@ describe('seedOfFilter', () => {
         const today = and(cond('startDate', 'equals', { preset: 'today' }));
         expect(decided(today, CTX).given).toEqual({ startDate: '2026-12-01' });
         expect(evaluateFilter(made(today), today, { now: CTX.now })).toBe(true);
-        expect(decided(today).given).toEqual({});
         const any = possible<never>('notIn');
         const values = seedOfFilter(and(
             cond('startDate', 'equals', { preset: 'thisWeek' }),
@@ -253,6 +257,46 @@ describe('seedOfFilter', () => {
                 .toEqual(possible('in', { date: '2026-12-01' }));
             expect(seedOfFilter(and(cond('startDate', 'after', '2026-12-01'), cond('startDate', 'equals', { from: '2026-12-01' }))).start)
                 .toEqual(possible('notIn'));
+        });
+    });
+
+    describe('dates', () => {
+        const day = { date: '2026-12-01' };
+        const nine = { date: '2026-12-01', time: '09:00' };
+        const dateAtom = (value: string): FilterExpr => ({ kind: 'date', property: 'startDate', op: 'equals', value });
+        const not = (item: FilterExpr): FilterExpr => ({ kind: 'not', item });
+        const all = (...items: FilterExpr[]): FilterExpr => ({ kind: 'all', items });
+        const any = (...items: FilterExpr[]): FilterExpr => ({ kind: 'any', items });
+
+        it('reads a date as every moment of its day, and a date and a time of it as one of them', () => {
+            const both = and(cond('startDate', 'equals', '2026-12-01'), cond('startDate', 'equals', '2026-12-01T09:00'));
+            expect(seedOfFilter(both).start).toEqual(possible('in', nine));
+            expect(decided(both).given).toEqual({ startDate: '2026-12-01', startTime: '09:00' });
+            expect(evaluateFilter(made(both), both)).toBe(true);
+            expect(seedOfFilter(or(cond('startDate', 'equals', '2026-12-01T09:00'), cond('startDate', 'equals', '2026-12-01'))).start)
+                .toEqual(possible('in', day));
+        });
+
+        it('counts the day a moment is in from the day\'s first hour, a start in it and an end closing it', () => {
+            const early = { ...CTX, startHour: 5 };
+            // 03:00 is in the day before's.
+            expect(seedOfFilter(and(cond('startDate', 'equals', '2026-12-01'), cond('startDate', 'equals', '2026-12-01T03:00')), early).start)
+                .toEqual(possible('in'));
+            expect(seedOfFilter(and(cond('startDate', 'equals', '2026-12-01'), cond('startDate', 'equals', '2026-12-02T03:00')), early).start)
+                .toEqual(possible('in', { date: '2026-12-02', time: '03:00' }));
+            // An end at the next day's first moment closes the day.
+            const end = and(cond('endDate', 'equals', '2026-12-01'), cond('endDate', 'equals', '2026-12-02T00:00'));
+            expect(seedOfFilter(end).end).toEqual(possible('in', { date: '2026-12-02', time: '00:00' }));
+            expect(evaluateFilter(makeTask({ endDate: '2026-12-01' }), end)).toBe(true);
+            expect(seedOfFilter(and(cond('startDate', 'equals', '2026-12-01'), cond('startDate', 'equals', '2026-12-02T00:00'))).start)
+                .toEqual(possible('in'));
+        });
+
+        it('keeps a day a negation keeps off a moment of, and takes a moment a negation keeps its day off', () => {
+            expect(seedOfExpr(all(dateAtom('2026-12-01'), not(dateAtom('2026-12-01T09:00')))).start).toEqual(possible('in', day));
+            expect(seedOfExpr(all(dateAtom('2026-12-01T09:00'), not(dateAtom('2026-12-01')))).start).toEqual(possible('in'));
+            expect(seedOfExpr(any(dateAtom('2026-12-01'), not(dateAtom('2026-12-01T09:00')))).start).toEqual(possible('notIn'));
+            expect(seedOfExpr(any(not(dateAtom('2026-12-01')), not(dateAtom('2026-12-01T09:00')))).start).toEqual(possible('notIn', nine));
         });
     });
 

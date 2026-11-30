@@ -2,7 +2,7 @@ import type { DisplayTask, Task } from '../../types';
 import type { FilterContext } from './FilterContext';
 import type { FilterExpr } from './FilterExpr';
 import type { DateFilterValue, DateComparison, LengthComparison } from './FilterTypes';
-import { ofValue } from '../../utils/DayWindow';
+import { ofValue, type WindowContext } from '../../utils/DayWindow';
 import { overlaps, within } from '../../utils/SpanRelation';
 import { toDisplayTask } from '../display/DisplayTaskConverter';
 import { TaskValues, type InstantValue } from './TaskValues';
@@ -114,9 +114,10 @@ export class TaskFilterEngine {
      * end or a due closes in it, from just after its start up to its end. A
      * window that is a moment (a date and a time) is compared as a number,
      * a start and an end alike: `@2026-10-04T09:00>10:00` ends on or before
-     * 10:00, not before it.
+     * 10:00, not before it. `FilterSeed` compares a date a filter names with
+     * another by it.
      */
-    private static compareDate(value: InstantValue, op: DateComparison, filterValue: DateFilterValue, context: FilterContext): boolean {
+    static compareDate(value: InstantValue, op: DateComparison, filterValue: DateFilterValue, context: WindowContext): boolean {
         const ms = value.ms;
         if (ms === undefined) return false;
         const { startMs: ws, endMs: we } = ofValue(filterValue, context);

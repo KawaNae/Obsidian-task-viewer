@@ -1,10 +1,11 @@
 import type { Properties, Property, PropertyValue } from '../../types';
 import type { DraftGiven, DraftSeed } from '../data/TaskDraft';
 import { DateUtils } from '../../utils/DateUtils';
-import { daysOfValue, type WindowContext } from '../../utils/DayWindow';
+import { daysOfValue, instantAt, type WindowContext } from '../../utils/DayWindow';
 import { PropertyKey } from '../parsing/utils/PropertyKey';
 import { TagRule } from '../parsing/utils/TagRule';
 import { PropertyMatch } from './PropertyMatch';
+import { TaskFilterEngine } from './TaskFilterEngine';
 import { compileFilter, type FilterAtom, type FilterExpr } from './FilterExpr';
 import { isDateRange, isDateTimeText, isPresetValue, type DateFilterValue, type FilterState } from './FilterTypes';
 
@@ -109,8 +110,9 @@ export interface DecidedSeed {
  * that does not ask of a field lets it hold any. A negation is read through
  * by De Morgan's laws. A value is told apart from another as the filter
  * tells it: a text field's as it is (a color normalized), a custom
- * property's as `PropertyMatch.equals` compares it, a tag as `TagRule`
- * reads it.
+ * property's as `PropertyMatch.equals` compares it, a date's as the engine
+ * compares a moment with the window a value names in `ctx`
+ * (`TaskFilterEngine.compareDate`), a tag as `TagRule` reads it.
  *
  * - the status, the color, the line style and the note: `includes`, and
  *   `excludes` as any value but those; a task without one holds `''`
@@ -121,16 +123,17 @@ export interface DecidedSeed {
  *   number or a boolean the condition gives unquoted, which finds the text
  *   of its spelling too, is counted as the number or the boolean alone
  * - the start, the end and the due: `equals` a date, a date and a time, or
- *   a preset that names one day as `ctx` counts it (none without `ctx`), and
- *   whether one is set at all. A range, a comparison and a preset of more
- *   days let any be held
+ *   a preset that names one day as `ctx` counts it, and whether one is set
+ *   at all. A date is its visual day, every moment in it; a date and a time
+ *   is the moment. A range, a comparison and a preset of more days let any
+ *   be held
  * - a condition on a parent asks nothing of the task itself
  *
  * A field's values are each other field's whatever they are: of
  * `(note a and red) or (note b and blue)`, the note may be a or b and the
  * color red or blue, a and blue together too.
  */
-export function seedOfFilter(filter: FilterState | undefined, ctx?: WindowContext): FilterSeed {
+export function seedOfFilter(filter: FilterState | undefined, ctx: WindowContext): FilterSeed {
     return seedOfShape(filter ? shapeOf(compileFilter(filter), true, ctx) : ANY);
 }
 
@@ -139,16 +142,17 @@ export function seedOfFilter(filter: FilterState | undefined, ctx?: WindowContex
  * reads a filter's tree: for a part of one too, a condition compiled alone
  * or an item of a group.
  */
-export function seedOfExpr(expr: FilterExpr, ctx?: WindowContext): FilterSeed {
+export function seedOfExpr(expr: FilterExpr, ctx: WindowContext): FilterSeed {
     return seedOfShape(shapeOf(expr, true, ctx));
 }
 
 /**
  * What each field may hold of a task both `a` and `b` let hold it: the
- * values of a task two filters show, as "and" reads its items.
+ * values of a task two filters show, as "and" reads its items. `ctx` is
+ * the one both were read in.
  */
-export function meetSeeds(a: FilterSeed, b: FilterSeed): FilterSeed {
-    return seedOfShape(meetShapes(shapeOfSeed(a), shapeOfSeed(b)));
+export function meetSeeds(a: FilterSeed, b: FilterSeed, ctx: WindowContext): FilterSeed {
+    return seedOfShape(meetShapes(shapeOfSeed(a, ctx), shapeOfSeed(b, ctx)));
 }
 
 const TEXT_SLOTS = ['status', 'color', 'linestyle', 'note'] as const;
@@ -179,13 +183,13 @@ function seedOfShape(shape: Shape): FilterSeed {
 }
 
 /** The shape `seed` was read from, a field that may hold any left out. */
-function shapeOfSeed(seed: FilterSeed): Shape {
+function shapeOfSeed(seed: FilterSeed, ctx: WindowContext): Shape {
     const out = new Map<string, Constraint>();
-    const put = <T>(slot: string, p: Possible<T>, meets: (value: T, named: T) => boolean): void => {
-        if (p.kind === 'in' || p.values.length > 0) out.set(slot, ValueSet.of(p.kind === 'in', p.values, meets) as ValueSet<unknown>);
+    const put = <T>(slot: string, p: Possible<T>, within: Within<T>): void => {
+        if (p.kind === 'in' || p.values.length > 0) out.set(slot, ValueSet.of(p.kind === 'in', p.values, within) as ValueSet<unknown>);
     };
     for (const slot of TEXT_SLOTS) put(slot, seed[slot], sameText);
-    for (const slot of DATE_SLOTS) put(slot, seed[slot], sameMoment);
+    for (const slot of DATE_SLOTS) put(slot, seed[slot], momentWithin(slot, ctx));
     for (const [folded, p] of seed.properties) put(PROPERTY + folded, p, meetsProperty);
     if (seed.tags.clauses.length > 0 || seed.tags.exactly) out.set('tags', new Clauses(seed.tags.clauses, seed.tags.exactly));
     return out;
@@ -255,7 +259,7 @@ type Shape = ReadonlyMap<string, Constraint> | null;
 const ANY: Shape = new Map();
 
 /** What `expr` lets each field hold where `yes`, or where its negation is asked. */
-function shapeOf(expr: FilterExpr, yes: boolean, ctx: WindowContext | undefined): Shape {
+function shapeOf(expr: FilterExpr, yes: boolean, ctx: WindowContext): Shape {
     switch (expr.kind) {
         case 'all':
         case 'any': {
@@ -302,7 +306,7 @@ function join(a: Constraint, b: Constraint): Constraint {
 }
 
 /** What `atom` lets its field hold where `yes`, or where its negation is asked. */
-function shapeOfAtom(atom: FilterAtom, yes: boolean, ctx: WindowContext | undefined): Shape {
+function shapeOfAtom(atom: FilterAtom, yes: boolean, ctx: WindowContext): Shape {
     switch (atom.kind) {
         case 'textIn':
             if (atom.property === 'notation') return ANY;
@@ -316,11 +320,14 @@ function shapeOfAtom(atom: FilterAtom, yes: boolean, ctx: WindowContext | undefi
             return yes ? only('tags', new Clauses([], atom.tags)) : ANY;
         case 'date': {
             const moment = atom.op === 'equals' ? momentOf(atom.value, ctx) : null;
-            return moment ? only(slotOfDate(atom.property), ValueSet.of<Moment | null>(yes, [moment], sameMoment)) : ANY;
+            const slot = slotOfDate(atom.property);
+            return moment ? only(slot, ValueSet.of<Moment | null>(yes, [moment], momentWithin(slot, ctx))) : ANY;
         }
-        case 'has':
+        case 'has': {
             if (atom.property !== 'startDate' && atom.property !== 'endDate' && atom.property !== 'due') return ANY;
-            return only(slotOfDate(atom.property), ValueSet.of<Moment | null>(!yes, [null], sameMoment));
+            const slot = slotOfDate(atom.property);
+            return only(slot, ValueSet.of<Moment | null>(!yes, [null], momentWithin(slot, ctx)));
+        }
         case 'propertyEquals':
             return only(PROPERTY + PropertyKey.fold(atom.key), ValueSet.of<Property>(yes, [{ key: atom.key, value: atom.value }], meetsProperty));
         default:
@@ -332,61 +339,79 @@ function only(slot: string, c: Constraint): Shape {
     return new Map([[slot, c]]);
 }
 
-function slotOfDate(property: 'startDate' | 'endDate' | 'due'): string {
+function slotOfDate(property: 'startDate' | 'endDate' | 'due'): typeof DATE_SLOTS[number] {
     return property === 'startDate' ? 'start' : property === 'endDate' ? 'end' : 'due';
 }
 
 /**
- * Some of `values`, or any but them, as a field holds one value. `meets`
- * says whether a field holding `value` meets a condition naming `named`:
- * the filter's own comparison, so a value kept is one the field may hold.
+ * Whether a field holding what `value` names meets a condition naming
+ * `named`: the filter's own comparison. A value names what a field holding
+ * it holds, or more where the filter reads it so (a date, every moment of
+ * its day); a value written is one it names.
+ */
+type Within<T> = (value: T, named: T) => boolean;
+
+/**
+ * Some of `values`, or any but them, as a field holds one value. Two values
+ * name the same, one what the other does and more (a day and a moment in
+ * it), or nothing alike, as `within` tells. Where what is left is not one of
+ * these, the field is let hold more than the filter lets it, never less: a
+ * value kept may be one of a field a task the filter shows holds, and one
+ * left out is none.
  */
 class ValueSet<T> {
     private constructor(
         readonly kind: 'in' | 'notIn',
         readonly values: readonly T[],
-        private readonly meets: (value: T, named: T) => boolean,
+        private readonly within: Within<T>,
     ) {}
 
     /** One of `values` where `yes`, any but them where not. */
-    static of<T>(yes: boolean, values: readonly T[], meets: (value: T, named: T) => boolean): ValueSet<T> {
-        return new ValueSet(yes ? 'in' : 'notIn', values, meets);
+    static of<T>(yes: boolean, values: readonly T[], within: Within<T>): ValueSet<T> {
+        return new ValueSet(yes ? 'in' : 'notIn', values, within);
     }
 
     meet(other: ValueSet<T>): ValueSet<T> {
         const { kind, values } = other;
-        if (this.kind === 'in' && kind === 'in') {
-            const kept = this.values.filter(v => values.some(w => this.meets(v, w)));
-            return this.with('in', this.union(kept, values.filter(w => this.values.some(v => this.meets(w, v)))));
-        }
-        if (this.kind === 'in') return this.with('in', this.values.filter(v => !values.some(w => this.meets(v, w))));
-        if (kind === 'in') return this.with('in', values.filter(w => !this.values.some(v => this.meets(w, v))));
+        if (this.kind === 'in' && kind === 'in') return this.with('in', this.common(this.values, values));
+        // A value the other keeps off only in part is kept.
+        if (this.kind === 'in') return this.with('in', this.values.filter(v => !values.some(w => this.within(v, w))));
+        if (kind === 'in') return this.with('in', values.filter(w => !this.values.some(v => this.within(w, v))));
         return this.with('notIn', this.union(this.values, values));
     }
 
     join(other: ValueSet<T>): ValueSet<T> {
         const { kind, values } = other;
         if (this.kind === 'in' && kind === 'in') return this.with('in', this.union(this.values, values));
-        // A value either lets the field hold is no longer one it may not.
-        if (this.kind === 'in') return this.with('notIn', values.filter(w => !this.values.some(v => this.meets(v, w))));
-        if (kind === 'in') return this.with('notIn', this.values.filter(v => !values.some(w => this.meets(w, v))));
-        return this.with('notIn', this.values.filter(v => values.some(w => this.same(v, w))));
+        // A value the other lets the field hold in part is no longer one it may not.
+        if (this.kind === 'in') return this.with('notIn', values.filter(w => !this.values.some(v => this.overlap(v, w))));
+        if (kind === 'in') return this.with('notIn', this.values.filter(v => !values.some(w => this.overlap(w, v))));
+        return this.with('notIn', this.common(this.values, values));
     }
 
     private with(kind: 'in' | 'notIn', values: readonly T[]): ValueSet<T> {
-        return new ValueSet(kind, values, this.meets);
+        return new ValueSet(kind, values, this.within);
     }
 
-    /** `a`, then each of `b` that is none of them. */
+    /** What both `a` and `b` name: each value of one within one of the other. */
+    private common(a: readonly T[], b: readonly T[]): T[] {
+        return this.union(a.filter(v => b.some(w => this.within(v, w))), b.filter(w => a.some(v => this.within(w, v))));
+    }
+
+    /** What `a` or `b` names: each value, but one within another, the first of two that name the same kept. */
     private union(a: readonly T[], b: readonly T[]): T[] {
-        const out = [...a];
-        for (const w of b) if (!out.some(v => this.same(v, w))) out.push(w);
+        const out: T[] = [];
+        for (const w of [...a, ...b]) {
+            if (out.some(v => this.within(w, v))) continue;
+            for (let i = out.length - 1; i >= 0; i--) if (this.within(out[i], w)) out.splice(i, 1);
+            out.push(w);
+        }
         return out;
     }
 
-    /** Two values the filter does not tell apart: each meets a condition naming the other. */
-    private same(a: T, b: T): boolean {
-        return this.meets(a, b) && this.meets(b, a);
+    /** Whether `a` and `b` name something alike: one within the other. */
+    private overlap(a: T, b: T): boolean {
+        return this.within(a, b) || this.within(b, a);
     }
 }
 
@@ -394,14 +419,29 @@ function sameText(a: string, b: string): boolean {
     return a === b;
 }
 
-function sameMoment(a: Moment | null, b: Moment | null): boolean {
-    return a === null || b === null ? a === b : a.date === b.date && a.time === b.time;
+/**
+ * Whether a start (`start`), or an end or a due, of what `value` names meets
+ * a condition that it equals `named`, as the engine compares a moment with
+ * a window in `ctx` (`TaskFilterEngine.compareDate`): a moment where it is in
+ * the window a day or a moment names, a day where it is that day. Where none
+ * is set, the other is none too.
+ */
+function momentWithin(slot: typeof DATE_SLOTS[number], ctx: WindowContext): Within<Moment | null> {
+    const edge = slot === 'start' ? 'start' : 'end';
+    return (value, named) => {
+        if (value === null || named === null) return value === named;
+        if (!value.time) return !named.time && value.date === named.date;
+        const ms = instantAt(value.date, DateUtils.timeToMinutes(value.time));
+        return TaskFilterEngine.compareDate({ kind: 'instant', ms, edge }, 'equals', named.time ? `${named.date}T${named.time}` : named.date, ctx);
+    };
 }
 
 /**
  * Whether a property holding `value` meets a condition that it equals
  * `named` (`PropertyMatch.equals`). A condition's value that reads as no
- * value names the text of its spelling, and is held so.
+ * value names the text of its spelling, and is held so. A value is read as
+ * the one a line writes of it, though unquoted it names its spelling's text
+ * too.
  */
 function meetsProperty(value: Property, named: Property): boolean {
     const held: PropertyValue = value.value.type === 'null'
@@ -550,10 +590,9 @@ function keysOnce(tags: readonly string[]): string[] {
 }
 
 /** The moment `value` names one of: a date, a date and a time, or a preset of one day as `ctx` counts it; none for a range or a preset of more days. */
-function momentOf(value: DateFilterValue, ctx: WindowContext | undefined): Moment | null {
+function momentOf(value: DateFilterValue, ctx: WindowContext): Moment | null {
     if (isDateRange(value)) return null;
     if (isPresetValue(value)) {
-        if (!ctx) return null;
         const { from, to } = daysOfValue(value, ctx);
         return from !== undefined && from === to ? { date: from } : null;
     }
