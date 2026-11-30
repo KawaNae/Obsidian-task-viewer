@@ -21,7 +21,7 @@ describe('the CLI list with a filter file', () => {
         expect(list.mock.calls[0][0]).toMatchObject({
             filterFile: 'templates/work.md',
             list: 'urgent',
-            tag: ['home'],
+            tag: 'home',
             date: 'today',
         });
     });

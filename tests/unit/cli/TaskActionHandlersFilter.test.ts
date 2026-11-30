@@ -4,6 +4,13 @@ import {
     createCategorizedTasksForDateRangeHandler,
 } from '../../../src/cli/handlers/TaskActionHandlers';
 import { cliDataToSimpleFilterParams } from '../../../src/cli/handlers/TaskQueryHandlers';
+import { shorthandConditions } from '../../../src/api/QueryShorthand';
+import type { FilterCondition } from '../../../src/services/filter/FilterTypes';
+
+function findStatus(conditions: FilterCondition[]): string[] | undefined {
+    const found = conditions.find(c => c.property === 'status');
+    return found && 'value' in found ? found.value as string[] : undefined;
+}
 
 function createMockPlugin(apiOverride: Record<string, any> = {}) {
     return {
@@ -36,8 +43,8 @@ describe('cliDataToSimpleFilterParams', () => {
             list: 'urgent',
         });
         expect(result).toEqual({
-            status: ['x', '-'],
-            tag: ['work', 'reading'],
+            status: 'x,-',
+            tag: '#work,#reading',
             file: 'daily.md',
             content: '会議',
             due: 'today',
@@ -50,6 +57,14 @@ describe('cliDataToSimpleFilterParams', () => {
         expect(result).not.toHaveProperty('date');
         expect(result).not.toHaveProperty('from');
         expect(result).not.toHaveProperty('to');
+    });
+
+    it('hands status over as written, so a space and none reach the query as the status of a task not done', () => {
+        const statusOf = (status: string) =>
+            findStatus(shorthandConditions(cliDataToSimpleFilterParams({ status })));
+        expect(statusOf(' ')).toEqual([' ']);
+        expect(statusOf('none')).toEqual([' ']);
+        expect(statusOf('none,x')).toEqual([' ', 'x']);
     });
 
     it('returns an empty object when no simple flags are present', () => {
@@ -67,8 +82,8 @@ describe('createTasksForDateRangeHandler: wires simple filter flags into the API
         const callArgs = plugin.api.tasksForDateRange.mock.calls[0][0];
         expect(callArgs.from).toBe('2026-03-01');
         expect(callArgs.to).toBe('2026-03-31');
-        expect(callArgs.status).toEqual(['x']);
-        expect(callArgs.tag).toEqual(['work']);
+        expect(callArgs.status).toBe('x');
+        expect(callArgs.tag).toBe('work');
     });
 
     it('passes filter-file/list through as filterFile/list', async () => {
@@ -102,7 +117,7 @@ describe('createCategorizedTasksForDateRangeHandler: wires simple filter flags i
         const callArgs = plugin.api.categorizedTasksForDateRange.mock.calls[0][0];
         expect(callArgs.from).toBe('2026-03-01');
         expect(callArgs.to).toBe('2026-03-31');
-        expect(callArgs.status).toEqual(['x']);
+        expect(callArgs.status).toBe('x');
         expect(callArgs.filterFile).toBe('template.md');
     });
 });
