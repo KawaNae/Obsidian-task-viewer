@@ -4,14 +4,14 @@ import { DateNavigator, ViewSettingsMenu, MaskToggleButton, ViewToolbarBase, app
 import { DateLabel } from '../sharedUI/DateLabel';
 import { appendAstronomyMenuSection } from '../sharedUI/AstronomyMenuSection';
 import { FilterMenuComponent } from '../customMenus/FilterMenuComponent';
-import { updateSidebarToggleButton } from '../sidebar/SidebarToggleButton';
+import { renderSidebarToggleButton, type SidebarToggleCommands } from '../sidebar/SidebarToggleButton';
 import type { TaskLinkInteractionManager } from '../taskcard/TaskLinkInteractionManager';
 import type { TaskViewHoverParent } from '../taskcard/TaskViewHoverParent';
 import type { ViewToolbarContext } from '../base/TaskViewerView';
 import type { CalendarState } from './CalendarSchema';
 
 /** What Calendar does that is not a change of its state, or reads from more than it. */
-export interface CalendarCommands {
+export interface CalendarCommands extends SidebarToggleCommands {
     /** Move the grid by `n` weeks. */
     navigateWeeks(n: number): void;
     /** Follow today again: today's month grid. */
@@ -22,10 +22,6 @@ export interface CalendarCommands {
     viewedDay(): string;
     /** The month the grid is read as. */
     referenceMonth(): { year: number; month: number };
-    /** Whether the sidebar shows (`ViewSidebar.isOpen`). */
-    isSidebarOpen(): boolean;
-    /** Open or close the sidebar, sliding. */
-    toggleSidebar(open: boolean): void;
 }
 
 export interface CalendarToolbarDeps {
@@ -41,7 +37,7 @@ export interface CalendarToolbarDeps {
  * writes the view's store and mends itself when the store changes.
  */
 export class CalendarToolbar extends ViewToolbarBase {
-    private sidebarToggleBtn: HTMLButtonElement | null = null;
+    private sidebarToggle: { update: () => void } | null = null;
     private dateLabelHandle: { update: (year: number, month: number) => void } | null = null;
     private maskHandle: { update: () => void } | null = null;
     private readonly filterMenu: FilterMenuComponent;
@@ -64,9 +60,7 @@ export class CalendarToolbar extends ViewToolbarBase {
 
     /** Synchronizes the sidebar toggle button with the view's sidebar state. */
     syncSidebarToggleState(): void {
-        if (this.sidebarToggleBtn) {
-            updateSidebarToggleButton(this.sidebarToggleBtn, this.deps.commands.isSidebarOpen());
-        }
+        this.sidebarToggle?.update();
     }
 
     protected override buildDom(toolbar: HTMLElement): void {
@@ -134,13 +128,7 @@ export class CalendarToolbar extends ViewToolbarBase {
             }, { kind: 'mouseEvent', event: e });
         };
 
-        // Sidebar toggle — always visible (outside action zone)
-        const toggleBtn = toolbar.createEl('button', {
-            cls: 'view-toolbar__btn--icon sidebar-toggle-button-icon',
-        });
-        this.sidebarToggleBtn = toggleBtn;
-        updateSidebarToggleButton(toggleBtn, commands.isSidebarOpen());
-        toggleBtn.onclick = () => commands.toggleSidebar(!commands.isSidebarOpen());
+        this.sidebarToggle = renderSidebarToggleButton(toolbar, commands);
     }
 
     private settingsOptions() {
