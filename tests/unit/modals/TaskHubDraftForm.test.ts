@@ -15,6 +15,7 @@ import { valuesOf } from '../helpers/properties';
 import { FocusDoc, FocusEl, asEl } from '../helpers/focusDom';
 import type { HubDraft, HubHost, HubShut } from '../../../src/modals/hub/HubHost';
 import type { Task } from '../../../src/types';
+import type { FixWrite, UnmetFix } from '../../../src/services/filter/FilterFix';
 
 // The icon a button shows, read back from its element.
 vi.mock('obsidian', async (importOriginal) => ({
@@ -1351,5 +1352,87 @@ describe('a hub whose host shuts its fields only', () => {
             expect(s.ask()).toBe('');
             expect(s.doc.activeElement).toBe(s.el('name'));
         }
+    });
+});
+
+describe('a condition the task does not meet, met through the fields', () => {
+    const write = (...writes: FixWrite[]): UnmetFix => ({ kind: 'write', writes });
+
+    it('writes one value by its field, as the field\'s pick or menu writes it', async () => {
+        const s = await setUp();
+        const anchor = asEl(s.create());
+        s.form.meet(write({ field: 'status', value: 'x' }), anchor);
+        expect(s.host.task().statusChar).toBe('x');
+
+        // The color the place gives, hidden with no value; then a value of the task's own, then none.
+        s.form.meet(write({ field: 'color', to: { kind: 'noValue' } }), anchor);
+        expect(s.host.task().color).toBeNull();
+        s.form.meet(write({ field: 'color', to: { kind: 'value', value: 'blue' } }), anchor);
+        expect(s.host.task().color).toBe('blue');
+        s.form.meet(write({ field: 'color', to: { kind: 'none' } }), anchor);
+        expect(s.host.task().color).toBeUndefined();
+
+        s.form.meet(write({ field: 'tags', add: ['家'], remove: [] }), anchor);
+        s.form.meet(write({ field: 'tags', add: ['仕事'], remove: ['家'] }), anchor);
+        expect(s.host.task().tags).toEqual(['仕事']);
+
+        s.form.meet(write({ field: 'property', key: 'owner', to: { kind: 'noValue' } }), anchor);
+        expect(valuesOf(s.host.task().properties)).toEqual({ owner: { type: 'null', spelling: '' } });
+        s.form.meet(write({ field: 'property', key: 'owner', to: { kind: 'none' } }), anchor);
+        expect(s.host.task().properties ?? {}).toEqual({});
+
+        s.form.meet(write({ field: 'due', to: { kind: 'value', value: { date: '2031-01-20', time: '09:30' } } }), anchor);
+        expect(s.host.task().due).toBe('2031-01-20T09:30');
+        // A day alone keeps the time the field holds.
+        s.form.meet(write({ field: 'due', to: { kind: 'value', value: { date: '2031-01-21' } } }), anchor);
+        expect(s.host.task().due).toBe('2031-01-21T09:30');
+        s.form.meet(write({ field: 'due', to: { kind: 'none' } }), anchor);
+        expect(s.host.task().due).toBeUndefined();
+        expect(s.places.create).not.toHaveBeenCalled();
+    });
+
+    it('writes a date as one typed is: one the rules across the dates refuse is not written, its text left in the field and why said under it', async () => {
+        const s = await setUp();
+        const anchor = asEl(s.create());
+        s.form.meet(write({ field: 'start', to: { kind: 'value', value: { date: '2031-01-20' } } }), anchor);
+        expect(s.host.task().startDate).toBe('2031-01-20');
+
+        s.form.meet(write({ field: 'end', to: { kind: 'value', value: { date: '2031-01-10' } } }), anchor);
+        expect(s.host.task().endDate).toBeUndefined();
+        expect(s.el('end').value).toBe('2031-01-10');
+        expect(s.root.findAll('tv-form__error').length).toBeGreaterThan(0);
+    });
+
+    it('offers more than one value in a menu to choose from, the statuses as the status field\'s menu draws them, and writes the one picked', async () => {
+        const s = await setUp();
+        const anchor = asEl(s.create());
+        s.form.meet(write({ field: 'status', value: 'x' }, { field: 'status', value: '/' }), anchor);
+        const statuses = s.menus.at(-1)!;
+        expect(statuses).toHaveLength(2);
+        // In the settings' order, as the status field's menu lists them.
+        statuses[DEFAULT_SETTINGS.statusDefinitions.filter(d => d.char === 'x' || d.char === '/').findIndex(d => d.char === '/')].pick();
+        expect(s.host.task().statusChar).toBe('/');
+
+        s.form.meet(write({ field: 'color', to: { kind: 'value', value: 'blue' } }, { field: 'color', to: { kind: 'value', value: 'green' } }), anchor);
+        expect(s.menus.at(-1)!.map(item => item.title)).toEqual(['blue', 'green']);
+        s.menus.at(-1)![1].pick();
+        expect(s.host.task().color).toBe('green');
+
+        s.form.meet(write({ field: 'tags', add: ['a'], remove: [] }, { field: 'tags', add: ['b'], remove: [] }), anchor);
+        expect(s.menus.at(-1)!.map(item => item.title)).toEqual(['#a', '#b']);
+    });
+
+    it('focuses the field a value is typed in, its tab chosen first, and does nothing of none', async () => {
+        const s = await setUp();
+        const anchor = asEl(s.create());
+        s.form.meet({ kind: 'focus', field: 'name' }, anchor);
+        expect(s.doc.activeElement).toBe(s.el('name'));
+        s.form.meet({ kind: 'focus', field: 'property:owner' }, anchor);
+        expect(s.selected()).toBe('detail');
+        expect(s.doc.activeElement).toBe(s.el('property:owner'));
+        const menus = s.menus.length;
+        s.form.meet({ kind: 'none' }, anchor);
+        expect(s.doc.activeElement).toBe(s.el('property:owner'));
+        expect(s.menus).toHaveLength(menus);
     });
 });

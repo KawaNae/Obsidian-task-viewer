@@ -62,6 +62,7 @@ async function rig(files: Record<string, string>, place: (p: CreatePlaces) => Cr
         sayWrite: (why) => { said.push(why); },
         sayPlace: () => { },
         sayFilter: () => { },
+        meet: () => { },
         showDraft: () => { told.push('draft'); },
         write: vi.fn(() => { if (host.draft().canWrite()) host.draft().write(); }),
         putTyped: vi.fn(() => true),

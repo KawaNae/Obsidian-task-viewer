@@ -107,6 +107,7 @@ function rig(seed: ConstructorParameters<typeof DraftHost>[1] = {}, place: Creat
         sayWrite(refusal) { this.said.push(refusal); },
         sayPlace(issues) { this.place.push(issues); },
         sayFilter: () => { },
+        meet: () => { },
         showDraft: vi.fn(() => { told.push(`draft:${host.canCreate()}:${host.creating()}`); }),
         // The form's create, its fields all saved: it asks the host's.
         write: vi.fn(() => { host.create(); }),

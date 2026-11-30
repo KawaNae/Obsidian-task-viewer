@@ -83,6 +83,7 @@ function hostAnswering(written: boolean, fresh: Task | undefined, refused: Index
         sayWrite: vi.fn(),
         sayPlace: vi.fn(),
         sayFilter: () => { },
+        meet: () => { },
         showDraft: vi.fn(),
         write: vi.fn(),
         putTyped: vi.fn(() => true),

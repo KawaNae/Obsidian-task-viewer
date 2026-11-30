@@ -129,6 +129,11 @@ export class PlacePane implements HubPlace, PlaceSurface {
         this.draw();
     }
 
+    /** Name the note at `path`, as one picked from the note field's list: the fields are read again, as when typed in. Nothing while they are shut. */
+    nameNote(path: string): void {
+        if (this.enabled) this.field.nameNote(path);
+    }
+
     /** Nothing to draw again: its fields hold what the user typed, and the host follows them, not they the host. */
     refresh(): void { }
 

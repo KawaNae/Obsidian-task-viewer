@@ -67,6 +67,11 @@ export class DestinationField {
         return { note: this.note.ask(), heading: this.headingInput.value };
     }
 
+    /** Name the note at `path` in the note field, as one picked from its list (`NoteField.name`), the heading left as it is. */
+    nameNote(path: string): void {
+        this.note.name(path);
+    }
+
     /** Both fields taking input or not, their × with them. */
     setEnabled(enabled: boolean): void {
         this.note.setEnabled(enabled);
