@@ -125,6 +125,16 @@ function dateTimeParam(value: string, name: string, timeOnly: 'allow' | 'refuse'
     return read.value;
 }
 
+/**
+ * The status a task is written with (`create`, `update`): a character a
+ * checkbox can hold, or `none` for a task not done (`readStatusParam`).
+ */
+function statusParam(value: string): string {
+    const status = readStatusParam(value);
+    if (!TaskLineClassifier.isStatusChar(status)) throw new TaskApiError(`status must be a single character a checkbox can hold (not a line break, U+2028 or U+2029), or "none", got: ${JSON.stringify(value)}`);
+    return status;
+}
+
 // ── Public API ──
 
 /**
@@ -263,8 +273,7 @@ export class TaskApi {
     async create(params: CreateParams): Promise<MutationResult> {
         assertParams(params, CREATE_SCHEMA, 'create');
 
-        const statusChar = params.status || ' ';
-        if (!TaskLineClassifier.isStatusChar(statusChar)) throw new TaskApiError(`status must be a single character a checkbox can hold (not a line break, U+2028 or U+2029), got: ${JSON.stringify(statusChar)}`);
+        const statusChar = params.status ? statusParam(params.status) : ' ';
 
         if (holdsLineBreak(params.content)) throw new TaskApiError('content must not contain line breaks (\\r or \\n)');
 
@@ -319,9 +328,7 @@ export class TaskApi {
             updates.content = params.content;
         }
         if (params.status !== undefined) {
-            const sc = readStatusParam(params.status);
-            if (!TaskLineClassifier.isStatusChar(sc)) throw new TaskApiError(`status must be a single character a checkbox can hold (not a line break, U+2028 or U+2029), or "none", got: ${JSON.stringify(params.status)}`);
-            updates.statusChar = sc;
+            updates.statusChar = statusParam(params.status);
         }
 
         if (params.start !== undefined) {

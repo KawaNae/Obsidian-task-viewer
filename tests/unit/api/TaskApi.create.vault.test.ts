@@ -33,6 +33,28 @@ async function open(files: string[] | Record<string, string>, settings: Partial<
 const lines = (contents: Map<string, string>, path = FILE) => contents.get(path)!.split('\n');
 
 describe('the API\'s create', () => {
+    it.each([
+        ['none', '- [ ] 新'],
+        [undefined, '- [ ] 新'],
+        [' ', '- [ ] 新'],
+        ['x', '- [x] 新'],
+    ])('writes status %j as the line %j, none as the status of a task not done', async (status, line) => {
+        const { contents, api } = await open(['# n', '']);
+
+        const { task } = await api.create({ file: FILE, content: '新', ...(status === undefined ? {} : { status }) });
+
+        expect(lines(contents)).toEqual(['# n', line, '']);
+        expect(task.status).toBe(line.charAt(3));
+    });
+
+    it('refuses a status of more than one character, naming none, and writes nothing', async () => {
+        const { contents, api } = await open(['# n', '']);
+
+        await expect(api.create({ file: FILE, content: '新', status: 'done' }))
+            .rejects.toThrow('status must be a single character a checkbox can hold (not a line break, U+2028 or U+2029), or "none", got: "done"');
+        expect(lines(contents)).toEqual(['# n', '']);
+    });
+
     it('puts the task under the heading it names, at the settings\' side of the section', async () => {
         const { contents, api } = await open(['# n', '## Tasks', '- [ ] 既存', '## Other', '']);
 

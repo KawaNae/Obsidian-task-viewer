@@ -243,7 +243,7 @@ const result = await api.create({
 | `start` | | `string` | 開始日時（`YYYY-MM-DD`, `YYYY-MM-DDTHH:mm`, `HH:mm`） |
 | `end` | | `string` | 終了日時 |
 | `due` | | `string` | 締切（`YYYY-MM-DD`, `YYYY-MM-DDTHH:mm`）。時刻は日付の後にだけ付けられます。時刻だけはエラーです |
-| `status` | | `string` | ステータス文字（デフォルト: ` `） |
+| `status` | | `string` | ステータス文字（デフォルト: ` `）。`'none'` で未完了（` `） |
 | `heading` | | `string` | 挿入先見出し。レベルを問わず、Obsidian のリンク `[[#見出し]]` と同じ比べ方で探します。見出しの下の先頭か末尾かは設定「見出しの下に行を足す位置」に従います。見出しが無ければ、ノートの末尾に設定のレベルで作ります。同じ名前の見出しが 2 つ以上あれば書き込みません |
 
 ## update

@@ -149,7 +149,7 @@ obsidian obsidian-task-viewer:create file=DailyNotes/2026-03-15.md content="Meet
 | `start` | | 開始日時 | `start=2026-03-15T14:00` |
 | `end` | | 終了日時 | `end=15:00` |
 | `due` | | 締切（時刻は日付の後にだけ付けられる） | `due=2026-03-20T17:00` |
-| `status` | | ステータス文字（デフォルト: ` `） | `status=!` |
+| `status` | | ステータス文字（デフォルト: ` `。`none` で未完了） | `status=!` |
 | `heading` | | 挿入先の見出し（探し方と置き場所は [API の create](api.md#create) と同じ） | `heading=Tasks` |
 
 **日時の形式:** `YYYY-MM-DD`, `YYYY-MM-DDTHH:mm`, `YYYY-MM-DD HH:mm`, `HH:mm`（[値の書き方](#値の書き方)）。`due=17:00` のような時刻だけの締切は `due must include a date` のエラーです

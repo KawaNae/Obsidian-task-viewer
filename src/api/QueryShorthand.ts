@@ -82,7 +82,7 @@ function periodConditions(params: WindowParams): FilterCondition[] {
 /**
  * A status param's word: `none` is the space, the status of a task not done;
  * anything else is the status as written. The one reading of it, for
- * `update`'s status and a query's.
+ * `create`'s and `update`'s status and a query's.
  */
 export function readStatusParam(value: string): string {
     return value === 'none' ? ' ' : value;

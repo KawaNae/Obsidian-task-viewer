@@ -127,7 +127,7 @@ export const CREATE_SCHEMA = {
     start:   { value: '<date|datetime>', description: 'Start date (YYYY-MM-DD or YYYY-MM-DD HH:mm)' },
     end:     { value: '<date|datetime>', description: 'End date/datetime' },
     due:     { value: '<date|datetime>', description: 'Due date, with a time only after it' },
-    status:  { value: '<char>',          description: 'Status character (default: space)' },
+    status:  { value: '<char|none>',     description: 'Status character (default: space; "none" for a task not done)' },
     heading: { value: '<heading>',       description: 'Insert under heading (default: end of file)' },
 } as const satisfies ParamMap<CreateParams>;
 
