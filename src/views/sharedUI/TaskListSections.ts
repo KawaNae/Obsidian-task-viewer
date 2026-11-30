@@ -7,9 +7,8 @@
  * column draws its own), its sort and filter popovers, its rename, the
  * top-right editor and the items its ⋯ menu shares. Where the lists sit is
  * the placement's: it holds the lists, writes them, and adds its own menu
- * items (reorder and remove in the sidebar). A placement that holds nothing
- * but lists draws them all at once (`draw`); one that draws other things
- * between them draws each where it stands (`drawList`).
+ * items (reorder and remove in the sidebar). It draws each list where it
+ * stands among the other things it holds (`drawList`).
  */
 
 import type { Menu } from 'obsidian';
@@ -110,17 +109,10 @@ export class TaskListSections {
         this.pendingRenameId = id;
     }
 
-    /** Draw `lists`, all the lists of the placement, into `container`, in order, one section each. */
-    draw(container: HTMLElement, lists: readonly PinnedListDefinition[], ctx: ListDrawContext): void {
-        this.keepPagesOf(lists);
-        for (const list of lists) this.drawList(container, list, ctx);
-    }
-
     /**
      * Forget the page of every list that is not among `lists`: the page a
-     * list was paged to is kept while the list is there. A placement that
-     * draws its lists one by one calls it with all of them, before it draws
-     * them.
+     * list was paged to is kept while the list is there. The placement
+     * calls it with all of its lists, before it draws them.
      */
     keepPagesOf(lists: readonly PinnedListDefinition[]): void {
         this.paging.pruneRemovedLists(new Set(lists.map(l => l.id)));

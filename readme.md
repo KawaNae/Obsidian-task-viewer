@@ -131,7 +131,7 @@ Frontmatter はタスクを作りません。frontmatter の `tv-status`、`tv-c
 
 ### Kanban
 
-タスクのリストを格子に並べるボード。どのリストも、利用者が決めた条件でタスクを集めます（[詳細](docs/views/kanban.md)）。
+フィルターに合うタスクを、ステータスごとの列に分けて並べるボード（[詳細](docs/views/kanban.md)）。
 
 ### Timer
 
