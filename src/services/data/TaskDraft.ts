@@ -35,6 +35,14 @@ export interface DraftSeed {
 }
 
 /**
+ * Values a draft is made to have that the place it is put in may give
+ * already: what a line there inherits has the same shape
+ * (`Task.cascadeContext`). Where the place gives a value, the draft needs
+ * not write it.
+ */
+export type DraftGiven = NonNullable<Task['cascadeContext']>;
+
+/**
  * The seed's values as a field's change of a task that has none
  * (`RowDraft.apply` of a blank draft): each value given, and its own tags
  * with the name's, as `Task.tags` holds them.
