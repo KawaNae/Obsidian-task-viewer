@@ -90,7 +90,8 @@ const C = {
     name: 'kanban-board__column-name',
     count: 'kanban-board__column-count',
     body: 'kanban-board__column-body',
-    button: 'kanban-board__column-btn',
+    more: 'kanban-board__column-more',
+    create: 'kanban-board__column-create',
 };
 
 /**
@@ -118,7 +119,7 @@ function op(name: string, body: string, settleMs = SETTLE_MS): Reading {
                 count: Number((c.querySelector('.' + C.count)?.textContent ?? '').replace(/[()]/g, '')),
                 cards: cards.map(card => card.querySelector('.task-card__content')?.textContent?.trim() ?? card.textContent.trim()),
                 labels: cards.map(card => card.querySelector('.task-card__time')?.textContent ?? ''),
-                sorted: c.querySelector('.' + C.button)?.classList.contains('is-sorted') ?? false,
+                sorted: c.querySelector('.' + C.more)?.classList.contains('is-sorted') ?? false,
             };
         });
         return JSON.stringify({ board: state.board ?? null, filterState: state.filterState ?? null, columns });
@@ -128,7 +129,7 @@ function op(name: string, body: string, settleMs = SETTLE_MS): Reading {
 /** Open the ⋯ menu of the column of `value` (null: the other column) and run its item `title`. */
 function more(value: string | null, title: string): string {
     return `
-        col(${JSON.stringify(value)}).querySelector('.' + C.button).click();
+        col(${JSON.stringify(value)}).querySelector('.' + C.more).click();
         await wait(100);
         menuItem(it => it.titleEl?.textContent === ${JSON.stringify(title)});
     `;
@@ -141,7 +142,7 @@ function moreTitles(name: string, value: string | null): string[] {
         const C = ${JSON.stringify(C)};
         const el = V(${JSON.stringify(name)}).contentEl;
         const c = [...el.querySelectorAll('.' + C.column)].find(c => ${JSON.stringify(value)} === null ? 'boardOther' in c.dataset : c.dataset.boardValue === ${JSON.stringify(value)});
-        c.querySelector('.' + C.button).click();
+        c.querySelector('.' + C.more).click();
         await wait(100);
         const titles = menuTitles();
         closeMenus();

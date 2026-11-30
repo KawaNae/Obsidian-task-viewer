@@ -78,11 +78,12 @@ export function placeMoveHandle(card: HTMLElement, task: Task): void {
 }
 
 /**
- * A button of a column's header. The icon in a span: WebKit does not paint
- * an SVG that is an immediate child of an inline-flex button.
+ * A button of a column's header, told from the other by `role`. The icon in
+ * a span: WebKit does not paint an SVG that is an immediate child of an
+ * inline-flex button.
  */
-function headerButton(header: HTMLElement, icon: string): HTMLElement {
-    const btn = header.createEl('button', { cls: 'tv-icon-btn kanban-board__column-btn' });
+function headerButton(header: HTMLElement, role: 'create' | 'more', icon: string): HTMLElement {
+    const btn = header.createEl('button', { cls: `tv-icon-btn kanban-board__column-btn kanban-board__column-${role}` });
     setIcon(btn.createSpan(), icon);
     return btn;
 }
@@ -204,10 +205,10 @@ export class KanbanBoard {
         header.createSpan({ cls: 'kanban-board__column-name', text: this.nameOf(board, lane) });
         header.createSpan({ cls: 'kanban-board__column-count', text: `(${count})` });
         // The column's act on what it shows comes first, as a list's "+" does.
-        const create = headerButton(header, 'plus');
+        const create = headerButton(header, 'create', 'plus');
         create.setAttribute('aria-label', t('kanban.createTask'));
         create.addEventListener('click', () => this.createIn(lane));
-        const more = headerButton(header, 'more-horizontal');
+        const more = headerButton(header, 'more', 'more-horizontal');
         // The menu holds the column's sort, so its button says one is set, as a list's sort button does.
         if (lane.look.sortState && hasSortRules(lane.look.sortState)) more.addClass('is-sorted');
         more.addEventListener('click', (event) => this.showMenu(event, lane, more));
