@@ -23,8 +23,13 @@ import type { BoardHost } from './KanbanBoard';
  * that moment, written at once through the host, as a column's ⋯ menu
  * writes; there is no button to save. Opened and closed with nothing
  * changed, it writes nothing, so a board no one changed still follows the
- * settings. The rows are drawn anew from the host's board after each
- * write, the focus kept on the control it was on.
+ * settings.
+ *
+ * The rows show the board the host holds and the settings as they are now:
+ * the board draws them anew each time it is drawn (`redraw`), after a
+ * change written here and after one made elsewhere (the settings' list of
+ * statuses) alike, the focus kept on the control it was on. A control reads
+ * the board the host holds when it is used, not the one it was drawn from.
  */
 export class BoardColumnsModal {
     private readonly overlay = new OverlayShell();
@@ -61,9 +66,14 @@ export class BoardColumnsModal {
         this.overlay.close();
     }
 
+    /** Draw the rows anew from the host's board and the settings, while the dialog is open. */
+    redraw(): void {
+        this.render();
+    }
+
+    /** Write `next` through the host, which draws the board, and the rows with it. */
     private write(next: BoardConfig): void {
         this.host.writeBoard(next);
-        this.render();
     }
 
     private render(): void {
@@ -134,9 +144,16 @@ export class BoardColumnsModal {
         handle.setAttribute('aria-label', t('kanban.moveColumn'));
         reorderByHandle(handle, row, columns, {
             from: columns.children.length - 1,
-            moved: (_, to) => this.write(withColumnAt(this.host.board(), column, to)),
+            moved: (_, to) => this.move(column.value, to),
             signal,
         });
+    }
+
+    /** Move the column of `value` to `to` among the columns, its look kept. */
+    private move(value: string, to: number): void {
+        const now = this.host.board();
+        const column = now.columns.find(c => c.value === value);
+        if (column) this.write(withColumnAt(now, column, to));
     }
 
     /** The eye of the column `id`: open while it shows, struck through while it is hidden; a press turns it. */
@@ -147,7 +164,9 @@ export class BoardColumnsModal {
         eye.setAttribute('aria-label', t(hidden ? 'kanban.showColumn' : 'kanban.hideColumn'));
         eye.dataset.focusKey = `eye:${id.kind === 'other' ? 'other' : id.value}`;
         eye.addEventListener('click', () => {
-            this.write(withLook(this.host.board(), id, { hidden: hidden ? undefined : true }));
+            const now = this.host.board();
+            const look = id.kind === 'other' ? now.other : now.columns.find(c => c.value === id.value);
+            if (look) this.write(withLook(now, id, { hidden: look.hidden ? undefined : true }));
         }, { signal });
     }
 }

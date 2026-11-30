@@ -108,6 +108,8 @@ export class KanbanBoard {
 
         this.boardScroll.restore();
         for (const scroll of this.columnScrolls.values()) scroll.restore();
+        // The column settings, while open, show the board as it is drawn.
+        this.columnSettings.redraw();
     }
 
     /** Open the settings of the board's columns (`BoardColumnsModal`). */
