@@ -72,8 +72,8 @@ export class GenerationError extends Error {
 
 /**
  * Pure planning step: completion event + parsed program → effect list.
- * No I/O happens here; the FlowExecutor interprets the effects against
- * TaskRepository.
+ * No I/O happens here; the FlowExecutor makes the effects the plan of the
+ * completing write, and the operation that completed the row writes it.
  *
  * Fire-consumes semantics: the returned effects ALWAYS remove the command
  * from the original line (strip-flow, or the move that carries it), even
