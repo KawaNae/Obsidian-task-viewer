@@ -1,5 +1,5 @@
 import type { DragStrategy, DateDragContext } from '../DragStrategy';
-import { DropReveal } from '../DropReveal';
+import { DropReveal, commitAndReveal, type Drop } from '../DropReveal';
 import type { Task } from '../../../types';
 import { NO_TASK_LOOKUP, toDisplayTask } from '../../../services/display/DisplayTaskConverter';
 import { visualDaysOf } from '../../../utils/DayWindow';
@@ -89,41 +89,20 @@ export abstract class BaseDragStrategy implements DragStrategy<DateDragContext> 
     }
 
     /**
-     * ドロップ確定の唯一の入口。commit → 確定ジオメトリ反映 → 再可視化 →
-     * ghost 撤去 の順序を **await を挟まない 1 ブロック** で固定する。
-     *
-     * この順序が {@link DropReveal} の不変条件（旧ジオメトリのソースカードが
-     * 可視なフレームを作らない）の本体。ゲスチャ側の暗黙知にすると、過去
-     * d97e38b のように別のリファクタで静かに壊れる — 壊れたときに落ちるのが
-     * ここ 1 箇所になるよう API 境界に束ねている。
-     *
-     * `applyGeometry` は commit した値でソースカードを描き直し、描き直せた
-     * 要素を {@link DropReveal.markApplied} する責務を持つ。反映できなかった
-     * 要素は隠したまま次 render に委ねられる。
-     *
-     * 書き戻しが起きなかったとき（plan なし / 値が変わっていない / 拒否された）は旧ジオメトリ
-     * がそのまま正しいので、ゲートを立てずに全要素を可視へ戻す。ここを取り違えると
-     * 「render が来ないので永久に隠れたまま」の逆バグになる。
+     * 日付のドロップの確定。`plan` を {@link commitPlan} で書き、その後の
+     * 順序（gate → 確定ジオメトリ反映 → 再可視化 → ghost 撤去）は、どの面にも
+     * 共通の {@link commitAndReveal} が固定する。
      */
-    protected async commitAndReveal(params: {
+    protected commitAndReveal(params: Omit<Drop, 'commit'> & {
         context: DateDragContext;
         plan: DragPlan | null;
         taskId: string;
-        /** drag 中に隠した/淡くした全ソース要素。 */
-        sourceElements: readonly HTMLElement[];
-        applyGeometry: () => void;
-        clearGhosts: () => void;
     }): Promise<void> {
-        const { context, plan, taskId, sourceElements, applyGeometry, clearGhosts } = params;
-        const wrote = await this.commitPlan(context, plan, taskId);
-
-        // ---- ここから paint を挟まない。順序を入れ替えないこと ----
-        if (wrote) {
-            this.dropReveal.gate();
-            applyGeometry();
-        }
-        this.dropReveal.finish(sourceElements);
-        clearGhosts();
+        const { context, plan, taskId, ...drop } = params;
+        return commitAndReveal(this.dropReveal, {
+            ...drop,
+            commit: () => this.commitPlan(context, plan, taskId),
+        });
     }
 
 
