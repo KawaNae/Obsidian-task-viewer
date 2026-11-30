@@ -1,5 +1,5 @@
-import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
-import { Notice } from 'obsidian';
+import { describe, it, expect, afterEach, vi } from 'vitest';
+import { Notice } from '../mocks/obsidian';
 import { openLiveVault, vaultSession, type VaultSession } from '../helpers/vaultSession';
 import { freezeDate } from '../helpers/fakeDate';
 import { byKey } from '../helpers/properties';
@@ -23,10 +23,6 @@ freezeDate(new Date(2026, 8, 25, 12, 0, 0));
 const FILE = 'note.md';
 
 let live: VaultSession | undefined;
-
-beforeEach(() => {
-    Notice.messages.length = 0;
-});
 
 afterEach(() => {
     live?.dispose();
@@ -59,7 +55,7 @@ describe.each(NOT_A_CHILD)('a line of the subtree %s', (_name, line, unit, confi
     it('lends no indentation to a first child', async () => {
         const { contents, session } = await open(NOTE, config);
 
-        expect((await session.ops.insertLine(taskWorded(session, 'T').id, '- [ ] c', 'firstChild')).written).toBe(true);
+        expect((await session.ops.insertLine(taskWorded(session, 'T').id, { line: '- [ ] c' }, 'firstChild')).written).toBe(true);
         await session.settle(FILE);
 
         // Past the task's text that goes on, which a child put above it would

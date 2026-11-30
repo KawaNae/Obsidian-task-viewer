@@ -6,63 +6,53 @@ import { openFile } from '../../utils/NavigationUtils';
 import type { RowSnapshot, SendRow, SendWrite } from '../operations/Operations';
 import { refusalClause, refusalNotice } from '../core/RefusalClause';
 import { outermostRows } from '../persistence/writers/SendRows';
+import type { SendTo } from '../persistence/writers/SendWriter';
 import { unresolvedAt, type UnresolvedReference } from '../flow/FlowReferences';
 import { FileParsePipeline } from '../parsing/FileParsePipeline';
 import { namesOutsideIndex } from '../core/RowNames';
-import { Outline } from '../parsing/utils/Outline';
 import { PropertyKey } from '../parsing/utils/PropertyKey';
 import { Destination, type Section } from '../persistence/Destination';
 import { splitLines } from '../persistence/FileLines';
-import { saidIn } from '../persistence/writers/SendWriter';
-import { Placement, type HeadingLookup } from '../persistence/utils/Placement';
 import type { SubtreeReplacement } from '../persistence/TaskOps';
 import { TaskLineClassifier } from '../parsing/utils/TaskLineClassifier';
 import { logWarn } from '../../log/log';
-import { inheritedAt, type InheritedValue } from './InheritedValues';
+import type { NoteValue } from '../persistence/Notes';
 import type { Operations } from '../operations/Operations';
-import { NoteName, type NameCheck, type NoteAsk } from './NoteName';
+import { NoteName, type NoteAsk } from './NoteName';
+import type { NotePlaces, DestinationAsk, NoteDestination, NotePlace, NoteRead, PlaceFound, PlaceRead } from './NotePlaces';
 import { anchorsIn, linksTo, type AnchorLink, type LineSpan } from './NoteRefs';
 
 export type { SendRow } from '../operations/Operations';
 export type { NoteAsk } from './NoteName';
 
-/** The note a send goes to: one to make at its path, or one there is, by its path. */
-export type SendNote =
-    | { kind: 'new'; path: string }
-    | { kind: 'existing'; path: string };
-
-/** Where a send goes: a note, and the section of it (`Section`). */
-export interface SendDestination {
-    note: SendNote;
-    section: Section;
-}
-
 /** A send, as its dialog asks for it (`NoteOps.send`). */
 export interface SendRequest {
     /** The rows, as the dialog was opened on them, each with its draft if the user wrote one. */
     rows: readonly SendRow[];
-    to: SendDestination;
+    to: NoteDestination;
     /**
-     * The values to write into the note, those the user chose of the values
-     * the rows inherit (`InheritedValues`), each where it says: a key of the
-     * frontmatter, or a property line above the first heading. None for a
-     * send to the rows' own note, which holds them already.
+     * The values to write into a note the send makes, each where it says: a
+     * key of the frontmatter, a property line above the first heading, or
+     * one under the heading the rows go to, none of which a send to the
+     * note's end has (`InheritedValues.valuesIn`). A key is given at most
+     * once in each of them. A note there is is written none: the send
+     * dialog asks those its host gives of a note the send makes only.
      */
-    values: readonly InheritedValue[];
+    values: readonly NoteValue[];
 }
 
 /**
  * What the send dialog opens on (`NoteOps.previewSend`): the rows it sends,
  * each once and in the order they stand, each with its note's lines as the
- * disk holds them; where they go unless the user says otherwise; the values
- * they inherit, to offer to write into the note; and the links that break
- * when they leave their note.
+ * disk holds them, of which what they inherit there is read
+ * (`InheritedValues.inheritedAt`); where they go unless the user says
+ * otherwise; and the links that break when they leave their note.
  */
 export interface SendPreview {
     rows: readonly RowSnapshot[];
     /**
      * What the dialog opens with: the note field, and the settings' section
-     * (`Destination.taskSection`). When the first row's text links to
+     * (`Destination.taskSection`), whose heading the heading field holds. When the first row's text links to
      * exactly one note, the note field names it: a note of the vault, by its
      * name and picked; else the link's text, a new note where the link
      * spells it. Otherwise the field holds a name made of the row's text
@@ -70,14 +60,6 @@ export interface SendPreview {
      * a new note in the folder for new notes (`NoteName.find`).
      */
     defaults: { note: NoteAsk; section: Section };
-    /**
-     * The values the rows inherit, each said as a note says it to its rows
-     * (`inheritedAt`): a built-in as a frontmatter key, a custom property as
-     * a property line above the first heading. In the order the first row's
-     * are: what the dialog offers to write into the note. Of more than one
-     * row, only the values every row inherits alike, line for line.
-     */
-    candidates: readonly InheritedValue[];
     /**
      * The links, anywhere in the vault, to a block of a row's subtree by its
      * `^id` (`linksTo`): they break when the rows go to another note. The
@@ -87,57 +69,29 @@ export interface SendPreview {
     links: readonly AnchorLink[];
 }
 
-/** What the send dialog's fields say of the destination (`NoteOps.destinationFacts`), as typed. */
-export interface DestinationAsk {
-    note: NoteAsk;
-    /** The heading to go under; empty for the settings' (`taskHeading`). */
-    heading: string;
-}
-
 /**
  * What the destination the fields name is, for the dialog to say before the
- * send (`NoteOps.destinationFacts`): a new note a name or a path cannot
- * make, and why (`NoteName.check`); more than one note the note field
- * points at, which a send does not choose between (`NoteName.find`); or a
- * note, and what a send there meets.
+ * send: what the destination alone says (`NoteRead`: a name no note can
+ * have, more than one note, which a send does not choose between), and of
+ * a note, what a send there meets (`NoteOps.destinationFacts`).
  */
 export type DestinationFacts =
-    | { kind: 'unnamed'; why: Extract<NameCheck, { ok: false }> }
-    | { kind: 'ambiguous'; name: string; files: readonly TFile[] }
+    | Extract<NoteRead, { kind: 'unnamed' | 'ambiguous' }>
     | NoteFacts;
 
 /**
- * A note the fields name, as it stands now. Asked again whenever a field
- * changes; the note may change between the asking and the send, which reads
- * it again.
- *
- * `new`: no note is at the path, and the send makes one; `by` says whether
- * a name alone was typed (the note goes to the folder for new notes) or a
- * path, `folderMade` the first folder on its path the send makes with it,
- * and `namesakes` the vault's other notes by its name, which a link to it
- * has to tell it from (`NoteAt`). `existing`: one of the vault's, the rows'
- * own note or not. `same`: the note every row stands in, where the rows are
- * carried and no value is written into the note.
+ * A note the fields name, as it stands now (`NotePlace`, its lines aside),
+ * and what the rows meet there. `new` and `existing` as the read says;
+ * `same`: the note every row stands in, where the rows are carried and no
+ * value is written into the note.
  */
-export type NoteFacts = NoteFactsOf<
-    | { kind: 'new'; by: 'name' | 'path'; folderMade: string | null; namesakes: readonly TFile[] }
-    | { kind: 'existing' | 'same' }
->;
+export type NoteFacts = (
+    | Extract<NotePlace, { kind: 'new' }>
+    | (Omit<Extract<NotePlace, { kind: 'existing' }>, 'kind' | 'lines'> & { kind: 'existing' | 'same' })
+) & SendFacts;
 
-/** What every note the fields name has, beside what its kind has. */
-type NoteFactsOf<K> = K & {
-    /** The note's path, spelt as the vault spells it when it has the note. */
-    path: string;
-    /** Where the send goes, as `SendRequest.to` takes it. */
-    to: SendDestination;
-    /** The heading of `to.section` in the note: one, none (the send makes it), or more than one (the send is refused). */
-    heading: HeadingLookup;
-    /** The names of the note's headings, in the order they stand: those the heading field offers. */
-    headings: readonly string[];
-    /** The keys of `SendPreview.candidates` the note says already (`saidIn`): a send does not write them. */
-    present: readonly string[];
-    /** The note is one the index does not read (`tv-ignore`): the rows are not seen there. */
-    ignored: boolean;
+/** What the rows sent meet in a note, beside what the note is. */
+interface SendFacts {
     /**
      * The `^id`s of rows from other notes that the note carries already: once
      * sent, neither line is the anchor. None for rows of the note itself.
@@ -151,7 +105,7 @@ type NoteFactsOf<K> = K & {
     unresolved: readonly UnresolvedReference[];
     /** How many lines of the note carry each `^id` (`TaskLineClassifier.blockIdCounts`); none for a note to make. */
     anchors: ReadonlyMap<string, number>;
-};
+}
 
 /**
  * A note rows are sent from, as the timers are asked about a send
@@ -191,6 +145,8 @@ export interface SendTimers {
 
 /** What a send asks of the rest of the plugin besides the writes: the index's copy of a row, and the open timers (none while there are none to ask). */
 export interface NoteOpsDeps {
+    /** What a destination is, read off the vault alone, before what the rows meet there. */
+    places: NotePlaces;
     getTask(taskId: string): Task | undefined;
     timers(): SendTimers | null;
 }
@@ -233,7 +189,7 @@ export type SendResult =
 
 /**
  * The operations on notes the UI asks for: sending rows and their subtrees
- * to a section of a note. Each takes
+ * to a section of a note or its end. Each takes
  * what the dialog holds as its arguments; what is told the user, the
  * operation tells, and the dialog only decides from the result whether it
  * closes.
@@ -265,7 +221,6 @@ export class NoteOps {
         return {
             rows: sent,
             defaults: { note: this.defaultNote(sent[0].task), section: Destination.taskSection(settings) },
-            candidates: commonValues(sent.map(row => inheritedAt(row.lines, row.task.line, settings))),
             links: byNote(sent).flatMap(({ path, rows: ofNote }) => linksTo(
                 this.app.metadataCache,
                 path,
@@ -276,58 +231,45 @@ export class NoteOps {
     }
 
     /**
-     * What the destination the dialog's fields name is (see
-     * {@link NoteFacts}), the note read as the vault holds it now. The
-     * section is the heading typed, or the settings' when none is, at the
-     * settings' level and side (`Destination.sectionNamed`).
+     * What the destination fields of a send of `preview`'s rows name, read
+     * once (`NotePlaces.readPlace`): a new note's name reckoned from the
+     * first row's note, and a note not there read as the empty note the send
+     * makes of it (`SendWriter`). What the rows meet there is
+     * {@link destinationFacts}'s, of the note read.
      */
-    async destinationFacts(preview: SendPreview, ask: DestinationAsk): Promise<DestinationFacts> {
+    readDestination(preview: SendPreview, ask: DestinationAsk): Promise<PlaceRead> {
+        return this.deps.places.readPlace(ask, NoteName.defaultFolder(this.app, preview.rows[0].task.file), () => ({ kind: 'empty' }));
+    }
+
+    /**
+     * What `preview`'s rows meet in the note `found` names (see
+     * {@link NoteFacts}), as {@link readDestination} read it: worked out of
+     * the lines read, the note not read again.
+     */
+    destinationFacts(preview: SendPreview, found: PlaceFound): NoteFacts {
         const rows = preview.rows;
-        const at = NoteName.find(this.app.vault, ask.note, NoteName.defaultFolder(this.app, rows[0].task.file));
-        if (at.kind === 'ambiguous') return at;
-        if (at.kind === 'new') {
-            const name = NoteName.check(at.path);
-            if (!name.ok) return { kind: 'unnamed', why: name };
-        }
         const settings = this.getSettings();
-        const heading = ask.heading.trim();
-        const section = Destination.sectionNamed(heading === '' ? settings.taskHeading : heading, settings);
+        const read = notePlaceOf(found);
         const sentTasks = byNote(rows).flatMap(({ rows: ofNote }) => withDescendants(ofNote, settings));
 
-        if (at.kind === 'new') {
+        if (read.kind === 'new') {
             return {
-                kind: 'new',
-                by: at.by,
-                folderMade: at.folderMade,
-                namesakes: at.namesakes,
-                path: at.path,
-                to: { note: { kind: 'new', path: at.path }, section },
-                heading: { kind: 'none' },
-                headings: [],
-                present: [],
-                ignored: false,
+                ...read,
                 shared: [],
-                unresolved: unresolvedAt(sentTasks, [headingLine(section)]),
+                unresolved: unresolvedAt(sentTasks, headingMade(read)),
                 anchors: new Map(),
             };
         }
 
-        const path = at.file.path;
-        const { lines } = splitLines(await this.app.vault.read(at.file));
-        const outline = Outline.read(lines);
-        const found = Placement.heading(outline, section.heading);
+        const { lines, ...place } = read;
+        const path = place.path;
         const inNote = new Set(anchorsIn(lines));
         return {
+            ...place,
             kind: rows.every(row => row.task.file === path) ? 'same' : 'existing',
-            path,
-            to: { note: { kind: 'existing', path }, section },
-            heading: found,
-            headings: outline.headings.map(h => h.text),
-            present: preview.candidates.filter(saidIn(lines)).map(one => one.key),
-            ignored: FileParsePipeline.resolveSections(lines, settings) === null,
             shared: anchorsIn(rows.filter(row => row.task.file !== path).flatMap(row => row.task.subtreeLines ?? []))
                 .filter(id => inNote.has(id)),
-            unresolved: unresolvedAt(sentTasks, found.kind === 'none' ? [...lines, headingLine(section)] : lines),
+            unresolved: unresolvedAt(sentTasks, [...lines, ...headingMade(read)]),
             anchors: TaskLineClassifier.blockIdCounts(lines),
         };
     }
@@ -364,10 +306,12 @@ export class NoteOps {
      * tell the user what came of it, once.
      *
      * A new note is looked up again as the send is made (`NoteName.fileAt`):
-     * a path a note has, in any case, is that note, and the rows go to it as
-     * to one there is. Its name is not looked for again: the rows go where
+     * at a path a note has by then, in any case, nothing is sent, as to a
+     * note changed since it was read (`changed`): the rows' drafts were
+     * filled for the note the values make, and the note there is gives
+     * otherwise. Its name is not looked for again: the rows go where
      * the dialog said. A send its caller asked wrongly — a path no note can
-     * be made at, a key given twice — is not made, and said in the log: the
+     * be made at, a key given twice, a section's value to the note's end — is not made, and said in the log: the
      * dialog does not ask it.
      *
      * With `opts.tellRefusal` false, a send not made is not told: the caller
@@ -382,25 +326,33 @@ export class NoteOps {
      */
     async send(req: SendRequest, opts: { tellRefusal?: boolean } = {}): Promise<SendResult> {
         const wrongly: SendResult = { kind: 'not-done', why: t('notice.notSent') };
-        const { note, section } = req.to;
-        let path: string;
-        let create = false;
-        if (note.kind === 'new') {
-            const name = NoteName.check(note.path);
+        const { note, spot } = req.to;
+        const path = note.path;
+        const create = note.kind === 'new';
+        if (create) {
+            const name = NoteName.check(path);
             if (!name.ok) {
-                logWarn(`[NoteOps] send: not a path a note can be made at (${name.why}): ${note.path}`);
+                logWarn(`[NoteOps] send: not a path a note can be made at (${name.why}): ${path}`);
                 return wrongly;
             }
-            const there = NoteName.fileAt(this.app.vault, note.path);
-            path = there?.path ?? note.path;
-            create = there === null;
-        } else {
-            path = note.path;
+            // The rows' drafts were filled for a note made of the values, which a note there is was not read for.
+            const there = NoteName.fileAt(this.app.vault, path);
+            if (there !== null) {
+                const first = req.rows.length > 0 ? this.deps.getTask(req.rows[0].taskId) : undefined;
+                const subject = first?.content ?? there.path;
+                const why = refusalNotice({ file: there.path, reason: { kind: 'changed' }, subject });
+                if (opts.tellRefusal !== false) new Notice(why);
+                return { kind: 'not-done', why };
+            }
         }
-        const keys = req.values.map(one => one.key);
-        // `Area` and `area` are one key (`PropertyKey`).
-        if (new Set(keys.map(PropertyKey.fold)).size !== keys.length) {
-            logWarn(`[NoteOps] send: a key is given twice: ${keys.join(', ')}`);
+        // A key goes to each layer once; `Area` and `area` are one key (`PropertyKey`).
+        const keys = req.values.map(one => `${one.to}:${PropertyKey.fold(one.key)}`);
+        if (new Set(keys).size !== keys.length) {
+            logWarn(`[NoteOps] send: a key is given twice: ${req.values.map(one => `${one.to}:${one.key}`).join(', ')}`);
+            return wrongly;
+        }
+        if (spot === 'end' && req.values.some(one => one.to === 'section')) {
+            logWarn(`[NoteOps] send: a section's value is given to a note's end: ${req.values.filter(one => one.to === 'section').map(one => one.key).join(', ')}`);
             return wrongly;
         }
         const sending = await this.sendingTo(req.rows, path, create);
@@ -412,7 +364,8 @@ export class NoteOps {
         }
         const went = new Map(sending.from.map(note => [note.path, [...TaskLineClassifier.blockIdCounts(note.sent).keys()]]));
         const landed = (from: string) => this.deps.timers()?.follow(from, path, went.get(from) ?? []);
-        const written = await this.operations.send(req.rows, { path, create, section, values: req.values }, { ...opts, landed });
+        const to: SendTo = create ? { path, spot, create, values: req.values } : { path, spot, create };
+        const written = await this.operations.send(req.rows, to, { ...opts, landed });
         if (written.kind === 'not-done') return written.refused ? { kind: 'not-done', why: refusalNotice(written.refused) } : wrongly;
         return this.tell(written, req.rows.length, opts.tellRefusal !== false);
     }
@@ -489,6 +442,20 @@ export class NoteOps {
     }
 }
 
+/** The note `found` names as it stands, without what a line put there inherits, nor the lines a note not there is made of: what a send meets there is read off these alone. */
+function notePlaceOf(found: PlaceFound): NotePlace {
+    const { inherits: _inherits, inheritedFrom: _from, ...place } = found;
+    if (place.kind === 'existing') return place;
+    const { seed: _seed, ...made } = place;
+    return made;
+}
+
+/** The line of the heading a send to `place` makes at the note's end (`Notes.headingLine`): one for a section the note has no heading of, none otherwise. */
+function headingMade(place: NotePlace): string[] {
+    const { spot } = place.to;
+    return spot !== 'end' && place.heading?.kind === 'none' ? [headingLine(spot)] : [];
+}
+
 /** The rows grouped by the note they stand in, the notes in the order their first row stands. */
 function byNote(rows: readonly RowSnapshot[]): { path: string; rows: RowSnapshot[] }[] {
     const out: { path: string; rows: RowSnapshot[] }[] = [];
@@ -514,12 +481,4 @@ function withDescendants(rows: readonly RowSnapshot[], settings: TaskViewerSetti
     const path = rows[0].task.file;
     const { tasks } = FileParsePipeline.parse(path, [...rows[0].lines], settings, namesOutsideIndex(path));
     return tasks.filter(task => spans.some(span => task.line >= span.start && task.line < span.end));
-}
-
-/** The values of `each[0]` every list holds alike: the same key, said in the same place in the same lines. */
-function commonValues(each: readonly (readonly InheritedValue[])[]): InheritedValue[] {
-    const [first = [], ...rest] = each;
-    const same = (a: InheritedValue, b: InheritedValue) =>
-        a.key === b.key && a.to === b.to && a.lines.length === b.lines.length && a.lines.every((line, i) => line === b.lines[i]);
-    return first.filter(one => rest.every(other => other.some(value => same(value, one))));
 }

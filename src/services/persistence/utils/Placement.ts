@@ -111,6 +111,11 @@ export class Placement {
         return this.sibling(outline, first, null, head, unit);
     }
 
+    /** Just above `row`, a new line as its sibling. */
+    static above(outline: OutlineReading, row: number, head: string, unit: string): Spot {
+        return this.sibling(outline, row, outline.item(row)?.parent ?? null, head, unit);
+    }
+
     /** Just past `row`'s subtree, a new line as its next sibling. */
     static afterSubtree(outline: OutlineReading, row: number, head: string, unit: string): Spot {
         return this.sibling(outline, outline.subtreeEnd(row), outline.item(row)?.parent ?? null, head, unit);

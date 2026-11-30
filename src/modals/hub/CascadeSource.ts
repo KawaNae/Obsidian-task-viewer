@@ -1,5 +1,6 @@
+import { t } from '../../i18n';
 import type { Task } from '../../types';
-import type { ValueSource } from '../../services/parsing/tree/Sections';
+import type { ScalarField, ValueSource } from '../../services/parsing/tree/Sections';
 import { PropertyKey } from '../../services/parsing/utils/PropertyKey';
 import type { LineTarget } from './SourceLine';
 
@@ -19,15 +20,24 @@ export type CascadeSourceKind = 'file' | 'section';
  */
 export class CascadeSource {
     /**
-     * color / linestyle / mask の cascade 出所。受け継いだ値なし（上の層が
-     * `- tv-color::` で隠した値）も、値と同じく隠した層を出所として言う。
-     * 何も受け継がない、または自身の値（値なしを含む）があれば null
+     * Where what the layers above give a built-in (a date, a time, the due,
+     * a style) is written, whether or not the row's own value wins over it:
+     * the layer whose value won, or that hides the one above it with no
+     * value. Null when no layer gives it anything.
      */
-    static forStyleField(task: Task, field: 'color' | 'linestyle' | 'mask'): CascadeSourceKind | null {
-        if (task[field] !== undefined) return null;
+    static forField(task: Task, field: ScalarField): CascadeSourceKind | null {
         const from = task.inheritedFrom?.fields[field];
         if (task.cascadeContext?.[field] === undefined && !from) return null;
         return kindOf(from);
+    }
+
+    /**
+     * The line what the layers above give a built-in is written on
+     * (`frontmatterKey` the key the settings name for it: a time's is its
+     * date's), to open in the editor; null when no layer is recorded for it.
+     */
+    static lineOfField(task: Task, field: ScalarField, frontmatterKey: string): LineTarget | null {
+        return targetOf(task.inheritedFrom?.fields[field], frontmatterKey);
     }
 
     /** cascade 由来タグ 1 件の出所: そのタグを最初に加えた層 */
@@ -40,13 +50,9 @@ export class CascadeSource {
         return kindOf(task.inheritedFrom?.properties[PropertyKey.fold(key)]);
     }
 
-    /**
-     * The line an inherited style value is written on (`frontmatterKey` the
-     * key the settings name for it), to open in the editor; null when no
-     * layer is recorded for it.
-     */
-    static lineOfStyleField(task: Task, field: 'color' | 'linestyle' | 'mask', frontmatterKey: string): LineTarget | null {
-        return targetOf(task.inheritedFrom?.fields[field], frontmatterKey);
+    /** What an inherited tag's chip says of where it comes from: the note, or a section of it. */
+    static label(source: CascadeSourceKind): string {
+        return source === 'file' ? t('modal.hub.inheritedFromFile') : t('modal.hub.inheritedFromSection');
     }
 
     /** The line of the layer that first adds the inherited tag `tag`. */

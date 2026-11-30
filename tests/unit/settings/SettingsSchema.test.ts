@@ -59,6 +59,22 @@ describe('readSettings', () => {
         ]);
     });
 
+    it('takes each way of laying out Timeline\'s overlapping cards', () => {
+        for (const overlapMode of ['cascade', 'auto', 'sideBySide'] as const) {
+            const { settings, fixes } = readSettings({ overlapMode });
+            expect(settings.overlapMode).toBe(overlapMode);
+            expect(fixes).toEqual([]);
+        }
+    });
+
+    it('gives the default for a way of laying out it does not know', () => {
+        const { settings, fixes } = readSettings({ overlapMode: 'side' });
+        expect(settings.overlapMode).toBe(DEFAULT_SETTINGS.overlapMode);
+        expect(fixes).toEqual([
+            { path: 'overlapMode', issue: { code: 'oneOf', allowed: ['cascade', 'auto', 'sideBySide'] } },
+        ]);
+    });
+
     // No upper bound on the work and the break.
     it('takes a work and a break of any length of a minute or more', () => {
         const { settings, fixes } = readSettings({ pomodoroWorkMinutes: 200, pomodoroBreakMinutes: 90 });

@@ -36,6 +36,18 @@
     --tv-bg-input-hover-base: var(--tv-interactive-hover);
     --tv-bg-input: var(--tv-bg-input-base);
     --tv-bg-input-hover: var(--tv-bg-input-hover-base);
+
+    /* The home indicator's inset, less what of the window's bottom the
+       on-screen keyboard covers: no room is kept for the indicator under a
+       keyboard (--tv-keyboard-overlap, KeyboardRoom) */
+    --tv-safe-bottom-uncovered: max(0px, env(safe-area-inset-bottom, 0px) - var(--tv-keyboard-overlap, 0px));
+
+    /* The room kept between the box and the window's edges (above and below
+       it), and the least room kept above the sheet while the keyboard covers
+       the window. With no keyboard the sheet keeps more above it, what is
+       behind it showing there */
+    --tv-overlay-edge: 32px;
+    --tv-sheet-room-above: 120px;
 }
 
 /* Light: desktop の interactive-normal / interactive-hover は白系
@@ -76,6 +88,20 @@ body:not(.theme-dark) .tv-overlay {
     flex: 1;
     min-height: 0;
     overflow-y: auto;
+}
+
+/* --- Head and foot: the places above and below the body that do not scroll
+   (OverlayFrame). A place shows only while it holds a child without the
+   hidden attribute, so a dialog that puts nothing there, or hides its row
+   for now, has neither its height nor its line --- */
+.tv-overlay__head,
+.tv-overlay__foot {
+    flex: none;
+}
+
+.tv-overlay__head:not(:has(> :not([hidden]))),
+.tv-overlay__foot:not(:has(> :not([hidden]))) {
+    display: none;
 }
 
 /* --- Handle (hidden by default, shown on phone) --- */
@@ -142,6 +168,45 @@ body:not(.theme-dark) .tv-overlay {
     justify-content: center;
 }
 
+/* The box stands in the window's middle, 32px kept above and below it, and
+   rises only by what it lacks to end 32px above the keyboard's top, as far
+   up as 32px from the window's top:
+     top = max(32px, min(its centred top, the keyboard's top - 32px - its height))
+   Two empty items share the room the box leaves in the root (::before above
+   it, ::after below it), the one below at least as tall as the keyboard's
+   overlap, so
+     below = max(room / 2, overlap), above = room - below (down to 0).
+   The box does not shrink: a box taller than the room above the keyboard
+   stands at 32px from the top, inside the root (its max-height), and the
+   keyboard covers its lower part, KeyboardRoom giving its body
+   the scroll room for that; what runs on past the root's bottom is the
+   empty item below it. The overlap the empty item below is laid out by is
+   where the keyboard's move ends (--tv-keyboard-overlap-to), so the box is
+   laid out where it goes at once, and is moved there by its shift
+   (On-screen keyboard below) */
+body:not(.is-phone) .tv-overlay--centered {
+    flex-direction: column;
+    justify-content: flex-start;
+    padding: var(--tv-overlay-edge) 0;
+}
+
+body:not(.is-phone) .tv-overlay--centered::before,
+body:not(.is-phone) .tv-overlay--centered::after {
+    content: '';
+    flex: 1 1 0;
+}
+
+body:not(.is-phone) .tv-overlay--centered::after {
+    min-height: var(--tv-keyboard-overlap-to, 0px);
+}
+
+/* The shift is a translate, apart from the transform the box pops in and
+   out by (tv-overlay-pop), so neither overrides the other */
+body:not(.is-phone) .tv-overlay--centered .tv-overlay__panel {
+    flex: none;
+    translate: 0 var(--tv-box-shift, 0px);
+}
+
 .tv-overlay--centered .tv-overlay__backdrop {
     animation: tv-overlay-fade 150ms ease-out;
 }
@@ -153,10 +218,12 @@ body:not(.theme-dark) .tv-overlay {
 }
 
 /* --- Dialog panel（centered のフォームダイアログ共通寸法: task hub /
-   create task。phone ではサイズ系を .is-phone 規則が上書きする） --- */
+   create task。phone ではサイズ系を .is-phone 規則が上書きする） ---
+   The box is at most the window's height less 64px, keyboard or not: the
+   root's room inside its paddings, which the keyboard does not change */
 .tv-overlay__panel--dialog {
     width: min(34em, calc(100vw - 32px));
-    max-height: calc(100% - 64px);
+    max-height: 100%;
     padding: 40px 0 34px;
     border-radius: var(--modal-radius, 16px);
 }
@@ -176,7 +243,60 @@ body:not(.theme-dark) .tv-overlay {
 
 .is-phone .tv-overlay .tv-overlay__panel--dialog .tv-overlay__body {
     margin: 0;
-    padding: 4px 24px calc(34px + env(safe-area-inset-bottom, 0px));
+    padding: 4px 24px calc(34px + var(--tv-safe-bottom-uncovered));
+}
+
+/* The dialog's title and its row of buttons stand on the body's sides, at
+   its inline padding. The row stands under a line, the body scrolling
+   above it */
+.tv-overlay__panel--dialog .tv-overlay__head {
+    padding: 0 24px;
+}
+
+/* In the box the title stands on the close button's row, its line centred
+   on the button (10px from the top, 28px tall), and leaves the button its
+   room at the end (10px + 28px + a gap). A dialog with no title keeps the
+   top padding that clears the button for the body */
+.tv-overlay__panel--dialog:has(> .tv-overlay__head > :not([hidden])) {
+    padding-top: 12px;
+}
+
+.tv-overlay__panel--dialog .tv-overlay__head {
+    padding-inline-end: 48px;
+}
+
+.tv-overlay__panel--dialog .tv-overlay__foot {
+    padding: 12px 24px;
+    border-top: 1px solid var(--tv-border);
+}
+
+/* The foot ends the panel while it shows, in the box as in the sheet: the
+   room under the body goes under the row instead, and the body keeps as much
+   above the line as the row has on either side of it */
+.tv-overlay__panel--dialog:has(> .tv-overlay__foot > :not([hidden])) {
+    padding-bottom: 0;
+}
+
+.tv-overlay__panel--dialog:has(> .tv-overlay__foot > :not([hidden])) .tv-overlay__body {
+    padding-bottom: 12px;
+}
+
+.is-phone .tv-overlay .tv-overlay__panel--dialog .tv-overlay__head {
+    padding: 4px 24px 0;
+}
+
+/* On the phone the row ends the sheet at the window's bottom, and the room
+   under it is for that bottom: as much as the row has on its right (24px),
+   or the home indicator's inset where that is more. While the keyboard
+   covers the bottom, what it covers comes off, and only the room the row has
+   above it (12px) is left. The sheet's body has a padding of its own,
+   outweighing the box's */
+.is-phone .tv-overlay .tv-overlay__panel--dialog .tv-overlay__foot {
+    padding-bottom: max(12px, max(24px, env(safe-area-inset-bottom, 0px)) - var(--tv-keyboard-overlap, 0px));
+}
+
+.is-phone .tv-overlay .tv-overlay__panel--dialog:has(> .tv-overlay__foot > :not([hidden])) .tv-overlay__body {
+    padding-bottom: 12px;
 }
 
 
@@ -203,7 +323,11 @@ body:not(.theme-dark) .tv-overlay {
        whatever the direction: both sides, so in either direction */
     inset-inline: auto !important;
     top: auto !important;
-    max-height: calc(100% - 120px) !important;
+    /* The room kept above the sheet gives way to the keyboard by what the
+       keyboard covers, down to the edge's: in a low window the keyboard
+       would leave the sheet's body a field's height. The sheet is still as
+       tall as its contents, so a low sheet stays low */
+    max-height: calc(100% - max(var(--tv-overlay-edge), var(--tv-sheet-room-above) - var(--tv-keyboard-overlap, 0px))) !important;
     width: 100%;
     max-width: 100%;
     border: none;
@@ -217,7 +341,7 @@ body:not(.theme-dark) .tv-overlay {
     background: transparent;
     border-radius: 0;
     margin: 0 16px 16px;
-    padding: 4px 0 calc(8px + env(safe-area-inset-bottom, 0px));
+    padding: 4px 0 calc(8px + var(--tv-safe-bottom-uncovered));
 }
 
 .is-phone .tv-overlay .tv-overlay__handle {
@@ -228,6 +352,58 @@ body:not(.theme-dark) .tv-overlay {
     display: none;
 }
 
+
+/* ═══════════════════════════════════════════════════════════════
+   On-screen keyboard
+   The overlay still covers the whole window while the keyboard covers part
+   of it (--tv-keyboard-overlap, set on the root by KeyboardRoom).
+   The sheet keeps its bottom at the window's and takes the overlap as a
+   padding of its own, so its contents and its row of buttons stand right
+   over the keyboard while its surface runs on under it, behind the
+   keyboard's rounded corners; its max-height, of the border box, keeps the
+   same room for its contents, the room kept above it giving way to the
+   keyboard (Phone). The box keeps its size and its place in the window's
+   middle, and rises only by what it lacks to end 32px above the keyboard,
+   as far up as 32px from the window's top (Mode: centered); what of a
+   taller box the keyboard covers, KeyboardRoom gives its body the
+   scroll room for. The anchored popover is placed by script, above the
+   keyboard, instead.
+
+   The overlap is registered as a length so that it moves over about the
+   keyboard's own slide (--tv-keyboard-move), and the sheet, laid out by it,
+   moves with it. The box is laid out by where the overlap ends
+   (--tv-keyboard-overlap-to, not moving), and drawn from where it was seen
+   by its shift (--tv-box-shift), which KeyboardRoom gives what the box moved
+   by and which moves to 0 over the same move: the box moves the whole of
+   it, from where it is seen, slowing to its stop, whichever way the
+   keyboard goes. At rest the shift is 0, and the box stands where this
+   stylesheet lays it out.
+   ═══════════════════════════════════════════════════════════════ */
+
+@property --tv-keyboard-overlap {
+    syntax: '<length>';
+    inherits: true;
+    initial-value: 0px;
+}
+
+@property --tv-box-shift {
+    syntax: '<length>';
+    inherits: true;
+    initial-value: 0px;
+}
+
+/* How long the overlap and the box's shift take to move, and how */
+.tv-overlay {
+    --tv-keyboard-move: 250ms cubic-bezier(0.25, 0.1, 0.25, 1);
+    transition:
+        --tv-keyboard-overlap var(--tv-keyboard-move),
+        --tv-box-shift var(--tv-keyboard-move);
+}
+
+/* Last of the sheet's panel paddings, so it holds over the dialog's */
+.is-phone .tv-overlay .tv-overlay__panel {
+    padding-bottom: var(--tv-keyboard-overlap, 0px);
+}
 
 /* ═══════════════════════════════════════════════════════════════
    Close animation

@@ -1,9 +1,10 @@
-import { describe, it, expect, afterEach, beforeEach } from 'vitest';
-import { Notice } from 'obsidian';
+import { describe, it, expect, afterEach } from 'vitest';
+import { Notice } from '../mocks/obsidian';
 import { openLiveVault, type VaultSession } from '../helpers/vaultSession';
 import { t } from '../../../src/i18n';
 import { freezeDate } from '../helpers/fakeDate';
 import { DEFAULT_SETTINGS } from '../../../src/types';
+import { Destination } from '../../../src/services/persistence/Destination';
 
 // Frozen so `==> every mon` on `@2026-09-21` lands on the `@2026-09-28` these
 // tests hard-code, no matter which day the suite runs.
@@ -24,10 +25,6 @@ freezeDate(new Date(2026, 8, 25, 12, 0, 0));
 const FILE = 'note.md';
 
 let live: VaultSession | undefined;
-
-beforeEach(() => {
-    Notice.messages.length = 0;
-});
 
 afterEach(() => {
     live?.dispose();
@@ -261,13 +258,13 @@ describe('a line put past a fence in a list item that never closes', () => {
     const idOf = (session: VaultSession, content: string) => tasksWorded(session, content)[0].id;
 
     it('reads a sibling put past Q as a task', async () => {
-        const { lines, tasks } = await written(session => session.ops.insertLine(idOf(session, 'Q'), '- [x] rec', 'afterSubtree'));
+        const { lines, tasks } = await written(session => session.ops.insertLine(idOf(session, 'Q'), { line: '- [x] rec' }, 'afterSubtree'));
         expect(lines).toEqual(['# note', '- [ ] P', '  - [ ] Q', '    ```', 'x', '  - [x] rec', '']);
         expect(tasks).toEqual([[1, 'P'], [2, 'Q'], [5, 'rec']]);
     });
 
     it('reads a task appended to the note as a task', async () => {
-        const { lines, tasks } = await written(session => session.ops.createTask(FILE, '- [ ] new'));
+        const { lines, tasks } = await written(session => session.ops.putInNote(FILE, 'end', { line: '- [ ] new' }));
         expect(lines).toEqual(['# note', '- [ ] P', '  - [ ] Q', '    ```', 'x', '- [ ] new', '']);
         expect(tasks).toEqual([[1, 'P'], [2, 'Q'], [5, 'new']]);
     });
@@ -279,7 +276,7 @@ describe('a line put past a fence in a list item that never closes', () => {
         const { contents, session } = await open(['# note', '- [ ] T', '    ```', '    code', '- [ ] U', '']);
         const before = contents.get(FILE)!;
 
-        await session.ops.insertLine(tasksWorded(session, 'T')[0].id, '- [ ] c', 'firstChild');
+        await session.ops.insertLine(tasksWorded(session, 'T')[0].id, { line: '- [ ] c' }, 'firstChild');
         await session.settle(FILE);
 
         // Either the child is a task, or nothing is written and the user hears why.
@@ -293,7 +290,7 @@ describe('a line put past a fence in a list item that never closes', () => {
     });
 
     it('reads a task written under a heading made at the end as a task', async () => {
-        const { lines, tasks } = await written(session => session.ops.createTask(FILE, '- [ ] new', 'H'));
+        const { lines, tasks } = await written(session => session.ops.putInNote(FILE, Destination.sectionNamed('H', DEFAULT_SETTINGS), { line: '- [ ] new' }));
         expect(lines).toEqual(['# note', '- [ ] P', '  - [ ] Q', '    ```', 'x', '', '## H', '- [ ] new', '']);
         expect(tasks).toEqual([[1, 'P'], [2, 'Q'], [7, 'new']]);
     });

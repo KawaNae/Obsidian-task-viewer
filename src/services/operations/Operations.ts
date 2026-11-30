@@ -2,7 +2,7 @@ import { type App, Notice, TFile } from 'obsidian';
 import type { DuplicateOptions, Task, TaskViewerSettings } from '../../types';
 import { isTvInline } from '../../types';
 import { TaskRepository } from '../persistence/TaskRepository';
-import { PropertyUpdatePlanner } from '../persistence/PropertyUpdatePlanner';
+import { planUpdate } from '../persistence/UpdatePlan';
 import { FlowExecutor, type FireOp } from '../flow/FlowExecutor';
 import { FlowNotices } from '../flow/FlowNotices';
 import { completes } from '../flow/FlowTrigger';
@@ -16,17 +16,17 @@ import { formatRow } from '../parsing/TaskLineFormat';
 import { planDuplicate } from './DuplicateShift';
 import { isReadCopy, plannedOn, subjectOf, type ReadCopy } from '../persistence/TaskRefs';
 import { logDebug, logError, logInfo, logWarn } from '../../log/log';
-import { splitLines, withRefused, type Refusal, type RowRef, type WriteChannels } from '../persistence/FileLines';
+import { withRefused, type Refusal, type RowRef, type WriteChannels } from '../persistence/FileLines';
 import type { FiringOutcome } from '../persistence/FiringTrials';
 import type { InsertPlace, SubtreeReplacement, TaskOp } from '../persistence/TaskOps';
 import { Destination } from '../persistence/Destination';
-import { Block } from '../persistence/utils/Placement';
+import type { NewRow } from '../persistence/NewRow';
 import type { SendTo } from '../persistence/writers/SendWriter';
 import type { OnDisk } from '../core/ReadingCheck';
 import { outermostRows } from '../persistence/writers/SendRows';
-import { openPeriodicNote, putInPeriodicNote } from '../persistence/Notes';
+import { openNote, openPeriodicNote, putInNote, seedOf, type NoteSeed, type NoteSpot } from '../persistence/Notes';
 import { saveTemplateNote } from '../template/TemplateNote';
-import { dailyNotes, type PeriodicNote } from '../../utils/PeriodicNotes';
+import { dailyNotes, notePath, type PeriodicNote } from '../../utils/PeriodicNotes';
 import { notWritten, WRITTEN, type WriteAnswer, type WriteTelling } from './WriteAnswer';
 
 /**
@@ -231,12 +231,8 @@ export class Operations {
         const updates = typeof asked === 'function' ? asked(task) : asked;
         if (typeof asked === 'function') logInfo(`[updateTask] id=${taskId} fields=[${Object.keys(updates)}]`);
 
-        // 非時刻プロパティ（color/tags/custom 等）の書き込み操作。写しと更新の
-        // diff から導く。
-        const keys = this.settings.scopeKeys;
-        const propertyOps = PropertyUpdatePlanner.plan(task, updates, keys);
-
-        // 書く行は写しに更新を重ねた姿から作る。行の探索は写しで行う:
+        // 書く行と非時刻プロパティ（color/tags/custom 等）の操作は、写しに
+        // 更新を重ねた姿と、写しと更新の diff から作る。行の探索は写しで行う:
         // ファイルに書かれているのは写しの行なので、更新後の日付や時刻で
         // 探しに行くと、まさにその値を変える更新のときに空振りする。子の
         // プロパティ行も写しの値から作るので、書き換えるときは部分木も計画が
@@ -245,11 +241,11 @@ export class Operations {
         // 行を完了させる書き換えは、同じ書き込みでフローを発火させる。完了か
         // どうかは、書き込みが照合する土台の行と書く行の対で答える
         // （`completes`）。発火の計画は書き込みの中で、書く行から立てる。
-        const text = formatRow({ ...task, ...updates });
-        const target = plannedOn(task, { subtree: propertyOps.length > 0 });
+        const op = planUpdate(task, updates, this.settings.scopeKeys);
+        const target = plannedOn(task, { subtree: (op.properties?.ops.length ?? 0) > 0 });
         const answer = await this.writeCompleting(
-            completes(task.originalText, text, this.settings.statusDefinitions) ? task.file : null,
-            (fire) => this.repository.write(task.file, target, [{ kind: 'update', text, properties: { ops: propertyOps, keys } }], { fire, refused: heard(hear) }));
+            completes(task.originalText, op.text, this.settings.statusDefinitions) ? task.file : null,
+            (fire) => this.repository.write(task.file, target, [op], { fire, refused: heard(hear) }));
 
         // Not written: why has been told once (see reportRefusal), or is the caller's to tell.
         if (!answer.written) logWarn(`[Operations] update was not written: id=${taskId} fields=[${Object.keys(updates)}]`);
@@ -339,8 +335,8 @@ export class Operations {
      * operation (`NoteOps.send`). Each row is `SendRow`: named by its id,
      * with the subtree the dialog was opened on (`base`) and the draft the
      * user wrote of it, if any. `to` is the note, made by the send when
-     * `create` says so, its section, and the values to write into it where
-     * it does not say them (`SendWriter.saidIn`).
+     * `create` says so, its section, and the values to write into a note
+     * the send makes (`SendTo.values`).
      *
      * Planned as every write that names a row: once the writes already
      * asked of each row are done (`onRow`), from copies the disk still reads
@@ -397,7 +393,7 @@ export class Operations {
                 logWarn(`[Operations] send: a note to make holds rows already: to=${to.path}`);
                 return { kind: 'not-done', refused: null };
             }
-            logInfo(`[send] to=${to.path}#${to.section.heading}${to.create ? ' (new)' : ''} rows=${sent.map(({ task }) => task.id).join(',')}`);
+            logInfo(`[send] to=${to.path}${to.spot === 'end' ? ' (end)' : `#${to.spot.heading}`}${to.create ? ' (new)' : ''} rows=${sent.map(({ task }) => task.id).join(',')}`);
             const defs = this.settings.statusDefinitions;
             const outcome = await this.repository.send(sent.map(({ task, row }) => ({
                 file: task.file,
@@ -726,27 +722,8 @@ export class Operations {
     }
 
     /**
-     * @returns the line the task was written on, or null when it was not — a
-     * write that was not has told the user why.
-     */
-    async createTask(filePath: string, taskLine: string, heading?: string): Promise<number | null> {
-        if (this.refuseAfterDispose('createTask')) return null;
-        logInfo(`[createTask] path=${filePath} heading=${heading ?? '(none)'}`);
-
-        // Under a heading, in a note that is there; at the end, in a note
-        // made empty when it is not. The appended text is built with LF;
-        // split here, the note's own terminator goes back between every
-        // line, and the lines are to read as they read by themselves.
-        const outcome = heading
-            ? await this.repository.putInNote(filePath, Destination.sectionNamed(heading, this.settings), Block.line(taskLine))
-            : await this.repository.putInNote(filePath, 'end', Block.read(splitLines(taskLine).lines), { create: () => '' });
-        // What the write left is in the index once it landed (`landed`):
-        // the caller finds the row on its line without waiting for a scan.
-        return outcome.written ? outcome.line : null;
-    }
-
-    /**
-     * A line put in beside the row, where `place` says (`TaskOp` `insert`):
+     * A new row put in beside the row with the lines under it, where
+     * `place` says (`TaskOp` `insert`):
      * a child at the head of the row's children, added from a card's menu,
      * the API or the CLI; a timer's first session line or record there, the
      * next session beside the last one, the first session of a continued run
@@ -763,10 +740,10 @@ export class Operations {
      * takes it off (the last session's, once the next one is beside it). Both
      * land or neither does.
      *
-     * @returns whether the line was written, and when not, why not, told
+     * @returns whether the row was written, and when not, why not, told
      * as {@link updateTask} tells it.
      */
-    async insertLine(taskId: string, line: string, place: InsertPlace, rowId?: string | null, opts: WriteTelling = {}): Promise<WriteAnswer> {
+    async insertLine(taskId: string, row: NewRow, place: InsertPlace, rowId?: string | null, opts: WriteTelling = {}): Promise<WriteAnswer> {
         if (this.refuseAfterDispose('insertLine')) return notWritten();
         const hear = this.hearer(opts);
         return this.onRow(taskId, async () => {
@@ -776,19 +753,22 @@ export class Operations {
             logInfo(`[insertLine] taskId=${taskId} place=${place}${rowId === undefined ? '' : ` rowId=${rowId ?? '(off)'}`}`);
             const ops: TaskOp[] = [];
             if (rowId !== undefined) ops.push({ kind: 'update', text: formatRow({ ...task, blockId: rowId ?? undefined }) });
-            ops.push({ kind: 'insert', place, text: line });
+            ops.push({ kind: 'insert', place, row });
             const outcome = await this.repository.write(task.file, plannedOn(task), ops, { refused: heard(hear) });
             return outcome.written ? WRITTEN : notWritten(outcome.refused);
         });
     }
 
     /**
-     * Apply `ops` to the row at a line the editor pointed at, in the file:
-     * the editor menu's write, when the editor it was opened in no longer
-     * shows the file (`shows`). A rewrite that completes the line — an
-     * `update` whose text `completes` the line the editor showed — fires in
-     * the same write, as a card's does (see writeUpdate), its `fire` the last
-     * op of the write.
+     * Apply `ops` to the row at a line taken from content read outside the
+     * index, in the file: a row named by that content's key, its line
+     * number and the line's text there (`keyedRow`), written only while the
+     * file reads as that content. The editor menu's write comes here when
+     * the editor it was opened in no longer shows the file (`shows`), and a
+     * checkbox of a markdown frame's card with the lines the frame read. A
+     * rewrite that completes the line — an `update` whose text `completes`
+     * the line as it was read — fires in the same write, as a card's does
+     * (see writeUpdate), its `fire` the last op of the write.
      *
      * @returns whether the line was written.
      */
@@ -862,18 +842,47 @@ export class Operations {
     // ===== ノートの書き込み =====
 
     /**
-     * Put `line` under the task section (`Destination.taskSection`) of the
-     * daily note of `date` (`YYYY-MM-DD`), the note made of its template with
-     * the line in it when it is not there, in one write (`putInPeriodicNote`):
-     * a task a view's create dialog makes, a timer's first record.
+     * Put `row`, with the lines under it, in the note at `path`, where
+     * `where` says (`Notes.putInNote`): in a section, its heading made when
+     * the note has none by the name, or at the end of the note. A note not
+     * there is made of `opts.seed` (`Notes.seedOf`) with the row in it, in one write; without
+     * a seed, the write is refused as `gone`. The one write of a new row
+     * into a note: a task the API makes, a task a hub on a task not written
+     * yet makes in a note (`CreatePlaces.create`), a timer's first record
+     * ({@link putInDailyNote}).
      *
-     * @returns whether the line was written, with the path of the note when
+     * @returns whether the row was written, with the line it went to when it
+     * was — what the write left is in the index once it landed (`landed`),
+     * so the caller finds the row on its line without waiting for a scan;
+     * when not, why not, told as {@link updateTask} tells it.
+     */
+    async putInNote(
+        path: string,
+        where: NoteSpot,
+        row: NewRow,
+        opts: WriteTelling & { seed?: NoteSeed } = {},
+    ): Promise<WriteAnswer & { line?: number }> {
+        if (this.refuseAfterDispose('putInNote')) return notWritten();
+        logInfo(`[putInNote] path=${path} where=${where === 'end' ? '(end)' : where.heading}${opts.seed ? ` seed=${opts.seed.kind}` : ''}`);
+        const { seed } = opts;
+        const create = seed ? () => seedOf(this.app, seed) : undefined;
+        const outcome = await putInNote(this.app, path, this.channelsTelling(opts)(path), { where, row, create });
+        return outcome.written ? { written: true, line: outcome.line } : notWritten(outcome.refused);
+    }
+
+    /**
+     * Put `row` under the task section (`Destination.taskSection`) of the
+     * daily note of `date` (`YYYY-MM-DD`), the note made of its template with
+     * the row in it when it is not there, in one write ({@link putInNote}):
+     * a timer's first record.
+     *
+     * @returns whether the row was written, with the path of the note when
      * it was; when not, why not, told as {@link updateTask} tells it.
      */
-    async putInDailyNote(date: string, line: string, opts: WriteTelling = {}): Promise<WriteAnswer & { path?: string }> {
-        if (this.refuseAfterDispose('putInDailyNote')) return notWritten();
-        const outcome = await putInPeriodicNote(this.app, dailyNotes(this.app), date, line, Destination.taskSection(this.settings), this.channelsTelling(opts));
-        return outcome.written ? { written: true, path: outcome.file.path } : notWritten(outcome.refused);
+    async putInDailyNote(date: string, row: NewRow, opts: WriteTelling = {}): Promise<WriteAnswer & { path?: string }> {
+        const path = notePath(dailyNotes(this.app), date);
+        const answer = await this.putInNote(path, Destination.taskSection(this.settings), row, { ...opts, seed: { kind: 'daily', date } });
+        return answer.written ? { written: true, path } : answer;
     }
 
     /**
@@ -885,6 +894,19 @@ export class Operations {
     async openPeriodicNote(desc: PeriodicNote, date: string): Promise<TFile | null> {
         if (this.refuseAfterDispose('openPeriodicNote')) return null;
         return openPeriodicNote(this.app, desc, date, this.channels);
+    }
+
+    /**
+     * The note at `path`, made of `seed` (`Notes.seedOf`) when it is not
+     * there, nothing put in it (`Notes.openNote`): a note the hub's place
+     * fields name, made before the task. Whether the note is there now, and
+     * why not, told as {@link updateTask} tells it.
+     */
+    async openNote(path: string, seed: NoteSeed, opts: WriteTelling = {}): Promise<WriteAnswer> {
+        if (this.refuseAfterDispose('openNote')) return notWritten();
+        logInfo(`[openNote] path=${path} seed=${seed.kind}`);
+        const had = await openNote(this.app, path, this.channelsTelling(opts)(path), () => seedOf(this.app, seed));
+        return had.written ? WRITTEN : notWritten(had.refused);
     }
 
     /**

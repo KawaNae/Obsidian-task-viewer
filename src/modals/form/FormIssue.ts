@@ -1,5 +1,6 @@
 import type { Issue } from '../../utils/values/Read';
 import { issueWords } from './issueWords';
+import { pressKey } from '../../views/sharedUI/PressCommit';
 
 /**
  * What a form says of what it holds, and where: an error keeps the
@@ -24,6 +25,16 @@ export interface FormIssue<F extends string> {
 export interface IssueAction {
     readonly label: string;
     run(): void;
+    /** It cannot be pressed now (the form shut); none, it can. */
+    readonly disabled?: boolean;
+    /**
+     * What it does is under way: a press does nothing, and it says so
+     * (`aria-disabled`), but it keeps the focus it has, as a disabled
+     * button cannot.
+     */
+    readonly busy?: boolean;
+    /** It takes the focus as it is drawn: the one drawn before it had it, and the issues are drawn anew. */
+    readonly focused?: boolean;
 }
 
 /** Where a field's issues go: its control, marked when one is an error, and the line under its row. */
@@ -49,7 +60,7 @@ export function readIssue<F extends string>(at: F, issue: Issue | null): FormIss
  *
  * An issue of a field is said under the field's row and, an error, marks
  * its control; one of the form is said where the form puts it (above its
- * buttons, or at its end). A field that has no slot now (a row that is
+ * buttons, above its tabs, or at its end). A field that has no slot now (a row that is
  * gone) has its issues said with the form's, so none is lost. Whether a
  * field is wrong is read from the errors held ({@link has}), not kept apart.
  */
@@ -108,7 +119,7 @@ export class IssueBoard<F extends string> {
         for (const [el, issues] of messages) {
             for (const issue of issues) {
                 const line = el.createDiv({ cls: `tv-form__${issue.tone}`, text: issue.text });
-                if (issue.action) drawAction(line, issue.action);
+                if (issue.action) drawAction(line, issue.action, issueKey(issue));
             }
         }
         for (const el of inputs) mark(el, true);
@@ -117,10 +128,21 @@ export class IssueBoard<F extends string> {
     }
 }
 
-/** An issue's button, after its text. */
-function drawAction(line: HTMLElement, action: IssueAction): void {
+/** An issue's button, after its text, keyed by the issue (`pressKey`, {@link issueKey}): the issues are drawn anew as any of them changes. */
+function drawAction(line: HTMLElement, action: IssueAction, key: string): void {
     const button = line.createEl('button', { cls: 'tv-form__issue-action', text: action.label, attr: { type: 'button' } });
-    button.addEventListener('click', () => action.run());
+    pressKey(button, key);
+    button.disabled = action.disabled === true;
+    if (action.busy) button.setAttribute('aria-disabled', 'true');
+    button.addEventListener('click', () => {
+        if (!action.busy) action.run();
+    });
+    if (action.focused) button.focus();
+}
+
+/** The key of the button `issue` offers (`pressKey`): the same for the same issue drawn anew. */
+export function issueKey(issue: FormIssue<string>): string {
+    return `issue:${String(issue.at)}:${issue.text}`;
 }
 
 /** An error's mark on a control: the red border of a text input, or of a box that holds one. */

@@ -1,7 +1,7 @@
 /**
  * The notes a field suggests, listed and drawn as Obsidian's `[[` lists and
  * draws them (`NoteCandidates`, `candidateView`),
- * in the running Dev vault: the send dialog's note, the settings' note
+ * in the running E2E vault: the note a row is moved to, the settings' note
  * templates, and the `[[` of the task name and of the source editor, whose
  * picks write the link Obsidian's `[[` writes (the note a link is spelt
  * from is the unit tests': the vault's link format is not changed here,
@@ -9,7 +9,7 @@
  * it at 12px with a `/` at its end, nothing under a note at the root); with
  * nothing typed the most recently modified come first; a note whose name
  * holds what is typed comes above one whose folder alone does; a list of
- * notes holds no image, the send dialog's holds an alias with its mark;
+ * notes holds no image, the move's note holds an alias with its mark;
  * picking a template puts its path in.
  *
  * The notes are made through Obsidian (`app.vault.create`), one after
@@ -17,16 +17,17 @@
  * are taken away at the end.
  *
  * Prerequisites:
- *   - Obsidian is running with the Dev vault (path in dev-paths.mjs) open
+ *   - Obsidian is running with the E2E vault (path in dev-paths.mjs) open
  *
  * Run:  npx vitest run --config vitest.config.e2e.ts tests/integration/forms/note-candidates.test.ts
  */
 import { describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest';
 import { execFileSync } from 'child_process';
-import { isObsidianRunning, obsidianEval } from '../helpers/cli-helper';
-import { waitForFileIndexed } from '../helpers/test-file-manager';
-import { tr } from '../helpers/view-helper';
+import { obsidianEval } from '../helpers/cli-helper';
+import { createTeardown } from '../helpers/teardown';
+import { overrideSettings, tr } from '../helpers/view-helper';
 import { closeDialog, DIALOG, onDialog, openDialog } from '../helpers/send-dialog';
+import { UNTIL, waitForFileIndexed } from '../helpers/waits';
 
 const DIR = 'test-int-nc';
 const ROOT_NOTE = 'test-int-nc-root.md';
@@ -68,9 +69,6 @@ function cleanUp(): void {
 }
 
 beforeAll(async () => {
-    if (!isObsidianRunning()) {
-        throw new Error('Obsidian is not running or CLI is unreachable. Start Obsidian with the Dev vault before running integration tests.');
-    }
     // Some of the dialog's events need the window to have the focus.
     if (process.platform === 'darwin') execFileSync('open', ['-a', 'Obsidian']);
     cleanUp();
@@ -95,7 +93,7 @@ afterAll(() => {
 
 interface Item { title: string; note: string | null }
 
-describe('the send dialog\'s note', () => {
+describe('the note a row is moved to', () => {
     afterEach(() => { closeDialog(); });
 
     it('lists the notes as Obsidian\'s items: the name, the folder under it, nothing under a note at the root; an alias with its mark; no image', () => {
@@ -131,7 +129,7 @@ describe('the send dialog\'s note', () => {
             await until(() => items().some(el => itemOf(el).title === '別名アルファ'));
             return JSON.stringify(items().map(el => ({ ...itemOf(el), flair: el.querySelector('.suggestion-aux .suggestion-flair')?.getAttribute('aria-label') ?? null })));
         `);
-        expect(alias).toContainEqual({ title: '別名アルファ', note: `${DIR}/別名元`, flair: 'エイリアス' });
+        expect(alias).toContainEqual({ title: '別名アルファ', note: `${DIR}/別名元`, flair: tr('aria.alias') });
         const sizes = new Set(listed.items.map(one => one.noteSize));
         expect([...sizes]).toEqual(['12px']);
         expect(parseFloat(listed.items[0].titleSize)).toBeGreaterThan(12);
@@ -164,45 +162,55 @@ describe('the send dialog\'s note', () => {
 });
 
 describe('the settings\' note template', () => {
-    afterEach(() => {
-        run(`(async () => { if (app.setting.activeTab) app.setting.close(); await new Promise(r => setTimeout(r, 300)); return 'ok'; })()`);
-    });
+    const teardown = createTeardown();
+    afterEach(() => teardown.run());
 
     it('lists the notes alone, and a pick puts the note\'s path in and keeps it', () => {
         const name = tr('settings.notes.weeklyNoteTemplate');
+        const held = overrideSettings({}, ['weeklyNoteTemplate']);
+        teardown.add('put weeklyNoteTemplate back', () => held.restore());
+        // Closed first, so that a field the test left typed in is not committed over the value put back.
+        teardown.add('close the settings', () => run(`(async () => { if (app.setting.activeTab) app.setting.close(); await new Promise(r => setTimeout(r, 300)); return 'ok'; })()`));
         const picked = run<{ items: Item[]; value: string; kept: string }>(`(async () => {
             ${'' /* the settings as a person opens them */}
             const sleep = ms => new Promise(r => setTimeout(r, ms));
-            const until = async (test, ms = 3000) => { const end = Date.now() + ms; while (Date.now() < end) { if (test()) return true; await sleep(50); } return false; };
+            ${UNTIL}
             const plugin = app.plugins.plugins['obsidian-task-viewer'];
-            const before = plugin.settings.weeklyNoteTemplate;
             const settingsTab = () => app.setting.activeTab?.id === 'obsidian-task-viewer' ? app.setting.activeTab.containerEl : null;
-            app.setting.open();
-            app.setting.openTabById('obsidian-task-viewer');
-            await until(() => settingsTab()?.isConnected && settingsTab().querySelector('.tv-settings__nav-btn'));
-            settingsTab().querySelector('.tv-settings__nav-btn[data-tab-id="notes"]').click();
-            await sleep(100);
-            const panel = [...settingsTab().querySelectorAll('.tv-settings__panel')].find(p => p.style.display !== 'none');
-            const setting = [...panel.querySelectorAll('.setting-item')].find(el => el.querySelector('.setting-item-name')?.textContent === ${JSON.stringify(name)});
-            const input = setting.querySelector('.setting-item-control input');
-            input.focus();
-            input.value = ${JSON.stringify(`${DIR}/`)};
-            input.dispatchEvent(new Event('input', { bubbles: true }));
-            // The settings may stand in a window of their own, where the list opens.
-            const items = () => [...new Set([document, input.ownerDocument])].flatMap(doc => [...doc.querySelectorAll('.suggestion-container .suggestion-item')]);
-            if (!(await until(() => items().some(el => el.querySelector('.suggestion-title')?.textContent === 'qqx-name')))) throw new Error('no qqx-name listed');
-            const listed = items().map(el => ({ title: el.querySelector('.suggestion-title')?.textContent ?? el.textContent, note: el.querySelector('.suggestion-note')?.textContent ?? null }));
-            const item = items().find(el => el.querySelector('.suggestion-title')?.textContent === 'qqx-name');
-            const r = item.getBoundingClientRect();
-            const at = { bubbles: true, cancelable: true, clientX: r.left + 4, clientY: r.top + 4, button: 0 };
-            item.dispatchEvent(new MouseEvent('mousedown', at));
-            item.dispatchEvent(new MouseEvent('mouseup', at));
-            item.dispatchEvent(new MouseEvent('click', at));
-            await sleep(300);
-            const out = { items: listed, value: input.value, kept: plugin.settings.weeklyNoteTemplate };
-            plugin.settings.weeklyNoteTemplate = before;
-            await plugin.saveSettings();
-            return JSON.stringify(out);
+            const before = plugin.settings.weeklyNoteTemplate;
+            // Put back here too: a call the CLI gave up on runs on, and its
+            // pick would land after the teardown had put the setting back.
+            try {
+                app.setting.open();
+                app.setting.openTabById('obsidian-task-viewer');
+                await until(() => settingsTab()?.isConnected && settingsTab().querySelector('[role="tab"]'));
+                settingsTab().querySelector('[role="tab"][data-tab="notes"]').click();
+                await sleep(100);
+                const panel = settingsTab().querySelector('[role="tabpanel"]:not([inert])');
+                const setting = [...panel.querySelectorAll('.setting-item')].find(el => el.querySelector('.setting-item-name')?.textContent === ${JSON.stringify(name)});
+                const input = setting.querySelector('.setting-item-control input');
+                input.focus();
+                input.value = ${JSON.stringify(`${DIR}/`)};
+                input.dispatchEvent(new Event('input', { bubbles: true }));
+                // The settings may stand in a window of their own, where the list opens.
+                const items = () => [...new Set([document, input.ownerDocument])].flatMap(doc => [...doc.querySelectorAll('.suggestion-container .suggestion-item')]);
+                await until(() => items().some(el => el.querySelector('.suggestion-title')?.textContent === 'qqx-name'), 3000, 'no qqx-name listed');
+                const listed = items().map(el => ({ title: el.querySelector('.suggestion-title')?.textContent ?? el.textContent, note: el.querySelector('.suggestion-note')?.textContent ?? null }));
+                const item = items().find(el => el.querySelector('.suggestion-title')?.textContent === 'qqx-name');
+                const r = item.getBoundingClientRect();
+                const at = { bubbles: true, cancelable: true, clientX: r.left + 4, clientY: r.top + 4, button: 0 };
+                item.dispatchEvent(new MouseEvent('mousedown', at));
+                item.dispatchEvent(new MouseEvent('mouseup', at));
+                item.dispatchEvent(new MouseEvent('click', at));
+                await sleep(300);
+                const out = { items: listed, value: input.value, kept: plugin.settings.weeklyNoteTemplate };
+                return JSON.stringify(out);
+            } finally {
+                // Closed first, so that the field is not committed over the value put back.
+                if (app.setting.activeTab) { app.setting.close(); await sleep(300); }
+                plugin.settings.weeklyNoteTemplate = before;
+                await plugin.saveSettings();
+            }
         })()`);
         expect(picked.items.some(one => one.title === '画像.png')).toBe(false);
         expect(picked.items.map(one => [one.title, one.note])).toEqual(expect.arrayContaining([['同名ノート', `${DIR}/a/`], ['inner', `${DIR}/qqx/`]]));
@@ -213,13 +221,12 @@ describe('the settings\' note template', () => {
 
 /**
  * The hub opened on the row of SRC, its name field and its source editor;
- * after the send dialog's prelude (`DIALOG`: `press`, `items`, `itemOf`,
- * `typeIn`). The name's text is put back before the hub closes, so nothing
+ * after the move's prelude (`DIALOG`: `press`, `items`, `itemOf`, `typeIn`,
+ * `nameInput`). The name's text is put back before the hub closes, so nothing
  * is written.
  */
 const HUB = `${DIALOG}
 const hub = () => document.querySelector('.tv-overlay:not(.is-closing) .task-hub');
-const nameInput = () => hub()?.querySelector('.tv-form__name-section input') ?? null;
 const hubView = which => {
     const el = hub()?.querySelector('.tv-source-editor__' + which + ' .cm-content');
     return el ? (el.cmTile?.view ?? el.cmView?.rootView?.view ?? null) : null;
@@ -235,7 +242,7 @@ const openHub = async () => {
 const pickInName = async (text, pick, note) => {
     typeIn(nameInput(), '候補を見る ' + text);
     const item = () => items().find(el => itemOf(el).title === pick && (note === undefined || itemOf(el).note === note));
-    if (!(await until(() => item()))) throw new Error('no ' + pick + ' in the list of ' + text);
+    await until(() => item(), 3000, 'no ' + pick + ' in the list of ' + text);
     press(item());
     await sleep(100);
     const written = nameInput().value;
@@ -285,7 +292,7 @@ describe('the task name\'s [[', () => {
         ]));
         expect(listed.items.every(one => one.complex)).toBe(true);
         expect([...new Set(listed.items.map(one => one.noteSize))]).toEqual(['12px']);
-        expect(listed.alias).toContainEqual(expect.objectContaining({ title: '別名アルファ', note: `${DIR}/別名元`, flair: 'エイリアス' }));
+        expect(listed.alias).toContainEqual(expect.objectContaining({ title: '別名アルファ', note: `${DIR}/別名元`, flair: tr('aria.alias') }));
         expect(listed.hint).toBe(tr('modal.taskNameHint.file'));
         expect(listed.hint).not.toContain('^');
     });

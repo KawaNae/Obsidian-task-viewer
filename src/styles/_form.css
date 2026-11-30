@@ -1,26 +1,28 @@
 /* ======================================================
    Shared form widgets (tv-form__*)
-   TaskHubForm、CreateModal（+ PickerTextField）、SendModal が共有する
+   TaskHubForm（+ PickerTextField）、TimerStartOffsetModal が共有する
    フォーム部品。問いのダイアログは _ask-dialog.css、コントロール原子は
    _controls.css（tv-ctrl__*）。
    ====================================================== */
 
-/* OverlayShell の上のフォームダイアログ（CreateModal など）の
-   見出しとボタン行。ボタン行は Obsidian の Setting を枠なしで置く */
+/* OverlayShell の上のフォームダイアログ（タスクハブなど）の見出し。殻の上の場所に置く */
 .tv-form__title {
     margin: 0 0 12px;
+    /* Obsidian's large UI size (20px on the desktop, 1.2 of the text size on
+       mobile): smaller than a heading's, larger than a modal's own title */
+    font-size: var(--font-ui-large);
+    line-height: 1.2;
 }
 
-.tv-form__actions.setting-item {
-    background: transparent;
-    border: none;
-    padding: 0;
-    margin: 24px 0 0;
-}
-
-/* --- 行文法: 始まり側の固定幅ラベル列 + コントロール領域 --- */
+/* --- 行文法: 始まり側の固定幅ラベル列 + コントロール領域 ---
+   ラベルのアイコンの幅と、アイコンと字の間は、ラベルの外でラベルの字の
+   位置にそろえる規則（ハブの移動の行のスマホの左の余白）も読む。
+   ピッカーのボタンの幅は、欄の中のアイコンの中心にそろえる規則も読む */
 .tv-form {
     --tv-form-label-width: 7em;
+    --tv-form-label-icon-size: 14px;
+    --tv-form-label-icon-gap: 4px;
+    --tv-form-picker-width: 36px;
 }
 
 .tv-form__row {
@@ -53,7 +55,7 @@
 .tv-form__label--with-icon {
     display: flex;
     align-items: center;
-    gap: 4px;
+    gap: var(--tv-form-label-icon-gap, 4px);
 }
 
 .tv-form__label-icon {
@@ -62,8 +64,8 @@
     color: var(--tv-text-faint);
 }
 .tv-form__label-icon .svg-icon {
-    width: 14px;
-    height: 14px;
+    width: var(--tv-form-label-icon-size, 14px);
+    height: var(--tv-form-label-icon-size, 14px);
 }
 
 /* input をホストするラベル: ellipsis 用の overflow:hidden を解除し、
@@ -88,7 +90,7 @@
     min-width: 0;
 }
 
-/* 日付 input の終わり側の clear(×) と時刻 input の始まり側の picker が隣接して
+/* 日付 input の終わり側のボタン（…）と時刻 input の始まり側の picker が隣接して
    誤タップしやすい → 日付・時刻の間を 1 文字分広げる（余白ぶんは
    flex 配分 3:2 により主に date 側が縮む） */
 .tv-form__field--date {
@@ -122,19 +124,22 @@
     color: var(--tv-text-muted);
 }
 
-/* グループ見出し（行ラベルでなく、複数行のセクションを束ねる）。
-   太字は h4 の UA 既定に頼らず意図として明示する */
+/* group の中の先頭に置く控えめな見出し（ハブの詳細）。margin を持たず、
+   見出しから初めの行までは、次の行の上の間隔（6px）だけが空く。
+   太さは h4 の UA 既定に頼らず明示する */
 .tv-form__section-label {
-    margin-top: 16px;
-    margin-bottom: 4px;
-    font-size: var(--font-ui-small);
-    font-weight: 600;
+    margin: 0;
+    font-size: var(--font-ui-smaller);
+    font-weight: 400;
     color: var(--tv-text-muted);
 }
 
-/* セクション: 透明な面を区切り線で分ける（タスクハブ、送るダイアログ）。
-   最後のグループは区切り線なし。group の後ろに error / notice 要素が
-   並ぶため :last-child では届かない — 「後続に group がない group」で選ぶ */
+/* セクション: 透明な面を区切り線で分ける。group を並べるのはタスクハブの
+   タブの中身で、基本は位置、名前、ステータスと日付の順、詳細は 2 つの
+   group である。ほかのダイアログは group を 1 つだけ持つ。
+   区切り線は、同じ親の中で後ろに group がある group の下に引き、各中身の
+   最後の group には引かない。group の後ろに error / notice 要素が
+   並ぶことがあるため :last-child では届かない — 「後続に group がない group」で選ぶ */
 .tv-form .tv-form__group {
     padding: 12px 0;
     border-bottom: 1px solid var(--tv-border);
@@ -153,8 +158,8 @@
 }
 
 /* 下書きを持つフォームのボタン行（ハブのソース、送るダイアログ）: 末尾に
-   キャンセルと確定。下書きを捨てるか問うときは、問いと「捨てる」が先頭に
-   入り、「捨てる」が残りを末尾へ押す — 手の行くボタンから離しておく */
+   キャンセルと確定。下書きを捨てるか問うときは、問いが先頭の1行に入り、
+   次の行の先頭の「捨てる」が残りを末尾へ押す — 手の行くボタンから離しておく */
 .tv-form__buttons {
     display: flex;
     flex-wrap: wrap;
@@ -164,37 +169,45 @@
     font-size: var(--font-ui-small);
 }
 
-/* 節の後に置くボタン行（送るダイアログ）は、最後の節から 24px 空ける。
-   作成のダイアログのボタン行（tv-form__actions）と同じ空きで、節の下の
-   padding 12px にこの 12px を足す。ハブのソースのボタン行は編集欄と同じ
-   面の中にあり、節の後ではないので当たらない */
-.tv-form .tv-form__group ~ .tv-form__buttons {
-    margin-top: 12px;
+/* 行を隠すのは hidden 属性で行う。殻の下の場所（_overlay.css）はこの属性を見て、
+   行が隠れている間は自分も高さと線を持たない */
+.tv-form__buttons[hidden] {
+    display: none;
 }
 
 .tv-form__discard {
     margin-inline-end: auto;
 }
 
-/* phone では問い・捨てる・戻る・確定が1行に入らず、成り行きの折り返しでは
-   「捨てる」が「戻る」の上に来る。問いに1行を与え、「捨てる」は次の行の先頭に置く */
-.is-phone .tv-form__ask {
+/* 問いに1行を与え、「捨てる」は次の行の先頭、戻ると確定はその行の末尾に置く。
+   ハブの問いは長く、問い・捨てる・戻る・確定はどの幅でも1行に入らない。成り行きの
+   折り返しでは、幅と問いの長さで「捨てる」が問いの横に残ったり確定だけが次の行へ
+   落ちたりして、行の形が決まらない */
+.tv-form__ask {
     flex-basis: 100%;
 }
 
-.tv-form__input-with-picker {
+.tv-form__input-with-picker,
+.tv-form__clearable {
     position: relative;
 }
 
 /* 枠は中の text-input が描き、ピッカーと × のボタン、色見本はその上に重なる。
    無効の欄は全体を薄くする（_controls.css の欄の規則）ので、ここでは重なる部品を
    含む全体を薄くし、input は重ねて薄くしない */
-.tv-ctrl .tv-form__input-with-picker:has(> .tv-ctrl__text-input:disabled) {
+.tv-ctrl .tv-form__input-with-picker:has(> .tv-ctrl__text-input:disabled),
+.tv-ctrl .tv-form__clearable:has(> .tv-ctrl__text-input:disabled) {
     opacity: 0.5;
 }
 
-.tv-ctrl .tv-form__input-with-picker > .tv-ctrl__text-input:disabled {
+.tv-ctrl .tv-form__input-with-picker > .tv-ctrl__text-input:disabled,
+.tv-ctrl .tv-form__clearable > .tv-ctrl__text-input:disabled {
     opacity: 1;
+}
+
+/* × のボタン（ClearButton）が立つ欄: 文字は終わり側の × の幅を避ける */
+.tv-ctrl .tv-form__clearable > .tv-ctrl__text-input {
+    padding-inline-end: 28px;
 }
 
 .tv-ctrl .tv-form__input-with-picker .tv-ctrl__text-input {
@@ -213,7 +226,7 @@
     position: absolute;
     top: 0;
     inset-inline-start: 0;
-    width: 36px;
+    width: var(--tv-form-picker-width, 36px);
     height: 100%;
     padding: 0;
     border: none;
@@ -320,6 +333,155 @@
     height: 12px;
 }
 
+/* The … at the end of a field (FieldMenuButton): it stands over the field's
+ * end, where a ×'s place is: 24px wide on a desktop, 28px on a phone or a
+ * tablet, its icon as the picker buttons' icons are (14px, muted). */
+.tv-form__has-menu {
+    position: relative;
+}
+
+.tv-ctrl .tv-form__has-menu > .tv-ctrl__text-input,
+.tv-ctrl .tv-form__input-with-picker.tv-form__has-menu .tv-ctrl__text-input,
+.tv-ctrl .tv-form__input-with-picker--color.tv-form__has-menu .tv-ctrl__text-input {
+    padding-inline-end: 28px;
+}
+
+/* `button` in the selector: Obsidian pads a button on a tablet 4px 20px
+ * (`.is-tablet button:not(.clickable-icon)`, (0,2,1)), which would push the
+ * icon out of the button. */
+.tv-ctrl button.tv-icon-btn.tv-form__menu-button {
+    padding: 0;
+    position: absolute;
+    top: 0;
+    inset-inline-end: 0;
+    width: 24px;
+    height: 100%;
+    border-radius: 0;
+    border-start-end-radius: var(--input-radius, var(--tv-radius-s));
+    border-end-end-radius: var(--input-radius, var(--tv-radius-s));
+    color: var(--tv-text-muted);
+}
+
+.is-mobile .tv-ctrl button.tv-icon-btn.tv-form__menu-button {
+    width: 28px;
+}
+
+.tv-ctrl .tv-form__menu-button:disabled {
+    cursor: not-allowed;
+}
+
+/* In a row of chips (an inherited list), at its end */
+.tv-ctrl button.tv-icon-btn.tv-form__menu-button--inline {
+    position: static;
+    height: 24px;
+    margin-inline-start: auto;
+    border-radius: var(--tv-radius-s);
+}
+
+.is-mobile .tv-ctrl button.tv-icon-btn.tv-form__menu-button--inline {
+    height: var(--input-height);
+}
+
+.tv-form__menu-button > span {
+    display: inline-flex;
+}
+
+.tv-form__menu-button .svg-icon {
+    width: 14px;
+    height: 14px;
+}
+
+/* A field showing what it is given, not what it says itself
+ * (FieldLookView): a dashed frame, its ground not filled. What it is given
+ * is its placeholder, in the faint text every placeholder has; what is
+ * typed in it is the field's own text. Focused, it is framed as any field
+ * is. */
+.tv-ctrl .tv-form__control--inherited .tv-ctrl__text-input {
+    background: transparent;
+    border-style: dashed;
+    border-color: var(--tv-text-faint);
+}
+
+.tv-ctrl .tv-form__control--inherited .tv-ctrl__text-input:focus {
+    border-style: solid;
+    border-color: var(--tv-accent);
+}
+
+/* The value a field's own no value hides, drawn over the field where its
+ * text stands (FieldLookView), in the field's font and padding: inside the
+ * field's border (1px), its text starting past the field's padding, cut
+ * where the field's text area ends. It comes after the input, and shows
+ * while the input's placeholder does, which holds the same value drawn
+ * clear: it goes once the field holds any text, however it was put in.
+ * The paddings follow the input's own (`tv-ctrl__text-input--md`, the pickers'
+ * and the …'s room above). */
+.tv-form__has-struck {
+    position: relative;
+}
+
+.tv-form__struck {
+    --tv-field-pad-start: 12px;
+    --tv-field-pad-end: 12px;
+    position: absolute;
+    top: 1px;
+    bottom: 1px;
+    inset-inline-start: 1px;
+    inset-inline-end: calc(1px + var(--tv-field-pad-end));
+    padding-inline-start: var(--tv-field-pad-start);
+    display: flex;
+    align-items: center;
+    overflow: hidden;
+    pointer-events: none;
+    color: var(--tv-text-faint);
+    white-space: pre;
+}
+
+.tv-form__input-with-picker > .tv-form__struck {
+    --tv-field-pad-start: 46px;
+    --tv-field-pad-end: 28px;
+}
+
+.tv-form__input-with-picker--color > .tv-form__struck {
+    --tv-field-pad-start: 66px;
+    --tv-field-pad-end: 12px;
+}
+
+.tv-form__has-menu > .tv-form__struck {
+    --tv-field-pad-end: 28px;
+}
+
+.tv-ctrl .tv-form__has-struck > .tv-ctrl__text-input::placeholder {
+    color: transparent;
+}
+
+.tv-form__has-struck > .tv-ctrl__text-input:not(:placeholder-shown) ~ .tv-form__struck {
+    display: none;
+}
+
+/* The line through the value hidden: how far past the text it reaches on
+ * each side, its height from the text's top (where a line-through stands),
+ * its color and its thickness are set here alone. The text stands `reach`
+ * past where a field's text starts, so that the line starts there, not in
+ * the field's padding. */
+.tv-form__struck-text {
+    --tv-struck-reach: 1ch;
+    --tv-struck-top: 0.583em;
+    --tv-struck-color: currentColor;
+    --tv-struck-thickness: 1px;
+    position: relative;
+    margin-inline-start: var(--tv-struck-reach);
+    line-height: normal;
+}
+
+.tv-form__struck-text::after {
+    content: '';
+    position: absolute;
+    inset-inline-start: calc(-1 * var(--tv-struck-reach));
+    inset-inline-end: calc(-1 * var(--tv-struck-reach));
+    top: var(--tv-struck-top);
+    border-top: var(--tv-struck-thickness) solid var(--tv-struck-color);
+}
+
 /* Task name suggest hint footer */
 .task-name-suggest__footer {
     padding: 4px 8px;
@@ -331,7 +493,7 @@
 
 /* What a form says, of a field or of itself (IssueBoard): a line each, in
    its tone's class below. A field's lines stand under its row, from where
-   its controls begin; the form's above its buttons, or at its end. Empty,
+   its controls begin; the form's above its buttons, above its tabs, or at its end. Empty,
    the place takes no room. */
 .tv-form__says:empty {
     display: none;
@@ -341,8 +503,9 @@
     margin-inline-start: calc(var(--tv-form-label-width, 7em) + 8px);
 }
 
-/* phone: the dates' label stands above its fields, and so do their lines */
-.is-phone .tv-form__row--dates + .tv-form__says--row {
+/* phone: the dates' label stands above its fields, and so do their lines,
+   a move's lines (MoveRowsView) standing between a row and its own */
+.is-phone .tv-form__row--dates ~ .tv-form__says--row {
     margin-inline-start: 0;
 }
 
@@ -372,6 +535,15 @@
     color: var(--tv-text-accent);
     text-decoration: underline;
     cursor: pointer;
+}
+
+/* One that cannot be pressed now (the form shut), or whose work is under
+   way (the note being made): the text's colour, with no underline */
+.tv-form__says .tv-form__issue-action:disabled,
+.tv-form__says .tv-form__issue-action[aria-disabled="true"] {
+    color: var(--text-muted);
+    text-decoration: none;
+    cursor: default;
 }
 
 /* Error message */

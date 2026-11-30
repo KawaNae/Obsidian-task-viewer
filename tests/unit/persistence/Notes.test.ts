@@ -1,8 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import { TFile } from 'obsidian';
-import { createNote, putBlock, putInNote } from '../../../src/services/persistence/Notes';
+import { createNote, noteWith, openNote, putBlock, putInNote, type NoteValue } from '../../../src/services/persistence/Notes';
 import { writeBench, FILE } from '../helpers/writeBench';
-import { draftOver } from '../../../src/services/persistence/FileLines';
+import { draftOver, UnfollowableDraft } from '../../../src/services/persistence/FileLines';
 import type { Section } from '../../../src/services/persistence/Destination';
 import { Block, Placement, type SectionSide } from '../../../src/services/persistence/utils/Placement';
 
@@ -27,7 +27,7 @@ function harness(initial: string) {
 }
 
 const put = (app: any, path: string, line: string, to: Section) =>
-    putInNote(app, path, undefined, { where: to, block: Block.line(line) });
+    putInNote(app, path, undefined, { where: to, row: { line } });
 
 /**
  * putBlock reads and writes lines (the file's terminator is the write's).
@@ -162,7 +162,7 @@ describe('Notes: a line put in a section', () => {
         it('puts nothing when two headings go by the name, whatever their levels and case', () => {
             for (const content of ['## Tasks\n- [ ] first\n## Tasks\nsecond', '## Tasks\n### TASKS']) {
                 const { draft } = draftOver(content.split('\n'));
-                expect(putBlock(draft, section('Tasks'), Block.line('inserted'))).toEqual({ kind: 'many', count: 2 });
+                expect(putBlock(draft, section('Tasks'), Block.line('inserted'))).toEqual({ kind: 'headings', name: 'Tasks', count: 2 });
                 expect(draft.lines.join('\n')).toBe(content);
             }
         });
@@ -294,7 +294,7 @@ describe('Notes: a note made with lines put in it', () => {
         b.app.vault.create = async (path: string, data: string) => { created.push(data); return create(path, data); };
 
         const at = await putInNote(b.app, NEW, b.channel(NEW), {
-            where: LOG, block: Block.line('- [ ] a'), create: () => '﻿# 2026-10-01\r\n\r\n## Log\r\n',
+            where: LOG, row: { line: '- [ ] a' }, create: () => '﻿# 2026-10-01\r\n\r\n## Log\r\n',
         });
 
         expect(at.written && at.line).toBe(3);
@@ -307,8 +307,8 @@ describe('Notes: a note made with lines put in it', () => {
         const template = () => '# 2026-10-01\n';
 
         const [first, second] = await Promise.all([
-            putInNote(b.app, NEW, b.channel(NEW), { where: LOG, block: Block.line('- [x] first'), create: template }),
-            putInNote(b.app, NEW, b.channel(NEW), { where: LOG, block: Block.line('- [x] second'), create: template }),
+            putInNote(b.app, NEW, b.channel(NEW), { where: LOG, row: { line: '- [x] first' }, create: template }),
+            putInNote(b.app, NEW, b.channel(NEW), { where: LOG, row: { line: '- [x] second' }, create: template }),
         ]);
 
         expect(first.written).toBe(true);
@@ -322,7 +322,7 @@ describe('Notes: a note made with lines put in it', () => {
         const b = await writeBench({ [FILE]: '# note' });
 
         const at = await putInNote(b.app, NEW, b.channel(NEW), {
-            where: 'end', block: Block.line('- [ ] a'), create: async () => { throw new Error('template unreadable'); },
+            where: 'end', row: { line: '- [ ] a' }, create: async () => { throw new Error('template unreadable'); },
         });
 
         expect(at.refused?.reason).toEqual({ kind: 'failed' });
@@ -341,5 +341,96 @@ describe('Notes: a note made with lines put in it', () => {
 
         expect(b.text('a.md')).toBe('');
         expect(b.text('b.md')).toBe('- [ ] b\n');
+    });
+});
+
+describe('Notes: a note had, made of its seed when not there', () => {
+    const NEW = '2026-10-01.md';
+    const LOG: Section = { heading: 'Log', level: 2, side: 'end' };
+
+    it('answers the note there as it is, making nothing and asking no seed', async () => {
+        const b = await writeBench({ [FILE]: '# note' });
+        let asked = 0;
+
+        const had = await openNote(b.app, FILE, b.channel(FILE), () => { asked++; return 'x'; });
+
+        expect(had.written && had.file.path).toBe(FILE);
+        expect(asked).toBe(0);
+        expect(b.text(FILE)).toBe('# note');
+    });
+
+    it('makes a note not there of its seed, nothing put in it', async () => {
+        const b = await writeBench({ [FILE]: '# note' });
+
+        const had = await openNote(b.app, NEW, b.channel(NEW), () => '# 2026-10-01\n');
+
+        expect(had.written && had.file.path).toBe(NEW);
+        expect(b.text(NEW)).toBe('# 2026-10-01\n');
+        expect(b.refused).toEqual([]);
+    });
+
+    it('runs in turn with a row put at its path: the note made once, the row put in the note made', async () => {
+        const b = await writeBench({ [FILE]: '# note' });
+        const create = b.app.vault.create;
+        b.app.vault.create = async (path: string, data: string) => {
+            await Promise.resolve();
+            if (b.contents.has(path)) throw new Error('File already exists.');
+            return create(path, data);
+        };
+
+        const [had, put] = await Promise.all([
+            openNote(b.app, NEW, b.channel(NEW), () => '# 2026-10-01\n'),
+            putInNote(b.app, NEW, b.channel(NEW), { where: LOG, row: { line: '- [ ] a' }, create: () => '' }),
+        ]);
+
+        expect(had.written).toBe(true);
+        expect(put.written).toBe(true);
+        expect(b.refused).toEqual([]);
+        expect(b.text(NEW)).toBe('# 2026-10-01\n\n## Log\n- [ ] a\n');
+    });
+
+    it('a seed that could not be made: refused as failed, told once, nothing created', async () => {
+        const b = await writeBench({ [FILE]: '# note' });
+
+        const had = await openNote(b.app, NEW, b.channel(NEW), async () => { throw new Error('template unreadable'); });
+
+        expect(had.refused?.reason).toEqual({ kind: 'failed' });
+        expect(b.refused).toHaveLength(1);
+        expect(b.contents.has(NEW)).toBe(false);
+    });
+});
+
+describe('noteWith: the order a note is made in', () => {
+    const VALUES: NoteValue[] = [
+        { key: 'tv-color', to: 'frontmatter', lines: ['tv-color: red'] },
+        { key: 'owner', to: 'root', lines: ['- owner:: me'] },
+        { key: 'tv-start', to: 'section', lines: ['- tv-start:: 11:00'] },
+        { key: 'who', to: 'section', lines: ['- who::', '    - x'] },
+    ];
+    /** An empty note made of `values`, a row put where `noteWith` answers. */
+    function made(values: readonly NoteValue[], where: Section | 'end') {
+        const { draft } = draftOver(['']);
+        const spot = noteWith(draft, values, where, '- [ ] Row');
+        if ('kind' in spot) throw new Error(`${spot.count} headings`);
+        draft.put(spot, Block.line('- [ ] Row'));
+        return draft.lines;
+    }
+
+    it('the frontmatter, the root, the heading, the section\'s lines at its head, and then the rows, at either side', () => {
+        const lines = ['---', 'tv-color: red', '---', '- owner:: me', '', '## Tasks', '- tv-start:: 11:00', '- who::', '    - x', '- [ ] Row', ''];
+        expect(made(VALUES, section('Tasks'))).toEqual(lines);
+        expect(made(VALUES, section('Tasks', 2, 'end'))).toEqual(lines);
+    });
+
+    it('to the end: the root\'s lines above the rows, no heading made', () => {
+        expect(made(VALUES.filter(one => one.to !== 'section'), 'end')).toEqual(['---', 'tv-color: red', '---', '- owner:: me', '- [ ] Row', '']);
+    });
+
+    it('a section\'s values to the end, which is under no heading: thrown, as a caller\'s mistake', () => {
+        expect(() => made(VALUES, 'end')).toThrow(UnfollowableDraft);
+    });
+
+    it('no values: where the rows go alone, as noteSpot answers', () => {
+        expect(made([], section('Tasks'))).toEqual(['## Tasks', '- [ ] Row', '']);
     });
 });

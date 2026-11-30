@@ -140,6 +140,11 @@ const EXEMPTIONS: Exemption[] = [
         text: 'rotate-cw',
         why: 'An Obsidian icon id, shown as an example of what to type. Ids are not localized.',
     },
+    {
+        file: 'constants/propertyIcons.ts',
+        text: 'type',
+        why: 'The Obsidian icon id a text property is marked with, under the type\'s name `text`; no text shown.',
+    },
 ];
 
 interface Hit {

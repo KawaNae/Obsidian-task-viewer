@@ -1,18 +1,18 @@
 import type { App } from 'obsidian';
 import { t } from '../../i18n';
-import type { DestinationAsk } from '../../services/data/NoteOps';
+import type { DestinationAsk } from '../../services/data/NotePlaces';
 import { ShownSuggest } from '../../suggest/ShownSuggest';
+import { createClearableInput, type ClearButton } from '../form/ClearButton';
 import { onFormEnter } from '../form/formEnter';
 import { createFormRow } from '../form/formRow';
 import type { IssueSlot } from '../form/FormIssue';
-import { NoteField } from './NoteField';
+import type { FieldFocus } from '../../utils/FieldFocus';
+import { NAME_ON_FOCUS, NoteField } from './NoteField';
 
 /** What a {@link DestinationField} opens with, and whom it tells. */
 export interface DestinationFieldOptions {
-    /** The fields as they open: the note, and the heading ('' for the default one). */
+    /** The fields as they open: the note, and the heading. */
     initial: DestinationAsk;
-    /** The heading the rows go under when the field is left empty, shown in its place. */
-    defaultHeading: string;
     /** A field was typed in, or a note or a heading was picked. */
     onChange: () => void;
     /** Enter in a field, when it is not picking from a list. */
@@ -22,8 +22,12 @@ export interface DestinationFieldOptions {
 /**
  * Where lines go: a note (`NoteField`), and a heading in it, the note's
  * headings suggested: two form rows, each with its icon, as the hub's rows
- * are. Left empty, the heading field stands for the default one, which it
- * shows in its place.
+ * are. The place's fields of a hub hold it (`PlacePane`): on a task to
+ * make, and on a row while the hub moves it.
+ * The heading field left empty stands for the note's end, under no
+ * heading, for every form (`NotePlaces.readPlace` reads it so); the field
+ * says so in its place. Each field's × empties it as deleting its text does
+ * (`createClearableInput`).
  *
  * It holds what the user typed and nothing of the operation it is for:
  * what the note is, which headings it has and whether a field is wrong are
@@ -33,6 +37,7 @@ export interface DestinationFieldOptions {
 export class DestinationField {
     private readonly note: NoteField;
     private readonly headingInput: HTMLInputElement;
+    private readonly headingClear: ClearButton;
     private readonly headingSays: HTMLElement;
     private readonly headingSuggest: HeadingSuggest;
 
@@ -47,12 +52,11 @@ export class DestinationField {
 
         const { row, says } = createFormRow(container, t('modal.heading'), { icon: 'heading' });
         this.headingSays = says;
-        this.headingInput = row.createEl('input', {
-            type: 'text',
-            cls: 'tv-ctrl__text-input tv-ctrl__text-input--md tv-ctrl__text-input--glow tv-form__control',
-            placeholder: opts.defaultHeading,
-        });
+        const heading = createClearableInput(row, t('modal.destination.headingEmpty'));
+        this.headingInput = heading.input;
+        this.headingClear = heading.clear;
         this.headingInput.value = opts.initial.heading;
+        this.headingClear.sync();
         this.headingInput.addEventListener('input', () => opts.onChange());
         this.headingSuggest = new HeadingSuggest(app, this.headingInput);
         onFormEnter(this.headingInput, () => opts.onEnter(), { takesEnter: () => this.headingSuggest.listShown });
@@ -61,6 +65,13 @@ export class DestinationField {
     /** What the fields hold now. */
     ask(): DestinationAsk {
         return { note: this.note.ask(), heading: this.headingInput.value };
+    }
+
+    /** Both fields taking input or not, their × with them. */
+    setEnabled(enabled: boolean): void {
+        this.note.setEnabled(enabled);
+        this.headingInput.disabled = !enabled;
+        this.headingClear.sync();
     }
 
     /** The headings the heading field suggests: the note's, as the form found them. */
@@ -75,9 +86,9 @@ export class DestinationField {
             : { input: this.headingInput, message: this.headingSays };
     }
 
-    /** Focus the note field. */
-    focus(options?: FocusOptions): void {
-        this.note.input.focus(options);
+    /** The focus on the note field, or on the heading, its text met as a name's is. */
+    focus(at: 'note' | 'heading'): FieldFocus<HTMLElement> {
+        return at === 'note' ? this.note.focus() : { to: this.headingInput, selection: NAME_ON_FOCUS };
     }
 }
 

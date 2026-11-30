@@ -1,8 +1,9 @@
 /**
- * The hub's close, in the running Dev vault: every way the user
+ * The hub's close, in the running E2E vault: every way the user
  * closes it saves what is typed with no blur waited for, a value that cannot
  * be saved keeps it open and asks (the focus on fix), a write refused keeps
- * it open with why at the form's end and no notice, and the source mode asks
+ * it open with why at the form's end and no notice, the source mode opened
+ * withdraws that question until the next close, and the source mode asks
  * nothing over a draft that writes nothing.
  *
  * The fields are typed in as a person types (the text, then its `input`
@@ -10,15 +11,17 @@
  * saved. The note's bytes are read back from the disk.
  *
  * Prerequisites:
- *   - Obsidian is running with the Dev vault (path in dev-paths.mjs) open,
+ *   - Obsidian is running with the E2E vault (path in dev-paths.mjs) open,
  *     with a build that has the hub's close (TaskHubForm.beforeClose)
  *
  * Run:  npx vitest run --config vitest.config.e2e.ts tests/integration/hub/close-save.test.ts
  */
-import { describe, it, expect, beforeAll, afterAll, afterEach, beforeEach } from 'vitest';
-import { isObsidianRunning, obsidianEval } from '../helpers/cli-helper';
-import { deleteTestFile, readTestFile, waitForFileDeindexed, writeIndexedTestFile } from '../helpers/test-file-manager';
+import { describe, it, expect, afterAll, afterEach, beforeEach } from 'vitest';
+import { obsidianEval } from '../helpers/cli-helper';
+import { deleteTestFile, readTestFile, writeIndexedTestFile } from '../helpers/test-file-manager';
 import { tr } from '../helpers/view-helper';
+import { UNTIL, waitForFileDeindexed } from '../helpers/waits';
+import { DIALOG_ROWS } from '../helpers/dialog-rows';
 
 const TEST_FILE = 'test-int-hub-close.md';
 
@@ -34,22 +37,24 @@ const PRELUDE = `
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const plugin = app.plugins.plugins['obsidian-task-viewer'];
 const FILE = ${JSON.stringify(TEST_FILE)};
-const until = async (test, ms = 3000) => { const end = Date.now() + ms; while (Date.now() < end) { if (test()) return true; await sleep(50); } return false; };
+${UNTIL}
+${DIALOG_ROWS}
 const hub = () => document.querySelector('.tv-overlay:not(.is-closing) .task-hub');
 const rowOf = label => [...hub().querySelectorAll('.tv-form__row')].find(r => r.querySelector('.tv-form__label')?.textContent === label);
 const dateInput = (label, which) => rowOf(label).querySelector('.tv-form__field--' + which + ' input.tv-ctrl__text-input');
 const nameInput = () => hub().querySelector('.tv-form__name-section input');
 const says = input => [...input.closest('.tv-form__row').nextElementSibling.children].map(c => c.className + ': ' + c.textContent);
-/** The form's end: what is said of the form, and the question a close puts (null while none is). */
+/** The form's end and its row: what is said of the form, and the question a close puts (null while none is). */
 const formEnd = () => {
     const form = hub().querySelector('.task-hub__form');
-    const ask = form.querySelector('.tv-form__ask');
+    const row = formRow(hub());
+    const ask = row.querySelector('.tv-form__ask');
     const shown = el => !!el && getComputedStyle(el).display !== 'none';
     return {
         says: [...form.querySelector('.tv-form__says--form').children].map(c => c.className + ': ' + c.textContent),
         ask: shown(ask) ? ask.textContent : null,
-        buttons: [...form.querySelectorAll('.tv-form__buttons button')].filter(shown).map(b => b.textContent),
-        onFix: document.activeElement === form.querySelector('.tv-form__cancel'),
+        buttons: [...row.querySelectorAll('button')].filter(shown).map(b => b.textContent),
+        onFix: document.activeElement === row.querySelector('.tv-form__cancel'),
     };
 };
 const type = (input, text) => { input.focus(); input.value = text; input.dispatchEvent(new InputEvent('input', { bubbles: true })); };
@@ -84,28 +89,29 @@ function openHub(name: string): void {
     `);
 }
 
-/** Close whatever hub is open, throwing away what it asks about. */
+/**
+ * Close whatever hub is open, throwing away what it asks about.
+ *
+ * A test that held the file's readings back has them let in first, and the
+ * hub told of them at once, as a drag's end does: a close asked between the
+ * reading going in and the hub hearing of it saves the name typed to a row
+ * the index no longer has, is refused, and leaves the hub open.
+ */
 function closeHub(): void {
     run(`
         await plugin.getIndex().setDraggingFile(null);
-        for (let i = 0; i < 3 && hub(); i++) {
-            closeButton();
-            await sleep(100);
-            hub()?.querySelector('.tv-form__discard')?.click();
-            await until(() => !hub(), 1000);
-        }
+        plugin.getIndex().notifyImmediate();
+        if (!hub()) return 'ok';
+        closeButton();
+        await sleep(100);
+        hub()?.querySelector('.tv-form__discard')?.click();
+        await until(() => !hub(), 1000);
         return 'ok';
     `);
 }
 
 const START = () => tr('modal.start');
 const ERROR = 'tv-form__error';
-
-beforeAll(() => {
-    if (!isObsidianRunning()) {
-        throw new Error('Obsidian is not running or CLI is unreachable. Start Obsidian with the Dev vault before running integration tests.');
-    }
-});
 
 beforeEach(async () => { await writeIndexedTestFile(TEST_FILE, NOTE); });
 afterEach(() => { closeHub(); });
@@ -152,14 +158,14 @@ describe('closing the hub', () => {
             out.again = { open: !!hub(), onFix: formEnd().onFix };
 
             // Fix: the question goes, and the date takes the focus.
-            hub().querySelector('.task-hub__form .tv-form__cancel').click();
+            formRow(hub()).querySelector('.tv-form__cancel').click();
             await sleep(100);
             out.fixing = { ask: formEnd().ask, onDate: document.activeElement === start() };
 
             // Closed again without fixing it: discard and close keeps the date as it was, and saves the name.
             closeButton();
             await sleep(200);
-            hub().querySelector('.task-hub__form .tv-form__discard').click();
+            formRow(hub()).querySelector('.tv-form__discard').click();
             await until(() => !hub());
             out.discarded = { open: !!hub(), disk: await disk() };
             return JSON.stringify(out);
@@ -180,6 +186,41 @@ describe('closing the hub', () => {
         expect(steps.again).toEqual({ open: true, onFix: true });
         expect(steps.fixing).toEqual({ ask: null, onDate: true });
         expect(steps.discarded).toEqual({ open: false, disk: NOTE.replace('- [ ] 親 @2026-10-01', '- [ ] 親2 @2026-10-01') });
+    });
+
+    it('withdraws the question once the source opens, the source\'s row alone below, and asks again at a close once back on the form, the date kept', async () => {
+        openHub('親');
+        const steps = run<Record<string, unknown>>(`
+            const out = {};
+            const start = () => dateInput(${JSON.stringify(START())}, 'date');
+            const toggle = which => document.querySelectorAll('.task-hub__mode-toggle button')[which].click();
+            const sourceShown = () => getComputedStyle(hub().querySelector('.task-hub__source-pane')).display !== 'none';
+            type(start(), '2026-02-30');
+            escape();
+            await sleep(300);
+            out.asked = { ask: formEnd().ask, foot: footShows(hub()) };
+
+            toggle(1);
+            await until(() => sourceShown() && hub().querySelector('.tv-source-editor__children .cm-content'));
+            await sleep(100);
+            out.inSource = { ask: formEnd().ask, foot: footShows(hub()) };
+
+            toggle(0);
+            await until(() => !sourceShown());
+            await sleep(100);
+            out.back = { ask: formEnd().ask, foot: footShows(hub()), date: start().value };
+
+            closeButton();
+            await sleep(300);
+            out.again = { open: !!hub(), ask: formEnd().ask, foot: footShows(hub()) };
+            return JSON.stringify(out);
+        `);
+        const ask = tr('modal.hub.unsavedAsk', { fields: tr('modal.hub.dateField', { group: START(), part: tr('modal.date') }) });
+        expect(steps.asked).toEqual({ ask, foot: ['tv-form__buttons'] });
+        expect(steps.inSource).toEqual({ ask: null, foot: ['task-hub__source-actions'] });
+        expect(steps.back).toEqual({ ask: null, foot: [], date: '2026-02-30' });
+        expect(steps.again).toEqual({ open: true, ask, foot: ['tv-form__buttons'] });
+        expect(readTestFile(TEST_FILE)).toBe(NOTE);
     });
 
     it('keeps it open over a write refused, with why at the form\'s end and no notice, the name kept; Enter again writes it', async () => {

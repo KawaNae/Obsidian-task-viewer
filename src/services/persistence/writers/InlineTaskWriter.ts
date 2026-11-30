@@ -1,10 +1,10 @@
 import { type App, TFile } from 'obsidian';
 import { collectFlowLineIndices } from '../../parsing/utils/FlowLineScanner';
-import { carryTo } from '../Carry';
-import { ChildPropertyLineEditor } from '../utils/ChildPropertyLineEditor';
+import { carryTo, putNumbered } from '../Carry';
 import { Block, Placement, type InSection, type Spot } from '../utils/Placement';
 import { ListNumber } from '../utils/ListNumber';
 import { renderFlowInstance } from '../FlowInstanceLines';
+import { rowBlock } from '../NewRow';
 import {
     UnfollowableDraft, fileGone, processLines, withRefused,
     type LineDraft, type Refusal, type RowRef, type RowTarget, type WriteChannel, type WriteChannels, type WriteSession,
@@ -12,6 +12,7 @@ import {
 import { firingTrials, type CompletionFire, type FiringOutcome } from '../FiringTrials';
 import type { SubtreeReplacement, TaskOp } from '../TaskOps';
 import { replaceSubtree } from '../ReplaceSubtree';
+import { updateRow } from '../UpdateRow';
 import { Outline, type OutlineReading } from '../../parsing/utils/Outline';
 import { TaskLineClassifier } from '../../parsing/utils/TaskLineClassifier';
 import { indentUnit } from '../../../utils/ObsidianConfig';
@@ -169,12 +170,7 @@ export class InlineTaskWriter {
         const lines = draft.lines;
         switch (op.kind) {
             case 'update': {
-                // The row is the one being changed, and stays the same task.
-                // Done before the property lines, which are all below it, so
-                // the coordinate is still this line afterwards.
-                draft.rewrite(line, Outline.indentOf(lines[line]) + Outline.dedent(op.text));
-                if (!op.properties) return true;
-                const refused = ChildPropertyLineEditor.applyOps(draft, line, op.properties, indentUnit(this.app));
+                const refused = updateRow(draft, line, op, indentUnit(this.app));
                 return refused === null || session.refuse(refused);
             }
             case 'insert-instance': {
@@ -211,8 +207,12 @@ export class InlineTaskWriter {
                 return true;
             }
             case 'insert': {
-                // A new line beside the row, spelled as the item next to it.
-                draft.put(Placement[op.place](draft.reading(), line, op.text, indentUnit(this.app)), Block.line(op.text));
+                // A new row beside the row, with its children in the one
+                // block. The spot is asked with the row as it can stand
+                // anywhere, numbered where it lands when ordered.
+                const block = rowBlock(op.row);
+                const spot = Placement[op.place](draft.reading(), line, ListNumber.first(block[0].text), indentUnit(this.app));
+                putNumbered(draft, spot, block);
                 return true;
             }
             case 'copies': {

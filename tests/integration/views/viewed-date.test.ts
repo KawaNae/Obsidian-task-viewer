@@ -1,5 +1,5 @@
 /**
- * The day a dated view looks at, in the running Dev vault. Timeline, Schedule, Calendar and MiniCalendar hold the transient
+ * The day a dated view looks at, in the running E2E vault. Timeline, Schedule, Calendar and MiniCalendar hold the transient
  * `date`: absent, the view follows today; present, it stays on that day.
  * Calendar and MiniCalendar also hold `weekOffset`, the weeks their grid was
  * moved from `date`'s month grid.
@@ -15,25 +15,24 @@
  * the tests change are put back in `afterAll`.
  *
  * Prerequisites:
- *   - Obsidian is running with the Dev vault open, with the current build
- *     loaded (`npm run build`, then reload the plugin)
+ *   - Obsidian is running with the E2E vault open, with the current build
+ *     loaded (the preflight builds it into the vault)
  *
  * Run:  npx vitest run --config vitest.config.e2e.ts tests/integration/views/viewed-date.test.ts
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { isObsidianRunning } from '../helpers/cli-helper';
-import { deleteTestFile, waitForFileDeindexed, writeIndexedTestFile } from '../helpers/test-file-manager';
+import { createTeardown } from '../helpers/teardown';
+import { deleteTestFile, writeIndexedTestFile } from '../helpers/test-file-manager';
 import {
     PRELUDE, act, addDays, calendarLabel, closeViews, ev, goToDate, gridDays, monthGridStart, navigate,
-    openUri, openView, overrideSettings, readView, restartView, saveSettings, setViewState, visualDay,
-    type HeldSettings, type ViewReading,
+    openUri, openView, overrideSettings, readView, restartView, saveSettings, setViewState, visualDay, type ViewReading,
 } from '../helpers/view-helper';
+import { waitForFileDeindexed } from '../helpers/waits';
 
 const KEYS = ['startHour', 'pastDaysToShow', 'startFromOldestOverdue', 'weekStartDay'] as const;
 type Settings = { startHour: number; pastDaysToShow: number; startFromOldestOverdue: boolean; weekStartDay: number };
 
 let original: Settings;
-let held: HeldSettings<typeof KEYS[number]>;
 let today: string;
 let past: number;
 let ws: number;
@@ -51,13 +50,23 @@ function expectedGridHead(type: string, start: string): string {
     return type === 'calendar-view' ? calendarLabel(start) : start;
 }
 
+/** The year and month (YYYY-MM) a Timeline's toolbar shows. */
+function timelineMonthLabel(name: string): string {
+    return ev<string>(`(() => {
+        ${PRELUDE}
+        const el = V(${JSON.stringify(name)}).contentEl;
+        const year = el.querySelector('.view-toolbar__date-label-year a')?.textContent;
+        const month = el.querySelector('.view-toolbar__date-label-month a')?.textContent;
+        return JSON.stringify(year + '-' + month);
+    })()`);
+}
+
+const teardown = createTeardown();
+
 beforeAll(async () => {
-    if (!isObsidianRunning()) {
-        throw new Error('Obsidian is not running or CLI is unreachable. Start Obsidian with the Dev vault before running integration tests.');
-    }
-    const live = ev<boolean>(`(() => typeof app.plugins.plugins['obsidian-task-viewer'].viewEvents?.rollIfChanged === 'function')()`);
-    if (!live) throw new Error('The Dev vault runs an older build: run `npm run build` and reload the plugin.');
-    held = overrideSettings({ startFromOldestOverdue: false }, KEYS);
+    const held = overrideSettings({ startFromOldestOverdue: false }, KEYS);
+    teardown.add('put the settings back', () => held.restore());
+    teardown.add('close the views', closeViews);
     original = held.original as unknown as Settings;
     today = visualDay(original.startHour);
     past = original.pastDaysToShow;
@@ -65,10 +74,7 @@ beforeAll(async () => {
     FAR = addDays(today, 40);
 });
 
-afterAll(async () => {
-    await closeViews();
-    held?.restore();
-});
+afterAll(() => teardown.run());
 
 describe('Timeline', () => {
     it('opens following today, the past days before it', () => {
@@ -259,6 +265,20 @@ describe('a settings save', () => {
         expect(readView('ss-follow').dates?.[0]).toBe(addDays(today, -past));
     });
 
+    it("moves a following Timeline's year and month in its toolbar with its window, on a new past days to show", () => {
+        openView('ss-label', 'timeline-view');
+        expect(timelineMonthLabel('ss-label')).toBe(addDays(today, -past).slice(0, 7));
+        // Forty days more go back over at least one month's end.
+        try {
+            saveSettings({ pastDaysToShow: past + 40 });
+            expect(readView('ss-label').dates?.[0]).toBe(addDays(today, -(past + 40)));
+            expect(timelineMonthLabel('ss-label')).toBe(addDays(today, -(past + 40)).slice(0, 7));
+        } finally {
+            saveSettings({ pastDaysToShow: past });
+        }
+        expect(timelineMonthLabel('ss-label')).toBe(addDays(today, -past).slice(0, 7));
+    });
+
     it("redraws a Calendar's month grid at once by a new week start, following or on a picked day", () => {
         openView('ss-ca', 'calendar-view');
         openView('ss-ca-fixed', 'calendar-view');
@@ -286,14 +306,16 @@ describe('a day roll', () => {
      * The visual day is moved by the start hour: set in memory to an hour
      * still ahead (or to 0 before the start hour), today becomes another
      * day, and `ViewEvents.rollIfChanged` — what the minute clock calls —
-     * tells the views. The start hour is put back in the same call.
+     * tells the views. The start hour is put back in the same call. The
+     * hour ahead is two on, so the test may run past the end of this one;
+     * skipped from 22:00, when two on is no hour of the day.
      */
     const now = new Date();
     const h = now.getHours();
 
-    it.skipIf(h >= 22 && now.getMinutes() >= 50)('moves the following views to the new today and leaves the fixed ones', () => {
+    it.skipIf(h >= 22)('moves the following views to the new today and leaves the fixed ones', () => {
         const startHour = original.startHour;
-        const rolledHour = h < startHour ? 0 : Math.min(h + 2, 23);
+        const rolledHour = h < startHour ? 0 : h + 2;
         const rolledToday = visualDay(rolledHour, now);
         expect(rolledToday).not.toBe(today);
 
@@ -349,7 +371,7 @@ describe('the oldest overdue pull', () => {
 
     beforeAll(async () => {
         overdue = addDays(today, -(past + 5));
-        expect(await writeIndexedTestFile(FILE, `- [ ] 超過のタスク @${overdue}>>${overdue}\n`)).toBe(true);
+        await writeIndexedTestFile(FILE, `- [ ] 超過のタスク @${overdue}>>${overdue}\n`);
     });
 
     afterAll(async () => {

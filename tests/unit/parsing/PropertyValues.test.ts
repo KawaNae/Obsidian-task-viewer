@@ -6,9 +6,10 @@ import type { PropertyValue } from '../../../src/types';
 /**
  * A line's value is typed by its spelling, as YAML 1.2's core schema types the
  * same spelling unquoted. The YAML is the one Obsidian reads the frontmatter
- * with (eemeli/yaml, called as Obsidian calls it).
+ * with (eemeli/yaml, called as Obsidian calls it: yaml reads a `null` reviver
+ * as none, so `parse(text, {})`, the form its types take, is the same call).
  */
-const yamlOf = (spelling: string): unknown => (yamlParse(`k: ${spelling}`, null, {}) as { k: unknown }).k;
+const yamlOf = (spelling: string): unknown => (yamlParse(`k: ${spelling}`, {}) as { k: unknown }).k;
 
 /** What a value means, as YAML gives it: null, a number, a boolean or a string. */
 function meaning(value: PropertyValue): unknown {
@@ -114,6 +115,8 @@ describe('PropertyValues.fromYaml', () => {
         const values = [...NUMBERS.map(([s]) => s), ...BOOLEANS.map(([s]) => s), ...TEXTS, ...QUOTED.map(([s]) => s)].map(yamlOf);
         for (const yaml of values) {
             const value = PropertyValues.fromYaml(yaml)!;
+            // Every spelling of the table is a scalar's.
+            if (value.type === 'list') throw new Error(`${String(yaml)} read as a list`);
             expect(meaning(PropertyValues.fromText(PropertyValues.spelling(value))), String(yaml)).toEqual(meaning(value));
         }
     });
@@ -166,5 +169,30 @@ describe('PropertyValues.isTrue', () => {
         expect(PropertyValues.isTrue(PropertyValues.fromText('"true"'))).toBe(false);
         expect(PropertyValues.isTrue(PropertyValues.fromYaml(1))).toBe(false);
         expect(PropertyValues.isTrue(null)).toBe(false);
+    });
+});
+
+describe('PropertyValues.same', () => {
+    const text = (spelling: string) => PropertyValues.fromText(spelling);
+
+    it('is the same value however it is spelled, on a line and in the frontmatter', () => {
+        expect(PropertyValues.same(text('3'), text('3.0'))).toBe(true);
+        expect(PropertyValues.same(text('0x1F'), PropertyValues.fromYaml(31)!)).toBe(true);
+        expect(PropertyValues.same(text('"x"'), text('x'))).toBe(true);
+        expect(PropertyValues.same(text('True'), text('true'))).toBe(true);
+        expect(PropertyValues.same(text(''), text('~'))).toBe(true);
+        expect(PropertyValues.same(text('.nan'), text('.NaN'))).toBe(true);
+        expect(PropertyValues.same(PropertyValues.fromYaml(['a', 1])!, PropertyValues.fromYaml(['a', 1.0])!)).toBe(true);
+    });
+
+    it('is not across types, nor where a value or an item differs', () => {
+        expect(PropertyValues.same(text('3'), text('"3"'))).toBe(false);
+        expect(PropertyValues.same(text('true'), text('"true"'))).toBe(false);
+        expect(PropertyValues.same(text(''), text('""'))).toBe(false);
+        expect(PropertyValues.same(text('3'), text('4'))).toBe(false);
+        expect(PropertyValues.same(PropertyValues.fromYaml(['a'])!, text('a'))).toBe(false);
+        expect(PropertyValues.same(PropertyValues.fromYaml(['a', 'b'])!, PropertyValues.fromYaml(['a'])!)).toBe(false);
+        // As many items, one of them other.
+        expect(PropertyValues.same(PropertyValues.fromYaml(['a', 'b'])!, PropertyValues.fromYaml(['a', 'c'])!)).toBe(false);
     });
 });

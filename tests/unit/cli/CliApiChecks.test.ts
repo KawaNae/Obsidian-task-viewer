@@ -82,7 +82,7 @@ describe('today takes list\'s flags but the window', () => {
     it('hands tag, filter-file and start-hour over to the API', async () => {
         const today = vi.fn().mockResolvedValue({ total: 0, count: 0, truncated: false, limit: 100, tasks: [] });
         await createTodayHandler({ api: { today } } as never)({ tag: 'work', 'filter-file': 'f.json', 'start-hour': '0' });
-        expect(today).toHaveBeenCalledWith({ tag: ['work'], filterFile: 'f.json', startHour: 0, limit: 100 });
+        expect(today).toHaveBeenCalledWith({ tag: 'work', filterFile: 'f.json', startHour: 0, limit: 100 });
     });
 
     it('refuses a window flag for what it is, before the API is asked', async () => {

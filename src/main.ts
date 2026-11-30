@@ -15,7 +15,7 @@ import { FrontmatterValueSuggest } from './suggest/FrontmatterValueSuggest';
 import { COLOR_VALUES, LINE_STYLE_VALUES } from './suggest/ScopeValues';
 import { PropertySuggestObserver } from './suggest/PropertySuggestObserver';
 import { DateUtils } from './utils/DateUtils';
-import { untrackAllKeyboards } from './utils/KeyboardState';
+import { trackKeyboard, untrackAllKeyboards } from './utils/KeyboardWatch';
 import { registerWeekStartLocales } from './utils/momentWeekLocale';
 import { AudioUtils } from './timer/AudioUtils';
 import { TASK_VIEWER_HOVER_SOURCE_DISPLAY, TASK_VIEWER_HOVER_SOURCE_ID } from './constants/hover';
@@ -33,7 +33,7 @@ import { MenuPresenter } from './interaction/menu/MenuPresenter';
 import { createTaskHubOpener, type TaskHubOpenerHandle } from './views/sharedUI/CardRendering';
 import { closeAllOverlays } from './views/sharedUI/OverlayRegistry';
 import { OverdueWatcher } from './services/display/OverdueWatcher';
-import type { TaskHubPanelOptions } from './modals/hub/TaskHubPanel';
+import type { RowHubOptions } from './modals/hub/TaskHubPanel';
 import { createTaskMenuExtension } from './editor/TaskMenuExtension';
 import { createDiagnosticsExtension } from './editor/DiagnosticsExtension';
 import { fireFilter } from './editor/FlowFireExtension';
@@ -45,7 +45,9 @@ import { ExportService } from './services/export/ExportService';
 import { TaskReadService } from './services/data/TaskReadService';
 import { Operations } from './services/operations/Operations';
 import { NoteOps } from './services/data/NoteOps';
-import { CreatePlaces } from './services/data/CreatePlaces';
+import { NotePlaces } from './services/data/NotePlaces';
+import { CreatePlaces, type CreatePlace } from './services/data/CreatePlaces';
+import type { DraftSeed } from './services/data/TaskDraft';
 import { initI18n, t } from './i18n';
 import { enabledLineParserIds } from './services/parsing/TaskParser';
 import { initLog, logInfo, logWarn } from './log/log';
@@ -75,6 +77,7 @@ export default class TaskViewerPlugin extends Plugin {
     private taskIndex: TaskIndex;
     private readService: TaskReadService;
     private operations: Operations;
+    private notePlaces: NotePlaces;
     private noteOps: NoteOps;
     private createPlaces: CreatePlaces;
     private timerWidget: TimerWidget;
@@ -106,6 +109,12 @@ export default class TaskViewerPlugin extends Plugin {
     private taskHub: TaskHubOpenerHandle;
 
     async onload() {
+        // Capacitor tells the keyboard's height only on a show, so the main
+        // window is listened to from the start: an overlay first opened while
+        // the keyboard is already up (typing in a note) knows how much of the
+        // window it covers. A popout window is listened to as it is first
+        // used (no popout on mobile).
+        trackKeyboard(window);
 
         // Initialize i18n
         initI18n();
@@ -158,7 +167,9 @@ export default class TaskViewerPlugin extends Plugin {
         this.readService = new TaskReadService(this.taskIndex, () => this.settings);
         this.operations = new Operations(this.app, this.taskIndex);
         // The timer widget is made below; a send asks for it as it is made.
+        this.notePlaces = new NotePlaces(this.app, () => this.settings);
         this.noteOps = new NoteOps(this.app, this.operations, () => this.settings, {
+            places: this.notePlaces,
             getTask: (id) => this.taskIndex.getTask(id),
             timers: () => this.timerWidget ?? null,
         });
@@ -334,8 +345,12 @@ export default class TaskViewerPlugin extends Plugin {
      * Open the task hub outside the views (the editor's ··· menu); a view
      * opens it through its own cards. See `createTaskHubOpener`.
      */
-    openTaskHub(taskId: string, options?: TaskHubPanelOptions): void {
+    openTaskHub(taskId: string, options?: RowHubOptions): void {
         this.taskHub.open(taskId, options);
+    }
+
+    openDraftHub(place: CreatePlace | null, seed: DraftSeed): void {
+        this.taskHub.openDraft(place, seed);
     }
 
     // Public accessors for services
@@ -349,6 +364,10 @@ export default class TaskViewerPlugin extends Plugin {
 
     getOperations(): Operations {
         return this.operations;
+    }
+
+    getNotePlaces(): NotePlaces {
+        return this.notePlaces;
     }
 
     getNoteOps(): NoteOps {

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { plannedOn } from '../../../src/services/persistence/TaskRefs';
+import { plannedOn, type ReadCopy } from '../../../src/services/persistence/TaskRefs';
 import type { Task } from '../../../src/types';
 import { writeBench, FILE, type WriteBench } from '../helpers/writeBench';
 import { planDuplicate } from '../../../src/services/operations/DuplicateShift';
@@ -109,7 +109,7 @@ describe('insertSiblingAfterTask walks whole subtrees', () => {
         ].join('\n'));
 
         await h.writer.write(h.taskAt(0).file, plannedOn(h.taskAt(0)), [
-            { kind: 'insert', place: 'afterSubtree', text: '- [ ] ⏱️ rec @2026-08-15T11:00' },
+            { kind: 'insert', place: 'afterSubtree', row: { line: '- [ ] ⏱️ rec @2026-08-15T11:00' } },
         ]);
 
         expect(h.lines()[2]).toBe('- [ ] ⏱️ rec @2026-08-15T11:00');
@@ -127,7 +127,7 @@ describe('insertSiblingAfterTask walks whole subtrees', () => {
         ].join('\n'));
 
         await h.writer.write(h.taskAt(0).file, plannedOn(h.taskAt(0)), [
-            { kind: 'insert', place: 'afterCompletedRun', text: '- [ ] ⏱️ rec @2026-08-15T12:00' },
+            { kind: 'insert', place: 'afterCompletedRun', row: { line: '- [ ] ⏱️ rec @2026-08-15T12:00' } },
         ]);
 
         expect(h.lines()[4]).toBe('- [ ] ⏱️ rec @2026-08-15T12:00');
@@ -140,7 +140,7 @@ describe('insertSiblingAfterTask walks whole subtrees', () => {
         const h = await writeBench(['1. [ ] T @2026-08-15', '  - [ ] U'].join('\n'));
 
         const { written } = await h.writer.write(h.taskAt(0).file, plannedOn(h.taskAt(0)), [
-            { kind: 'insert', place: 'afterSubtree', text: '- [x] ⏱️ rec @2026-08-15T11:00>11:30' },
+            { kind: 'insert', place: 'afterSubtree', row: { line: '- [x] ⏱️ rec @2026-08-15T11:00>11:30' } },
         ]);
 
         expect(written).toBe(true);
@@ -247,6 +247,22 @@ describe('a duplicate with a day offset shifts along the calendar', () => {
         ]);
     });
 
+    it('moves the due of a copy by its days, as it moves the start and the end', async () => {
+        const h = await writeBench('- [ ] parent @2026-08-15T10:00>11:00>2026-08-20');
+
+        await h.writer.write(h.taskAt(0).file, plannedOn(h.taskAt(0)), [planDuplicate(h.taskAt(0), { dayOffset: 1 }, 0)]);
+
+        expect(h.lines()[0]).toBe('- [ ] parent @2026-08-16T10:00>11:00>2026-08-21');
+    });
+
+    it('keeps the due of a copy along the clock where it was written', async () => {
+        const h = await writeBench('- [ ] parent @2026-08-15T10:00>11:00>2026-08-20');
+
+        await h.writer.write(h.taskAt(0).file, plannedOn(h.taskAt(0)), [planDuplicate(h.taskAt(0), undefined, 0)]);
+
+        expect(h.lines()[1]).toMatch(/>2026-08-20$/);
+    });
+
     it('leaves the children on their own dates', async () => {
         const h = await writeBench([
             '- [ ] parent @2026-08-15T10:00>11:00',
@@ -336,7 +352,7 @@ describe('a move within the file carries the subtree', () => {
 describe('a recurrence insert leaves the subtree with the instance that fired', () => {
     const NEXT = '- [ ] parent @2026-08-16';
     /** `write` with the one op a recurrence's next-instance insert makes. */
-    const insertRecurrence = (h: WriteBench, task: Task, content: string, flowLines: string[] = []) =>
+    const insertRecurrence = (h: WriteBench, task: ReadCopy, content: string, flowLines: string[] = []) =>
         h.writer.write(task.file, plannedOn(task), [
             { kind: 'insert-instance', instance: { head: content, flowLines, children: [] } },
         ]);

@@ -1,6 +1,6 @@
 /**
  * A task's span and the visual days that answer for it, in the
- * running Dev vault: a task holds its time as moments `[start, end)`, `@D`
+ * running E2E vault: a task holds its time as moments `[start, end)`, `@D`
  * being `[D startHour, D+1 startHour)`, and the CLI's windows, a pinned
  * list's date filter and sort, Timeline's overdue mark in its heading and
  * the hub's faint values all read that span. A task with only a due is
@@ -12,19 +12,20 @@
  * run at. The tasks are in a note of the test's own, removed at the end.
  *
  * Prerequisites:
- *   - Obsidian is running with the Dev vault open, with the current build
- *     loaded (`npm run build`, then reload the plugin)
+ *   - Obsidian is running with the E2E vault open, with the current build
+ *     loaded (the preflight builds it into the vault)
  *
  * Run:  npx vitest run --config vitest.config.e2e.ts tests/integration/views/span-windows.test.ts
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import {
-    cliCategorizedTasksForDateRange, cliGet, cliList, cliTasksForDateRange, cliToday, isObsidianRunning, obsidianEval,
+    cliCategorizedTasksForDateRange, cliGet, cliList, cliTasksForDateRange, cliToday, obsidianEval,
 } from '../helpers/cli-helper';
-import { deleteTestFile, waitForFileDeindexed, writeIndexedTestFile } from '../helpers/test-file-manager';
+import { deleteTestFile, writeIndexedTestFile } from '../helpers/test-file-manager';
 import {
     PRELUDE, addDays, closeViews, ev, openView, readSettings, tr, visualDay,
 } from '../helpers/view-helper';
+import { UNTIL, waitForFileDeindexed } from '../helpers/waits';
 
 const FILE = 'test-int-span-windows.md';
 
@@ -71,12 +72,9 @@ function idOf(name: string): string {
 }
 
 beforeAll(async () => {
-    if (!isObsidianRunning()) {
-        throw new Error('Obsidian is not running or CLI is unreachable. Start Obsidian with the Dev vault before running integration tests.');
-    }
     startHour = readSettings(['startHour']).startHour as number;
     D = visualDay(startHour);
-    expect(await writeIndexedTestFile(FILE, note())).toBe(true);
+    await writeIndexedTestFile(FILE, note());
 });
 
 afterAll(async () => {
@@ -259,7 +257,7 @@ describe("the hub's faint values", () => {
         const r = obsidianEval(`(async () => {
             const sleep = ms => new Promise(r => setTimeout(r, ms));
             const plugin = app.plugins.plugins['obsidian-task-viewer'];
-            const until = async (test, ms = 3000) => { const end = Date.now() + ms; while (Date.now() < end) { if (test()) return true; await sleep(50); } return false; };
+            ${UNTIL}
             const hub = () => document.querySelector('.tv-overlay:not(.is-closing) .task-hub');
             const task = plugin.getIndex().getTasks().find(t => t.file === ${JSON.stringify(FILE)} && t.content.startsWith(${JSON.stringify(name + ' ')}));
             if (!task) throw new Error('no row ' + ${JSON.stringify(name)});
@@ -295,7 +293,7 @@ describe("the hub's faint values", () => {
         const said = obsidianEval(`(async () => {
             const sleep = ms => new Promise(r => setTimeout(r, ms));
             const plugin = app.plugins.plugins['obsidian-task-viewer'];
-            const until = async (test, ms = 3000) => { const end = Date.now() + ms; while (Date.now() < end) { if (test()) return true; await sleep(50); } return false; };
+            ${UNTIL}
             const hub = () => document.querySelector('.tv-overlay:not(.is-closing) .task-hub');
             const task = plugin.getIndex().getTasks().find(t => t.file === ${JSON.stringify(FILE)} && t.content.startsWith('sw-rule4'));
             if (!task) throw new Error('no row sw-rule4');

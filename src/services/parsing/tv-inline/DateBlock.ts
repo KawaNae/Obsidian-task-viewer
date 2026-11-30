@@ -20,8 +20,8 @@ export const DATE_BLOCK_REGEX = new RegExp(
 
 /** The dates the first block says, as a `tv-inline` task holds them. */
 export interface DateBlockValues {
-    /** `''` when the block writes no start date. */
-    startDate: string;
+    /** Only when the block writes one; a time-only start (`@10:00`) leaves it out. */
+    startDate?: string;
     startTime?: string;
     /** Only when written with a date (`>2026-02-16`); a time-only end leaves it out. */
     endDate?: string;
@@ -110,7 +110,7 @@ export function readDateBlock(text: string): DateBlockReading | null {
         start: spans[0],
         separators: parts.length - 1,
         extraBlocks,
-        values: unread.length > 0 ? { startDate: '' } : readValues(fields as { date?: string; time?: string }[]),
+        values: unread.length > 0 ? {} : readValues(fields as { date?: string; time?: string }[]),
     };
     if (unread.length > 0) reading.unread = unread;
     if (parts.length > 1) reading.end = spans[1];
@@ -122,7 +122,7 @@ export function readDateBlock(text: string): DateBlockReading | null {
 
 /** The values of a block whose every segment reads, segment by segment (an empty one reads as `{}`). */
 function readValues(fields: { date?: string; time?: string }[]): DateBlockValues {
-    const values: DateBlockValues = { startDate: '' };
+    const values: DateBlockValues = {};
 
     const start = fields[0];
     if (start.date) values.startDate = start.date;

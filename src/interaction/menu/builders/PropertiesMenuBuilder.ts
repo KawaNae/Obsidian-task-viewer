@@ -1,7 +1,7 @@
 import type { App, Menu } from 'obsidian';
 import { PropertyValues } from '../../../services/parsing/utils/PropertyValues';
 import { TaskValues } from '../../../services/filter/TaskValues';
-import type { Task, DisplayTask, PropertyType } from '../../../types';
+import type { Task, DisplayTask } from '../../../types';
 import type { Operations } from '../../../services/operations/Operations';
 import type { PluginContext } from '../../../PluginContext';
 import type { PropertyCalculator, PropertyCalculationContext, CalculatedProperty } from '../PropertyCalculator';
@@ -16,7 +16,7 @@ import {
     getEffectiveColor, getEffectiveLinestyle, getEffectiveMask,
     getEffectiveTags, getEffectiveProperties,
 } from '../../../services/data/EffectiveProperties';
-import { PROPERTY_ICONS } from '../../../constants/propertyIcons';
+import { PROPERTY_ICONS, PROPERTY_TYPE_ICONS } from '../../../constants/propertyIcons';
 
 type OpenHub = (field: TaskHubFocusField) => void;
 
@@ -248,18 +248,9 @@ export class PropertiesMenuBuilder {
         for (const { key, value } of properties) {
             menu.addItem((item) => {
                 item.setTitle(`${key}: ${PropertyValues.display(value)}`)
-                    .setIcon(this.getPropertyTypeIcon(value.type))
+                    .setIcon(PROPERTY_TYPE_ICONS[value.type])
                     .onClick(() => openModal(`property:${key}`));
             });
-        }
-    }
-
-    private getPropertyTypeIcon(type: PropertyType): string {
-        switch (type) {
-            case 'number':  return 'hash';
-            case 'boolean': return 'toggle-left';
-            case 'list':    return 'list';
-            default:        return 'type';
         }
     }
 

@@ -2,13 +2,14 @@ import { describe, it, expect } from 'vitest';
 import { TVInlineParser } from '../../../src/services/parsing/tv-inline/TVInlineParser';
 import type { Task } from '../../../src/types';
 import { formatRow } from '../../../src/services/parsing/TaskLineFormat';
-import { readLine } from '../helpers/readLine';
+import { nameOutsideIndex, readLine } from '../helpers/readLine';
+import { makeTask as baseMakeTask } from '../helpers/makeTask';
 
 const parser = new TVInlineParser();
 
 /** Helper to build a minimal Task for formatRow testing. */
 function makeTask(overrides: Partial<Task>): Task {
-    return {
+    return baseMakeTask({
         id: 'test:file.md:ln:1',
         file: 'file.md',
         line: 0,
@@ -21,7 +22,7 @@ function makeTask(overrides: Partial<Task>): Task {
         originalText: '- [ ] task @2026-01-01',
         parserId: 'tv-inline',
         ...overrides,
-    };
+    });
 }
 
 describe('TVInlineParser', () => {
@@ -65,7 +66,7 @@ describe('TVInlineParser', () => {
         it('parses time-only start', () => {
             const result = parser.parse('- [ ] task @T09:00', 'test.md', 0);
             expect(result).not.toBeNull();
-            expect(result!.startDate).toBe('');
+            expect(result!.startDate).toBeUndefined();
             expect(result!.startTime).toBe('09:00');
         });
 
@@ -136,7 +137,7 @@ describe('TVInlineParser', () => {
             const result = parser.parse('- [ ] no date here', 'test.md', 0);
             expect(result).not.toBeNull();
             expect(result!.content).toBe('no date here');
-            expect(result!.startDate).toBe('');
+            expect(result!.startDate).toBeUndefined();
             expect(result!.startTime).toBeUndefined();
             expect(result!.endDate).toBeUndefined();
             expect(result!.endTime).toBeUndefined();
@@ -167,7 +168,7 @@ describe('TVInlineParser', () => {
             const result = readLine('- [ ] task ==> at(today + 3d)');
             expect(result).not.toBeNull();
             expect(result!.flow?.program?.schedule).toMatchObject({ kind: 'at' });
-            expect(result!.startDate).toBe('');
+            expect(result!.startDate).toBeUndefined();
         });
 
         it('parses empty end segment (@start>>due)', () => {
@@ -288,23 +289,23 @@ describe('TVInlineParser', () => {
         it('emits @notation when a bare-checkbox task is updated with a startDate', () => {
             const parsed = parser.parse('- [ ] test', 'inbox.md', 0);
             expect(parsed).not.toBeNull();
-            expect(parsed!.startDate).toBe('');
+            expect(parsed!.startDate).toBeUndefined();
 
-            const updated: Task = { ...parsed!, startDate: '2026-05-01' };
+            const updated: Task = { ...nameOutsideIndex(parsed!), startDate: '2026-05-01' };
             expect(formatRow(updated)).toBe('- [ ] test @2026-05-01');
         });
 
         it('emits @notation with start time when bare checkbox gains startTime', () => {
-            const parsed = parser.parse('- [ ] focus', 'inbox.md', 0)!;
+            const parsed = nameOutsideIndex(parser.parse('- [ ] focus', 'inbox.md', 0)!);
             const updated: Task = { ...parsed, startDate: '2026-05-01', startTime: '09:00' };
             expect(formatRow(updated)).toBe('- [ ] focus @2026-05-01T09:00');
         });
 
         it('returns to bare line when all date fields are cleared', () => {
-            const parsed = parser.parse('- [ ] foo @2026-05-01', 'inbox.md', 0)!;
+            const parsed = nameOutsideIndex(parser.parse('- [ ] foo @2026-05-01', 'inbox.md', 0)!);
             const cleared: Task = {
                 ...parsed,
-                startDate: '',
+                startDate: undefined,
                 startTime: undefined,
                 endDate: undefined,
                 endTime: undefined,
@@ -359,7 +360,7 @@ describe('TVInlineParser', () => {
         // status toggle silently changed the date). Writing the row back keeps
         // it verbatim right after the first block (issue #198).
         it('keeps a second @date token out of the content and writes it back after the first', () => {
-            const task = parser.parse('- [ ] task @2026-01-01 foo @2026-02-02', 'test.md', 0)!;
+            const task = nameOutsideIndex(parser.parse('- [ ] task @2026-01-01 foo @2026-02-02', 'test.md', 0)!);
             expect(task.startDate).toBe('2026-01-01');
             expect(task.content).toBe('task foo');
             expect(task.unreadDateBlocks).toEqual(['@2026-02-02']);
@@ -367,7 +368,7 @@ describe('TVInlineParser', () => {
             const formatted = formatRow({ ...task, statusChar: 'x' });
             expect(formatted).toBe('- [x] task foo @2026-01-01 @2026-02-02');
             // Idempotent: re-parsing the formatted line keeps the same start date.
-            const again = parser.parse(formatted, 'test.md', 0)!;
+            const again = nameOutsideIndex(parser.parse(formatted, 'test.md', 0)!);
             expect(again.startDate).toBe('2026-01-01');
             expect(again.unreadDateBlocks).toEqual(['@2026-02-02']);
             expect(again.validation?.rule).toBe('parse-error');
@@ -380,17 +381,17 @@ describe('TVInlineParser', () => {
                 ['- [ ] two blocks @2026-09-21T10:00 and @>2026-09-22', '- [x] two blocks and @2026-09-21T10:00 @>2026-09-22'],
                 ['- [ ] two blocks @2026-09-21T10:00 and @>>2026-09-22 ^abc', '- [x] two blocks and @2026-09-21T10:00 @>>2026-09-22 ^abc'],
             ]) {
-                const task = parser.parse(line, 'test.md', 0)!;
+                const task = nameOutsideIndex(parser.parse(line, 'test.md', 0)!);
                 expect(formatRow({ ...task, statusChar: 'x' })).toBe(written);
             }
         });
 
         it('writes the empty block @> first when the dates are cleared, so an extra block does not become the dates', () => {
-            const task = parser.parse('- [ ] task @2026-01-01 foo @2026-02-02', 'test.md', 0)!;
+            const task = nameOutsideIndex(parser.parse('- [ ] task @2026-01-01 foo @2026-02-02', 'test.md', 0)!);
             const formatted = formatRow({ ...task, startDate: undefined });
             expect(formatted).toBe('- [ ] task foo @> @2026-02-02');
-            const again = parser.parse(formatted, 'test.md', 0)!;
-            expect(again.startDate).toBe('');
+            const again = nameOutsideIndex(parser.parse(formatted, 'test.md', 0)!);
+            expect(again.startDate).toBeUndefined();
             expect(again.unreadDateBlocks).toEqual(['@2026-02-02']);
             expect(formatRow(again)).toBe(formatted);
         });
@@ -401,7 +402,7 @@ describe('TVInlineParser', () => {
         it('reads no dates of a block naming a day that does not exist, and flags it', () => {
             for (const line of ['- [ ] task @2026-02-30', '- [ ] task @2026-13-45', '- [ ] task @2026-03-01T25:00>26:00']) {
                 const task = parser.parse(line, 'test.md', 0)!;
-                expect(task.startDate, line).toBe('');
+                expect(task.startDate, line).toBeUndefined();
                 expect(task.startTime, line).toBeUndefined();
                 expect(task.endTime, line).toBeUndefined();
                 expect(task.content, line).toBe('task');
@@ -418,18 +419,18 @@ describe('TVInlineParser', () => {
                 ['- [ ] @2026-02-30 meeting', '- [x] meeting @2026-02-30'],
                 ['- [ ] task @2026-02-30 and @2026-03-05', '- [x] task and @2026-02-30 @2026-03-05'],
             ]) {
-                const task = parser.parse(line, 'test.md', 0)!;
+                const task = nameOutsideIndex(parser.parse(line, 'test.md', 0)!);
                 const formatted = formatRow({ ...task, statusChar: 'x' });
                 expect(formatted).toBe(written);
-                const again = parser.parse(formatted, 'test.md', 0)!;
-                expect(again.startDate, line).toBe('');
+                const again = nameOutsideIndex(parser.parse(formatted, 'test.md', 0)!);
+                expect(again.startDate, line).toBeUndefined();
                 expect(again.validation?.rule, line).toBe('parse-error');
                 expect(formatRow(again)).toBe(formatted);
             }
         });
 
         it('writes new dates before a block that does not read, which stays as written', () => {
-            const task = parser.parse('- [ ] task @2026-02-30', 'test.md', 0)!;
+            const task = nameOutsideIndex(parser.parse('- [ ] task @2026-02-30', 'test.md', 0)!);
             expect(task.unreadDateBlocks).toEqual(['@2026-02-30']);
             const formatted = formatRow({ ...task, startDate: '2026-03-02' });
             expect(formatted).toBe('- [ ] task @2026-03-02 @2026-02-30');

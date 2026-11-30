@@ -1,10 +1,8 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { VAULT_PATHS } from '../../../dev-paths.mjs';
+import { VAULT_PATH } from '../vault/location';
 import { sleep, cliList } from './cli-helper';
-
-/** Dev vault root. Must match the path Obsidian is watching. */
-const VAULT_PATH = VAULT_PATHS.dev;
+import { waitForFileIndexed } from './waits';
 
 /** Resolve a relative vault path to its absolute location on disk. */
 export function vaultAbsolute(relativePath: string): string {
@@ -12,7 +10,7 @@ export function vaultAbsolute(relativePath: string): string {
 }
 
 /**
- * Write (or overwrite) a file in the Dev vault.
+ * Write (or overwrite) a file in the E2E vault.
  * Parent directories are created automatically.
  */
 export function writeTestFile(relativePath: string, content: string): void {
@@ -21,12 +19,12 @@ export function writeTestFile(relativePath: string, content: string): void {
     fs.writeFileSync(abs, content, 'utf-8');
 }
 
-/** Read a file from the Dev vault. */
+/** Read a file from the E2E vault. */
 export function readTestFile(relativePath: string): string {
     return fs.readFileSync(vaultAbsolute(relativePath), 'utf-8');
 }
 
-/** Delete a file from the Dev vault. Silently ignores missing files. */
+/** Delete a file from the E2E vault. Silently ignores missing files. */
 export function deleteTestFile(relativePath: string): void {
     try {
         fs.unlinkSync(vaultAbsolute(relativePath));
@@ -36,28 +34,16 @@ export function deleteTestFile(relativePath: string): void {
 }
 
 /**
- * Wait for Obsidian to index a file by polling `cliList` until the file
- * appears (at least one task is returned), and no ID in `stale` is returned
- * any more.
- *
- * @param relativePath  vault-relative path (e.g. `test-scanning.md`)
- * @param timeoutMs     max wait time (default 8 000 ms)
- * @param stale         IDs of a reading the index must have left behind
- *                      (`writeIndexedTestFile`)
+ * Delete an empty folder from the E2E vault, once the files a test put in it
+ * are deleted. Silently ignores a missing folder; one with anything left in
+ * it is not deleted, and throws.
  */
-export async function waitForFileIndexed(
-    relativePath: string,
-    timeoutMs = 8000,
-    stale: ReadonlySet<string> = new Set(),
-): Promise<boolean> {
-    const file = relativePath.replace(/\.md$/, '');
-    const start = Date.now();
-    while (Date.now() - start < timeoutMs) {
-        const result = cliList({ file });
-        if (result.count > 0 && !result.tasks.some(t => stale.has(t.id as string))) return true;
-        await sleep(300);
+export function deleteTestFolder(relativePath: string): void {
+    try {
+        fs.rmdirSync(vaultAbsolute(relativePath));
+    } catch (e) {
+        if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e;
     }
-    return false;
 }
 
 /**
@@ -73,8 +59,9 @@ function readingIds(relativePath: string): Set<string> {
 }
 
 /**
- * Write a file in the Dev vault from outside, as `writeTestFile` does, and
- * wait until the index lists the file as written (`waitForFileIndexed`).
+ * Write a file in the E2E vault from outside, as `writeTestFile` does, and
+ * wait until the index lists the file as written (`waitForFileIndexed`),
+ * which throws when `timeoutMs` runs out.
  *
  * The index learns of a write from outside when Obsidian's watcher tells it,
  * a moment later. Until then `list` answers the reading from before the
@@ -88,7 +75,7 @@ export async function writeIndexedTestFile(
     relativePath: string,
     content: string,
     timeoutMs = 8000,
-): Promise<boolean> {
+): Promise<void> {
     let before: string | null;
     try {
         before = fs.readFileSync(vaultAbsolute(relativePath), 'utf-8');
@@ -97,24 +84,7 @@ export async function writeIndexedTestFile(
     }
     const stale = before === null || before === content ? new Set<string>() : readingIds(relativePath);
     writeTestFile(relativePath, content);
-    return waitForFileIndexed(relativePath, timeoutMs, stale);
-}
-
-/**
- * Wait for Obsidian to de-index a file (no tasks returned for it).
- */
-export async function waitForFileDeindexed(
-    relativePath: string,
-    timeoutMs = 8000,
-): Promise<boolean> {
-    const file = relativePath.replace(/\.md$/, '');
-    const start = Date.now();
-    while (Date.now() - start < timeoutMs) {
-        const result = cliList({ file });
-        if (result.count === 0) return true;
-        await sleep(300);
-    }
-    return false;
+    await waitForFileIndexed(relativePath, timeoutMs, stale);
 }
 
 /**

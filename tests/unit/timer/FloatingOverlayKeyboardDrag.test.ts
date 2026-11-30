@@ -1,6 +1,6 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import { FloatingOverlayHost } from '../../../src/timer/FloatingOverlayHost';
-import { untrackAllKeyboards } from '../../../src/utils/KeyboardState';
+import { untrackAllKeyboards } from '../../../src/utils/KeyboardWatch';
 
 /**
  * The widget is lifted above the on-screen keyboard by a drawn translateY.
@@ -9,7 +9,7 @@ import { untrackAllKeyboards } from '../../../src/utils/KeyboardState';
  * keyboard at the unlifted position and lifted again onto the keyboard's top.
  *
  * Vitest runs in `node` with no DOM, so the window, its visualViewport and the
- * container are plain-object shims (the pattern of KeyboardAwareContainer.test.ts).
+ * container are plain-object shims.
  */
 
 class MiniEventTarget {
@@ -65,7 +65,7 @@ function setup() {
     const win = new MockWindow();
     const container = new MockContainer();
     const doc = { body: { createDiv: () => container } };
-    const host = new FloatingOverlayHost({ nonDraggableSelectors: ['input'] });
+    const host = new FloatingOverlayHost();
     host.attach(win as unknown as Window, doc as unknown as Document, 'timer-widget');
     return { win, container };
 }

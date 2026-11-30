@@ -3,7 +3,8 @@ import { t } from '../i18n';
 import { agoLabel, OFFSET_FIELDS, offsetStart, startLabel, type OffsetInput, type OffsetInputKind } from '../timer/TimerStartOffset';
 import { hostWindow } from '../utils/HostWindow';
 import type { Read } from '../utils/values/Read';
-import { OverlayShell } from '../views/sharedUI/OverlayShell';
+import { OverlayShell, type OverlayFrame } from '../views/sharedUI/OverlayShell';
+import { placeFocus } from '../views/sharedUI/FocusPlacement';
 import { refusalText, type WriteAnswer } from '../services/operations/WriteAnswer';
 import { FormActions } from './form/FormActions';
 import { onFormEnter } from './form/formEnter';
@@ -27,8 +28,8 @@ import { createPickerTextField, type PickerTextField } from './form/PickerTextFi
  * - 決定は書き込みの答えを待つ。書けたら閉じ、書けなければ開いたまま、理由を
  *   ボタンの上に1回だけ出す（通知は出ない）。待つ間は決定を押せない
  *
- * 送るダイアログ（`SendModal`）と同じく、フォームの共通の部品（`_form.css`、
- * `FormActions`）で組み、OverlayShell の上に立つ。
+ * タスクハブと同じく、フォームの共通の部品（`_form.css`、`FormActions`）で
+ * 組み、OverlayShell の上に立つ。
  */
 export class TimerStartOffsetModal {
     private readonly overlay = new OverlayShell();
@@ -58,8 +59,9 @@ export class TimerStartOffsetModal {
             mode: 'centered',
             panelClass: 'tv-overlay__panel--dialog tv-timer-offset',
             keymap: this.app.keymap,
-            initialFocus: () => this.input(),
-            build: (bodyEl) => this.build(bodyEl),
+            // A number of minutes or a time: a value typed over whole.
+            initialFocus: () => ({ to: this.input(), selection: 'all' }),
+            build: (bodyEl, frame) => this.build(bodyEl, frame),
             onClose: () => this.stopTick?.(),
         });
         // The window the overlay stands in (popout aware).
@@ -68,9 +70,9 @@ export class TimerStartOffsetModal {
         this.stopTick = () => win.clearInterval(tick);
     }
 
-    private build(bodyEl: HTMLElement): void {
+    private build(bodyEl: HTMLElement, frame: OverlayFrame): void {
         bodyEl.addClass('tv-form');
-        bodyEl.createEl('h2', { text: t('timer.offsetStart'), cls: 'tv-form__title' });
+        frame.head.createEl('h2', { text: t('timer.offsetStart'), cls: 'tv-form__title' });
 
         const segments = bodyEl.createDiv({ cls: 'tv-ctrl__segments' });
         for (const [kind, label] of [['minutes', t('timer.offsetByMinutes')], ['time', t('timer.offsetByTime')]] as const) {
@@ -105,7 +107,7 @@ export class TimerStartOffsetModal {
             field: (kind) => ({ input: kind === 'minutes' ? this.minutesInput : this.timeField.input, message: this.rows[kind].says }),
             form: formSays,
         });
-        this.actions = new FormActions(bodyEl, {
+        this.actions = new FormActions(frame.foot, {
             cancel: { run: () => { void this.overlay.requestClose(); } },
             actions: [{ label: t('timer.offsetApply'), tone: 'cta', run: () => { void this.submit(); } }],
         });
@@ -117,7 +119,7 @@ export class TimerStartOffsetModal {
         if (this.kind === kind) return;
         this.kind = kind;
         this.render();
-        this.input().focus();
+        placeFocus({ to: this.input() });
     }
 
     private input(): HTMLInputElement {

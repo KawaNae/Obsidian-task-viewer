@@ -17,8 +17,9 @@ export type PropertyRefusal = Extract<RefusalReason, { kind: 'property' }>;
  *
  * - A line it rewrites keeps its indentation, bullet and key as written,
  *   and so does an item it rewrites: only the value changes
- * - A line it adds goes past the task's last property line's subtree, or
- *   as the task's first child, spelled as the item next to it is; the items
+ * - A line it adds goes above the line of the property its op names
+ *   (`before`), else past the task's last property line's subtree, or as
+ *   the task's first child, spelled as the item next to it is; the items
  *   of a list go a level under their line, as a first child does
  *   (`Placement`)
  * - It writes over no block the reading finds anything wrong in
@@ -86,14 +87,15 @@ export class ChildPropertyLineEditor {
         draft.put(spot, Block.read(more));
     }
 
-    /** A new property line, and its list's items under it, past the task's property lines or as its first child. */
+    /** A new property line, and its list's items under it: above the line its op names, past the task's property lines, or as its first child. */
     private static add(draft: LineDraft, taskLine: number, own: readonly PropertyLine[], op: Exclude<PropertyOp, { op: 'delete' }>, unit: string): void {
         const list = op.op === 'set' ? this.itemsOf(op.value, false) : null;
         const head = list === null && op.op === 'set' ? `- ${op.key}:: ${this.textOf(op.value)}` : `- ${op.key}::`;
         const reading = draft.reading();
-        const spot = own.length > 0
-            ? Placement.afterSubtree(reading, own[own.length - 1].line, head, unit)
-            : Placement.firstChild(reading, taskLine, head, unit);
+        const next = op.before === undefined ? undefined : own.find(line => PropertyKey.same(line.key, op.before!));
+        const spot = next ? Placement.above(reading, next.line, head, unit)
+            : own.length > 0 ? Placement.afterSubtree(reading, own[own.length - 1].line, head, unit)
+                : Placement.firstChild(reading, taskLine, head, unit);
         if (list === null) {
             draft.put(spot, Block.line(head));
             return;

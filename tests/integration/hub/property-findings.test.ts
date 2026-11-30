@@ -1,18 +1,20 @@
 /**
  * The hub's fields and what the row's own property lines hold that is
- * wrong, in the running Dev vault: a field whose block has a finding takes
+ * wrong, in the running E2E vault: a field whose block has a finding takes
  * no edit and says the editor's sentence under its row, with the line to
  * open; the other fields are written as before. A date key under the task
  * is said of the form and locks nothing.
  *
  * Prerequisites:
- *   - Obsidian is running with the Dev vault (path in dev-paths.mjs) open
+ *   - Obsidian is running with the E2E vault (path in dev-paths.mjs) open
  *
  * Run:  npx vitest run --config vitest.config.e2e.ts tests/integration/hub/property-findings.test.ts
  */
-import { describe, it, expect, beforeAll, afterAll, afterEach, beforeEach } from 'vitest';
-import { isObsidianRunning, obsidianEval } from '../helpers/cli-helper';
-import { deleteTestFile, readTestFile, waitForFileDeindexed, writeIndexedTestFile } from '../helpers/test-file-manager';
+import { describe, it, expect, afterAll, afterEach, beforeEach } from 'vitest';
+import { obsidianEval } from '../helpers/cli-helper';
+import { deleteTestFile, readTestFile, writeIndexedTestFile } from '../helpers/test-file-manager';
+import { UNTIL, waitForFileDeindexed } from '../helpers/waits';
+import { DIALOG_ROWS } from '../helpers/dialog-rows';
 
 const TEST_FILE = 'test-int-hub-property-findings.md';
 
@@ -36,13 +38,14 @@ const LINES = [
 const PRELUDE = `
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const plugin = app.plugins.plugins['obsidian-task-viewer'];
-const until = async (test, ms = 3000) => { const end = Date.now() + ms; while (Date.now() < end) { if (test()) return true; await sleep(50); } return false; };
+${UNTIL}
+${DIALOG_ROWS}
 const hub = () => document.querySelector('.tv-overlay:not(.is-closing) .task-hub');
 const rowOf = label => [...hub().querySelectorAll('.tv-form__row')].find(r => r.querySelector('.tv-form__label')?.textContent === label);
 const valueInput = key => rowOf(key).querySelector('input.tv-ctrl__text-input');
 const nameInput = () => hub().querySelector('.tv-form__name-section input');
 const says = row => [...row.nextElementSibling.children].map(c => c.className + ': ' + c.firstChild.textContent);
-const type = (input, text) => { input.focus(); input.value = text; input.dispatchEvent(new InputEvent('input', { bubbles: true })); };
+const type = (input, text) => { chooseTabOf(input).focus(); input.value = text; input.dispatchEvent(new InputEvent('input', { bubbles: true })); };
 const leave = async input => { input.dispatchEvent(new FocusEvent('blur')); await sleep(600); };
 `;
 
@@ -68,17 +71,11 @@ function closeHub(): void {
     run(`
         document.querySelectorAll('.tv-overlay:not(.is-closing) .tv-overlay__close').forEach(b => b.click());
         await sleep(100);
-        hub()?.querySelector('.task-hub__form .tv-form__discard')?.click();
+        formRow(hub())?.querySelector('.tv-form__discard')?.click();
         await until(() => !hub());
         return 'ok';
     `);
 }
-
-beforeAll(() => {
-    if (!isObsidianRunning()) {
-        throw new Error('Obsidian is not running or CLI is unreachable. Start Obsidian with the Dev vault before running integration tests.');
-    }
-});
 
 beforeEach(async () => { await writeIndexedTestFile(TEST_FILE, LINES.join('\n')); });
 afterEach(() => { closeHub(); });

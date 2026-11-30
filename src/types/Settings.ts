@@ -6,6 +6,20 @@ export type DefaultLeafPosition = 'left' | 'right' | 'tab' | 'window';
 
 export type DoubleTapAction = 'detail' | 'open' | 'menu';
 
+/**
+ * How Timeline lays out timed cards that overlap, in time or where a short
+ * card's name band would hide another's name. Cards joined by such overlaps
+ * form a cluster, and each cluster is shifted right level by level
+ * (`cascade`), side by side when each of its columns would be wide enough
+ * to show a card's start and end time whole and lay its name out in a box
+ * as wide as those times, else shifted right (`auto`), or side by side
+ * however narrow its columns, so long as the gaps between them leave the
+ * columns some width, else shifted right (`sideBySide`). A cluster is laid
+ * out one way, never both.
+ */
+export const TIMELINE_OVERLAP_MODES = ['cascade', 'auto', 'sideBySide'] as const;
+export type TimelineOverlapMode = typeof TIMELINE_OVERLAP_MODES[number];
+
 export interface TaskViewerSettings {
     startHour: number;
     applyGlobalStyles: boolean;
@@ -66,6 +80,8 @@ export interface TaskViewerSettings {
     fixMobileGradientWidth: boolean;
     showAllDay: boolean;
     showTimeline: boolean;
+    /** How Timeline lays out overlapping cards (`TimelineOverlapMode`), where a view sets none. */
+    overlapMode: TimelineOverlapMode;
     showWeekRow: boolean;
     // External parser support (read-only).
     enableTasksPlugin: boolean;
@@ -177,6 +193,7 @@ export const DEFAULT_SETTINGS: TaskViewerSettings = {
     fixMobileGradientWidth: true,
     showAllDay: true,
     showTimeline: true,
+    overlapMode: 'auto',
     showWeekRow: true,
     enableTasksPlugin: false,
     enableDayPlanner: false,

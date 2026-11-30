@@ -1,11 +1,11 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Menu } from 'obsidian';
 import { t } from '../../../src/i18n';
 import { insertFrame, listFrame, type PinnedListDefinition, type SidebarFrame } from '../../../src/types';
 import { SidebarFrames, stackInOrder, type SidebarFramesDeps, type SidebarFramesState } from '../../../src/views/sidebar/SidebarFrames';
 import type { ListPlacement } from '../../../src/views/sharedUI/TaskListSections';
 import type { MarkdownFramePlacement } from '../../../src/views/sidebar/MarkdownFrameSections';
-import { FakeEl } from '../helpers/fakeDom';
+import { FakeEl, asEl } from '../helpers/fakeDom';
 
 /**
  * The stack of a sidebar that holds a markdown frame among its lists: the
@@ -25,6 +25,12 @@ const drawn = vi.hoisted(() => ({
     synced: [] as { ids: string[]; collapsed: Record<string, boolean> }[],
     /** How many draws were requested of the window. */
     requested: 0,
+    /** The draws requested and not run yet, run by `runFrames`. */
+    frames: [] as (() => void)[],
+    /** How many lists were drawn. */
+    listsDrawn: 0,
+    /** How many times the markdown frames were told to read their notes again. */
+    readAgain: 0,
 }));
 
 vi.mock('../../../src/views/sharedUI/TaskListSections', () => ({
@@ -33,7 +39,7 @@ vi.mock('../../../src/views/sharedUI/TaskListSections', () => ({
         constructor(_deps: unknown, placement: unknown) { drawn.placement = placement; }
         scheduleRename(id: string) { drawn.renames.push(id); }
         keepPagesOf() {}
-        drawList() { return {}; }
+        drawList() { drawn.listsDrawn++; return { remove() {} }; }
         close() {}
     },
 }));
@@ -47,10 +53,10 @@ vi.mock('../../../src/views/sidebar/MarkdownFrameSections', () => ({
             drawn.synced.push({ ids: frames.filter(f => f.kind === 'markdown').map(f => f.id), collapsed });
         }
         holds() { return false; }
-        elementOf() { return {}; }
+        elementOf() { return { remove() {} }; }
         paint() {}
-        placed() {}
         add(slot: unknown) { drawn.sectionsAdded.push(slot); }
+        settingsSaved() { drawn.readAgain++; }
     },
 }));
 
@@ -63,7 +69,7 @@ vi.mock('../../../src/views/sharedUI/CardReconciler', () => ({
 
 vi.mock('../../../src/utils/HostWindow', () => ({
     HostFrameScheduler: class {
-        request() { return ++drawn.requested; }
+        request(cb: () => void) { drawn.frames.push(cb); return ++drawn.requested; }
         cancel() {}
     },
 }));
@@ -112,8 +118,11 @@ function menuOf() {
     };
 }
 
-/** A panel over `sidebar`, with what it wrote into the view's state. Its listeners hear a write at once, as a view's store tells it. */
-function panelOver(sidebar: SidebarFrame[]) {
+/**
+ * A panel over `sidebar`, made in `body`, with what it wrote into the view's
+ * state. Its listeners hear a write at once, as a view's store tells it.
+ */
+function panelOver(sidebar: SidebarFrame[], body: unknown = new FakeEl()) {
     let state: SidebarFramesState = { sidebar, sidebarCollapsed: { a: true } };
     let writes = 0;
     const listeners: ((patch: Partial<SidebarFramesState>) => void)[] = [];
@@ -132,7 +141,7 @@ function panelOver(sidebar: SidebarFrame[]) {
             return () => listeners.splice(listeners.indexOf(listener), 1);
         },
         write: (patch) => { writes++; update(patch); },
-    });
+    }, body as HTMLElement);
     const placement = drawn.placement as ListPlacement;
     const markdown = drawn.markdownPlacement as MarkdownFramePlacement;
     /** Choose `title` in the items the panel adds to the menu of the frame `id`. */
@@ -145,10 +154,9 @@ function panelOver(sidebar: SidebarFrame[]) {
         placement.appendMenuItems(menu.menu, { id } as PinnedListDefinition);
         return menu;
     };
-    /** Put the panel into a sidebar and click its add button: what it gives chooses one of the items of the menu it opened. */
+    /** Click the add button the panel made in its body: what it gives chooses one of the items of the menu it opened. */
     const add = () => {
-        const placed: FakeEl[] = [];
-        frames.mount({ appendChild: (el: FakeEl) => placed.push(el) } as unknown as HTMLElement);
+        const placed = (body as FakeEl).children;
         const button = placed.find(el => el.classList.contains('tv-sidebar__panel-add-btn'))!;
         Object.assign(button, { getBoundingClientRect: () => ({}) });
         button.dispatchEvent(new Event('click'));
@@ -165,14 +173,25 @@ function panelOver(sidebar: SidebarFrame[]) {
     };
 }
 
-describe("the stack of a sidebar that holds a markdown frame", () => {
-    beforeEach(() => {
-        vi.stubGlobal('document', { createElement: () => new FakeEl() });
-    });
-    afterEach(() => {
-        vi.unstubAllGlobals();
-    });
+/** A sidebar's body, making the panel's elements as much of them as making the panel and a draw touch. */
+const body = () => {
+    const element = () => {
+        const children: unknown[] = [];
+        return {
+            children,
+            appendText() {},
+            addEventListener() {},
+            insertBefore(node: unknown) { children.push(node); return node; },
+            createDiv: () => ({ setText() {} }),
+        };
+    };
+    return { createDiv: element, createEl: element };
+};
 
+/** Run the draws requested of the window so far. */
+const runFrames = () => { for (const run of drawn.frames.splice(0)) run(); };
+
+describe("the stack of a sidebar that holds a markdown frame", () => {
     it('moves a list past the markdown frame, and the markdown frame by its own id', () => {
         const panel = panelOver([A, MEMO, B]);
         panel.choose('b', t('menu.moveUp'));
@@ -255,7 +274,7 @@ describe("the stack of a sidebar that holds a markdown frame", () => {
         expect(panel.state().sidebar).toEqual([A, B]);
     });
 
-    it('puts its add button into the sidebar after the frames, and not among them', () => {
+    it('makes its add button in the sidebar\'s body after the frames, and not among them', () => {
         expect(panelOver([A, MEMO]).add().placed).toEqual(['frames', 'button']);
     });
 
@@ -338,29 +357,12 @@ describe("the stack of a sidebar that holds a markdown frame", () => {
 
 describe('the markdown frames of a sidebar, kept to the state', () => {
     beforeEach(() => {
-        // The panel's elements, as much of them as making the panel and a draw touch.
-        vi.stubGlobal('document', {
-            createElement: () => {
-                const children: unknown[] = [];
-                return {
-                    children,
-                    addClass() {},
-                    appendText() {},
-                    addEventListener() {},
-                    insertBefore(node: unknown) { children.push(node); return node; },
-                    createDiv: () => ({ setText() {} }),
-                };
-            },
-        });
         drawn.synced = [];
         drawn.requested = 0;
     });
-    afterEach(() => {
-        vi.unstubAllGlobals();
-    });
 
     it('have the state\'s frames and folds take as the panel opens, and at once on a change of either, ahead of the draw it requests', () => {
-        const panel = panelOver([]);
+        const panel = panelOver([], body());
         panel.frames.open();
         expect(drawn.synced).toEqual([{ ids: [], collapsed: { a: true } }]);
 
@@ -374,7 +376,7 @@ describe('the markdown frames of a sidebar, kept to the state', () => {
     });
 
     it('are not had take anything on a change of another field, nor once the panel is closed', () => {
-        const panel = panelOver([MEMO]);
+        const panel = panelOver([MEMO], body());
         panel.frames.open();
         panel.update({ maskMode: true, filterState: { filters: [], logic: 'and' } });
         expect(drawn.synced).toHaveLength(1);
@@ -385,12 +387,67 @@ describe('the markdown frames of a sidebar, kept to the state', () => {
     });
 
     it('take the frames the state got while the panel was closed when it opens again', () => {
-        const panel = panelOver([]);
+        const panel = panelOver([], body());
         panel.frames.open();
         panel.frames.close();
         panel.update({ sidebar: [MEMO] });
         panel.frames.open();
         expect(drawn.synced.at(-1)).toEqual({ ids: ['m'], collapsed: { a: true } });
+    });
+});
+
+describe('the panel, told by its view that the settings were saved or the day rolled', () => {
+    beforeEach(() => {
+        drawn.requested = 0;
+        drawn.frames = [];
+        drawn.listsDrawn = 0;
+        drawn.readAgain = 0;
+    });
+
+    it('draws its lists again when the settings are saved, and has the markdown frames read their notes again', () => {
+        const panel = panelOver([A, MEMO, B], body());
+        panel.frames.open();
+        drawn.listsDrawn = 0;
+
+        panel.frames.settingsSaved();
+        expect(drawn.readAgain).toBe(1);
+        expect(drawn.requested).toBe(1);
+        runFrames();
+        expect(drawn.listsDrawn).toBe(2);
+    });
+
+    it('draws its lists again when the day rolls, and leaves the markdown frames\' notes unread', () => {
+        const panel = panelOver([A, MEMO, B], body());
+        panel.frames.open();
+        drawn.listsDrawn = 0;
+
+        panel.frames.dayRolled();
+        expect(drawn.requested).toBe(1);
+        runFrames();
+        expect(drawn.listsDrawn).toBe(2);
+        expect(drawn.readAgain).toBe(0);
+    });
+
+    it('draws once for a day roll and a settings save told one after the other', () => {
+        const panel = panelOver([A], body());
+        panel.frames.open();
+        drawn.listsDrawn = 0;
+
+        panel.frames.dayRolled();
+        panel.frames.settingsSaved();
+        expect(drawn.requested).toBe(1);
+        runFrames();
+        expect(drawn.listsDrawn).toBe(1);
+    });
+
+    it('requests no draw for either once it is closed', () => {
+        const panel = panelOver([A, MEMO], body());
+        panel.frames.open();
+        panel.frames.close();
+
+        panel.frames.settingsSaved();
+        panel.frames.dayRolled();
+        expect(drawn.requested).toBe(0);
     });
 });
 

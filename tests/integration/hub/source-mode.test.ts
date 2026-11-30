@@ -1,17 +1,22 @@
 /**
- * The hub's source mode, in the running Dev vault: the hub opened on a row,
+ * The hub's source mode, in the running E2E vault: the hub opened on a row,
  * its source edited through the CodeMirror views the hub shows, applied,
- * and the note's bytes read back.
+ * and the note's bytes read back. The card the source takes the place of
+ * is drawn again as the form's writes change the row, and the source opens
+ * on what those writes left.
  *
  * Prerequisites:
- *   - Obsidian is running with the Dev vault (path in dev-paths.mjs) open,
+ *   - Obsidian is running with the E2E vault (path in dev-paths.mjs) open,
  *     with a build that has the source mode
  *
  * Run:  npx vitest run --config vitest.config.e2e.ts tests/integration/hub/source-mode.test.ts
  */
 import { describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest';
-import { isObsidianRunning, obsidianEval, sleep } from '../helpers/cli-helper';
-import { deleteTestFile, readTestFile, waitForFileDeindexed, writeIndexedTestFile, writeTestFile } from '../helpers/test-file-manager';
+import { obsidianEval, sleep } from '../helpers/cli-helper';
+import { deleteTestFile, readTestFile, writeIndexedTestFile, writeTestFile } from '../helpers/test-file-manager';
+import { tr } from '../helpers/view-helper';
+import { UNTIL, waitForFileDeindexed } from '../helpers/waits';
+import { DIALOG_ROWS } from '../helpers/dialog-rows';
 
 const TEST_FILE = 'test-int-source-mode.md';
 
@@ -23,6 +28,13 @@ const NOTE = [
     '- [ ] 次',
     '',
 ].join('\n');
+
+/**
+ * A row with a tag, in a note of its own. The list under the hub's tag field
+ * offers the tags of the vault's rows, and shows only when there is one.
+ */
+const TAGGED_FILE = 'test-int-source-mode-tagged.md';
+const TAGGED = '- [ ] 札 #test-int-source-mode\n';
 
 /** A row whose code block keeps the paragraph below it from going on the row's text. */
 const FENCED = [
@@ -70,7 +82,38 @@ const state = () => ({
     shut: shown('.task-hub__mode-shut') ? document.querySelector('.task-hub__mode-shut').textContent : null,
     notices: document.querySelectorAll('.notice').length,
 });
-const until = async (test, ms = 3000) => { const end = Date.now() + ms; while (Date.now() < end) { if (test()) return true; await sleep(50); } return false; };
+/**
+ * Where the switch stands: on the title's line after the title and before the
+ * ×, centred on the title; whether a row of its own is left above the card;
+ * and the line saying why the source cannot open, its text and whether it
+ * stands between the body's top and the card, or takes no room.
+ */
+const layout = () => {
+    const panel = document.querySelector('.task-hub');
+    const head = panel.querySelector('.tv-overlay__head');
+    const title = head.querySelector('.tv-form__title').getBoundingClientRect();
+    const toggleEl = panel.querySelector('.task-hub__mode-toggle');
+    const toggle = toggleEl.getBoundingClientRect();
+    const close = panel.querySelector('.tv-overlay__close').getBoundingClientRect();
+    const bodyEl = panel.querySelector('.tv-overlay__body');
+    const body = bodyEl.getBoundingClientRect();
+    const card = panel.querySelector('.task-hub__preview').getBoundingClientRect();
+    const shutEl = panel.querySelector('.task-hub__mode-shut');
+    const shutBox = shutEl.getBoundingClientRect();
+    return {
+        inHead: toggleEl.parentElement === head,
+        afterTitle: toggle.left >= title.right,
+        beforeClose: toggle.right <= close.left,
+        centred: Math.abs((toggle.top + toggle.bottom) / 2 - (title.top + title.bottom) / 2) < 1,
+        modeBar: !!panel.querySelector('.task-hub__mode-bar'),
+        shut: shown('.task-hub__mode-shut') ? shutEl.textContent : null,
+        shutAboveCard: shown('.task-hub__mode-shut') ? shutBox.bottom <= card.top + 0.5 && shutBox.top >= body.top : null,
+        shutHeight: Math.round(shutBox.height),
+        first: [...bodyEl.children].find(el => getComputedStyle(el).display !== 'none')?.classList[0] ?? null,
+    };
+};
+${UNTIL}
+${DIALOG_ROWS}
 const KEY_CODES = { Enter: 13, Tab: 9, ArrowUp: 38, ArrowDown: 40 };
 /** A key pressed in the editor that has the focus, as a keydown CodeMirror's keymap reads. */
 const press = async (key, opts = {}) => {
@@ -148,17 +191,13 @@ function closeHub(): void {
     `);
 }
 
-beforeAll(() => {
-    if (!isObsidianRunning()) {
-        throw new Error('Obsidian is not running or CLI is unreachable. Start Obsidian with the Dev vault before running integration tests.');
-    }
-});
-
 afterEach(() => { closeHub(); });
 
 afterAll(async () => {
     deleteTestFile(TEST_FILE);
+    deleteTestFile(TAGGED_FILE);
     await waitForFileDeindexed(TEST_FILE);
+    await waitForFileDeindexed(TAGGED_FILE);
 });
 
 describe('the hub\'s source mode', () => {
@@ -182,7 +221,7 @@ describe('the hub\'s source mode', () => {
         // A close the user asks for keeps the draft, and asks.
         const asked = click('.task-hub .tv-overlay__close');
         expect(asked).toMatchObject({ hub: true, source: true, asking: true });
-        // One row asks: the question and discard beside it at its start, back (where cancel was, with the focus) and apply at its end.
+        // One row asks: the question on a line of its own, then discard at the start of the next, back (where cancel was, with the focus) and apply at its end.
         const row = run<Record<string, unknown>>(`
             const actions = document.querySelector('.task-hub__source-actions .tv-form__buttons');
             const items = [...actions.children].filter(el => getComputedStyle(el).display !== 'none');
@@ -190,16 +229,18 @@ describe('the hub\'s source mode', () => {
             const box = actions.getBoundingClientRect();
             return JSON.stringify({
                 items: items.map(el => el.textContent),
-                oneLine: rects.every(r => Math.abs(r.top + r.height / 2 - (rects[0].top + rects[0].height / 2)) < 2),
+                askAbove: rects[0].bottom <= rects[1].top,
+                buttonsOneLine: rects.slice(2).every(r => Math.abs(r.top - rects[1].top) < 1),
                 askAtStart: Math.abs(rects[0].left - box.left) < 2,
+                discardAtStart: Math.abs(rects[1].left - box.left) < 2,
                 applyAtEnd: Math.abs(rects[3].right - box.right) < 2,
                 apart: rects[2].left - rects[1].right > 16,
                 focused: document.activeElement === actions.querySelector('.tv-form__cancel'),
             });
         `);
-        expect(row).toEqual({ items: ['下書きを捨てますか', '捨てる', '戻る', '適用'], oneLine: true, askAtStart: true, applyAtEnd: true, apart: true, focused: true });
+        expect(row).toEqual({ items: [tr('modal.draft.discardAsk'), tr('modal.draft.discard'), tr('modal.draft.keep'), tr('modal.hub.source.apply')], askAbove: true, buttonsOneLine: true, askAtStart: true, discardAtStart: true, applyAtEnd: true, apart: true, focused: true });
         const kept = click('.task-hub__source-actions .tv-form__cancel');
-        expect(run<string[]>(`return JSON.stringify([...document.querySelectorAll('.task-hub__source-actions .tv-form__buttons > *')].filter(el => getComputedStyle(el).display !== 'none').map(el => el.textContent));`)).toEqual(['キャンセル', '適用']);
+        expect(run<string[]>(`return JSON.stringify([...document.querySelectorAll('.task-hub__source-actions .tv-form__buttons > *')].filter(el => getComputedStyle(el).display !== 'none').map(el => el.textContent));`)).toEqual([tr('modal.cancel'), tr('modal.hub.source.apply')]);
         expect(kept).toMatchObject({ source: true, asking: false, children: '- [ ] 子a2\n- [ ] 子b\n    - [ ] 孫' });
 
         const applied = run<SourceState>(`
@@ -284,14 +325,14 @@ describe('the hub\'s source mode', () => {
         `);
         expect(look).toEqual({
             boxes: [true, true], oneBox: false, indented: true, guideUnderDash: true, guideSpansBox: true,
-            placeholder: '子の行', onParent: [true, false], onChildren: [false, true],
+            placeholder: tr('modal.sourceChildren'), onParent: [true, false], onChildren: [false, true],
         });
         // Typed in, the placeholder goes.
         const typed = run<string | null>(`viewOf('children').focus(); typeText('- [ ] 子'); await sleep(50); return JSON.stringify(document.querySelector('.task-hub .tv-source-editor__children .cm-placeholder')?.textContent ?? null);`);
         expect(typed).toBeNull();
     });
 
-    it('shuts the form\'s picker fields as a whole: their clear and picker buttons change nothing', async () => {
+    it('shuts the form\'s picker fields as a whole: their menu and picker buttons open nothing and change nothing', async () => {
         await writeIndexedTestFile(TEST_FILE, NOTE);
         openSource('親');
         const shut = run<Record<string, unknown>>(`
@@ -300,20 +341,25 @@ describe('the hub\'s source mode', () => {
             const start = fields[0];
             const shownBefore = start.querySelector('.tv-ctrl__text-input').value;
             const showPicker = HTMLInputElement.prototype.showPicker;
+            const presenter = app.plugins.plugins['obsidian-task-viewer'].menuPresenter;
+            const present = presenter.present;
             let opened = 0;
             HTMLInputElement.prototype.showPicker = function () { opened++; };
+            presenter.present = function (...args) { opened++; return present.apply(this, args); };
             try {
-                start.querySelector('.tv-form__clear-button').click();
+                start.querySelector('button.tv-form__menu-button').click();
                 for (const f of fields) {
                     f.querySelector('.tv-form__picker-button').click();
                     f.querySelector('.tv-form__native-picker-input').click();
                 }
             } finally {
                 HTMLInputElement.prototype.showPicker = showPicker;
+                presenter.present = present;
             }
             await sleep(200);
             return JSON.stringify({
                 fields: fields.length,
+                startMenu: !!start.querySelector('button.tv-form__menu-button'),
                 allDisabled: controls.every(c => c.disabled),
                 shownBefore,
                 shownAfter: start.querySelector('.tv-ctrl__text-input').value,
@@ -321,7 +367,7 @@ describe('the hub\'s source mode', () => {
             });
         `);
         // Six date and time fields and the color field.
-        expect(shut).toEqual({ fields: 7, allDisabled: true, shownBefore: '2026-09-29', shownAfter: '2026-09-29', opened: 0 });
+        expect(shut).toEqual({ fields: 7, startMenu: true, allDisabled: true, shownBefore: '2026-09-29', shownAfter: '2026-09-29', opened: 0 });
         expect(readTestFile(TEST_FILE)).toBe(NOTE);
     });
 
@@ -470,6 +516,7 @@ describe('the hub\'s source mode', () => {
 
     it('takes the back as Escape: a list open under a field first, then a close that asks over a draft', async () => {
         await writeIndexedTestFile(TEST_FILE, NOTE);
+        await writeIndexedTestFile(TAGGED_FILE, TAGGED);
         // Obsidian's history.back() calls what is on top of its stack, as Android's back and the mouse's back button do.
         const steps = run<Record<string, unknown>>(`
             const onBack = () => document.activeElement === document.querySelector('.task-hub__source-actions .tv-form__cancel');
@@ -516,6 +563,7 @@ describe('the hub\'s source mode', () => {
 
     it('keeps Obsidian\'s hotkeys from the note behind while the focus is in the hub, a list open under a field among it', async () => {
         await writeIndexedTestFile(TEST_FILE, NOTE);
+        await writeIndexedTestFile(TAGGED_FILE, TAGGED);
         const result = run<Record<string, unknown>>(`
             const file = app.vault.getAbstractFileByPath(${JSON.stringify(TEST_FILE)});
             const leaf = app.workspace.getLeaf('tab');
@@ -536,7 +584,7 @@ describe('the hub\'s source mode', () => {
                 const inField = editor.getLine(4);
 
                 // A list open under a field (Obsidian's, on the body): the focus stays in the field.
-                document.querySelector('.task-hub__tag-add-wrap input').focus();
+                chooseTabOf(document.querySelector('.task-hub__tag-add-wrap input')).focus();
                 await until(() => document.querySelector('.suggestion-container'));
                 const inChild = { inPanel: !!document.activeElement.closest('.task-hub'), list: !!document.querySelector('.suggestion-container') };
                 pick();
@@ -566,6 +614,48 @@ describe('the hub\'s source mode', () => {
         });
     });
 
+    it('keeps the form\'s tabs to be chosen while it holds the row and after, each tab\'s fields shut while it does and open again after', async () => {
+        await writeIndexedTestFile(TEST_FILE, NOTE);
+        const steps = run<Record<string, unknown>>(`
+            const hub = () => document.querySelector('.task-hub');
+            /** The text fields of a tab, apart from the add field of a list, and how many of them are shut. */
+            const fieldsOf = id => [...hubPane(hub(), id).querySelectorAll('input[type="text"], input:not([type]), textarea')];
+            /** The tab chosen by its button, and how it stands then: its fields shut or not, the other tab off. */
+            const choose = id => {
+                chooseHubTab(hub(), id);
+                const fields = fieldsOf(id);
+                return {
+                    tab: hubTabOn(hub()),
+                    pressable: !hubTab(hub(), id).disabled,
+                    fields: fields.length,
+                    shut: fields.filter(f => f.disabled).length,
+                    otherOff: hubPane(hub(), id === 'basic' ? 'detail' : 'basic').hasAttribute('inert'),
+                };
+            };
+            const task = plugin.getIndex().getTasks().find(t => t.file === ${JSON.stringify(TEST_FILE)} && t.content.startsWith('親'));
+            plugin.openTaskHub(task.id);
+            await until(() => document.querySelector('.task-hub__mode-toggle'));
+            const before = { detail: choose('detail'), basic: choose('basic') };
+            document.querySelectorAll('.task-hub__mode-toggle button')[1].click();
+            await until(() => viewOf('children'));
+            const during = { detail: choose('detail'), basic: choose('basic') };
+            document.querySelectorAll('.task-hub__mode-toggle button')[0].click();
+            await until(() => !viewOf('children') && !fieldsOf('basic')[0].disabled);
+            const after = { detail: choose('detail'), basic: choose('basic') };
+            return JSON.stringify({ before, during, after });
+        `);
+        type Tab = { tab: string; pressable: boolean; fields: number; shut: number; otherOff: boolean };
+        const before = steps.before as Record<'basic' | 'detail', Tab>;
+        for (const id of ['basic', 'detail'] as const) {
+            expect(before[id]).toMatchObject({ tab: id, pressable: true, shut: 0, otherOff: true });
+            expect(before[id].fields).toBeGreaterThan(0);
+            // While the source holds the row, every field of the tab is shut, and the tab is still chosen by its button.
+            expect(steps.during).toHaveProperty(id, { ...before[id], shut: before[id].fields });
+            expect(steps.after).toHaveProperty(id, before[id]);
+        }
+        expect(readTestFile(TEST_FILE)).toBe(NOTE);
+    });
+
     it('keeps the draft of a row lost to a change from outside, offering to copy it and throw it away', async () => {
         await writeIndexedTestFile(TEST_FILE, NOTE);
         openSource('親');
@@ -585,7 +675,94 @@ describe('the hub\'s source mode', () => {
 
         const discarded = click('.task-hub__source-lost .mod-warning');
         expect(discarded.source).toBe(false);
-        expect(discarded.shut).toBeTruthy();
+        expect(discarded.shut).toBe(tr('modal.hub.taskMissing'));
+        // Why it cannot open is a line of its own above the card; the switch stays on the title's line.
+        expect(run<Record<string, unknown>>('return JSON.stringify(layout());')).toMatchObject({ inHead: true, modeBar: false, shut: tr('modal.hub.taskMissing'), shutAboveCard: true, first: 'task-hub__mode-shut' });
         expect(readTestFile(TEST_FILE)).toBe(NOTE + '- [ ] 外で足した行\n');
+    });
+});
+
+describe('the hub\'s switch between the form and the source', () => {
+    it('stands on the title\'s line, after the title and clear of the ×, in the form and in the source, the body starting with the card while the source can open', async () => {
+        await writeIndexedTestFile(TEST_FILE, NOTE);
+        const steps = run<Record<string, unknown>>(`
+            const task = plugin.getIndex().getTasks().find(t => t.file === ${JSON.stringify(TEST_FILE)} && t.content.startsWith('親'));
+            plugin.openTaskHub(task.id);
+            await until(() => document.querySelector('.task-hub__mode-toggle'));
+            await sleep(300);
+            const out = { title: document.querySelector('.task-hub .tv-form__title').textContent, view: layout() };
+            document.querySelectorAll('.task-hub__mode-toggle button')[1].click();
+            await until(() => viewOf('children'));
+            out.source = layout();
+            return JSON.stringify(out);
+        `);
+        const onTitleLine = { inHead: true, afterTitle: true, beforeClose: true, centred: true, modeBar: false, shut: null, shutHeight: 0 };
+        expect(steps).toEqual({
+            title: tr('modal.hub.title'),
+            view: { ...onTitleLine, shutAboveCard: null, first: 'task-hub__preview' },
+            source: { ...onTitleLine, shutAboveCard: null, first: 'task-hub__source-pane' },
+        });
+    });
+});
+
+describe('the hub following its row', () => {
+    it('draws the row as the form wrote it in the card', async () => {
+        await writeIndexedTestFile(TEST_FILE, NOTE);
+        const seen = run<Record<string, unknown>>(`
+            const task = plugin.getIndex().getTasks().find(t => t.file === ${JSON.stringify(TEST_FILE)} && t.content.startsWith('親'));
+            plugin.openTaskHub(task.id);
+            const content = () => document.querySelector('.task-hub .task-hub__preview .task-card__content');
+            const name = () => document.querySelector('.task-hub .tv-form__name-section input');
+            await until(() => content() && name());
+            const before = content().textContent;
+            const input = name();
+            input.focus();
+            input.value = '親7';
+            input.dispatchEvent(new InputEvent('input', { bubbles: true }));
+            input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', keyCode: 13, bubbles: true, cancelable: true }));
+            // The card is drawn again once the index has the row as written (the write's echo).
+            await until(() => content()?.textContent.includes('親7'), 5000, 'the card drawn again with the name written');
+            return JSON.stringify({ before: before.includes('親7'), after: content().textContent.includes('親7'), disk: await app.vault.adapter.read(${JSON.stringify(TEST_FILE)}) });
+        `);
+        expect(seen).toEqual({ before: false, after: true, disk: NOTE.replace('- [ ] 親 @2026-09-29', '- [ ] 親7 @2026-09-29') });
+    });
+
+    it('opens the source on the name the form wrote, once its write is answered', async () => {
+        await writeIndexedTestFile(TEST_FILE, NOTE);
+        const steps = run<Record<string, unknown>>(`
+            const task = plugin.getIndex().getTasks().find(t => t.file === ${JSON.stringify(TEST_FILE)} && t.content.startsWith('親'));
+            plugin.openTaskHub(task.id);
+            const name = () => document.querySelector('.task-hub .tv-form__name-section input');
+            await until(() => name() && document.querySelector('.task-hub__mode-toggle'));
+            // The disk holds the next write until it is let go: the switch to the source is asked while the name's write is under way.
+            const real = app.vault.process;
+            let release;
+            const held = new Promise(r => { release = r; });
+            app.vault.process = async function (...args) { app.vault.process = real; await held; return real.apply(this, args); };
+            const out = {};
+            try {
+                const input = name();
+                input.focus();
+                input.value = '親5';
+                input.dispatchEvent(new InputEvent('input', { bubbles: true }));
+                input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', keyCode: 13, bubbles: true, cancelable: true }));
+                document.querySelectorAll('.task-hub__mode-toggle button')[1].click();
+                // While the write is held the source does not open.
+                await sleep(300);
+                out.held = { source: !!viewOf('parent'), disk: await app.vault.adapter.read(${JSON.stringify(TEST_FILE)}) };
+                release();
+                await until(() => viewOf('parent'), 5000, 'the source opened once the write was answered');
+            } finally {
+                release();
+                app.vault.process = real;
+            }
+            out.opened = { parent: viewOf('parent').state.doc.toString(), disk: await app.vault.adapter.read(${JSON.stringify(TEST_FILE)}) };
+            return JSON.stringify(out);
+        `);
+        const written = NOTE.replace('- [ ] 親 @2026-09-29', '- [ ] 親5 @2026-09-29');
+        expect(steps).toEqual({
+            held: { source: false, disk: NOTE },
+            opened: { parent: '- [ ] 親5 @2026-09-29', disk: written },
+        });
     });
 });

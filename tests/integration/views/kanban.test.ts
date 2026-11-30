@@ -1,5 +1,5 @@
 /**
- * Kanban's grid of lists, in the running Dev vault, driven as the user
+ * Kanban's grid of lists, in the running E2E vault, driven as the user
  * clicks it: each cell's ⋯ menu (insert and remove rows and columns,
  * duplicate, rename, display label, Apply view filter), its header
  * (collapse), its sort and filter buttons, and the toolbar's filter. What the
@@ -10,15 +10,15 @@
  * they pass. Menu items are picked by the text the vault's locale shows.
  *
  * Prerequisites:
- *   - Obsidian is running with the Dev vault open, with the current build
- *     loaded (`npm run build`, then reload the plugin)
+ *   - Obsidian is running with the E2E vault open, with the current build
+ *     loaded (the preflight builds it into the vault)
  *
  * Run:  npx vitest run --config vitest.config.e2e.ts tests/integration/views/kanban.test.ts
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { isObsidianRunning } from '../helpers/cli-helper';
-import { deleteTestFile, waitForFileDeindexed, writeIndexedTestFile } from '../helpers/test-file-manager';
+import { deleteTestFile, writeIndexedTestFile } from '../helpers/test-file-manager';
 import { PRELUDE, SETTLE_MS, closeViews, ev, openView, restartView, tr } from '../helpers/view-helper';
+import { waitForFileDeindexed } from '../helpers/waits';
 
 const FILE = 'test-int-kanban.md';
 /** Six top-level tasks tagged tvkba, the first two also tvkbb. */
@@ -134,12 +134,7 @@ function filterCell(i: number, tag: string): string {
 }
 
 beforeAll(async () => {
-    if (!isObsidianRunning()) {
-        throw new Error('Obsidian is not running or CLI is unreachable. Start Obsidian with the Dev vault before running integration tests.');
-    }
-    const live = ev<boolean>(`(() => typeof app.plugins.plugins['obsidian-task-viewer'].viewEvents?.rollIfChanged === 'function')()`);
-    if (!live) throw new Error('The Dev vault runs an older build: run `npm run build` and reload the plugin.');
-    expect(await writeIndexedTestFile(FILE, NOTE)).toBe(true);
+    await writeIndexedTestFile(FILE, NOTE);
 });
 
 afterAll(async () => {

@@ -1,10 +1,10 @@
 import { describe, it, expect } from 'vitest';
-import { EvalContext, EvalError, evalExpr } from '../../../src/services/lang/ExprEvaluator';
+import { type EvalContext, EvalError, evalExpr } from '../../../src/services/lang/ExprEvaluator';
 import { parseExpr } from '../../../src/services/lang/ExprParser';
-import { EvalHost } from '../../../src/services/lang/functions';
+import type { EvalHost } from '../../../src/services/lang/functions';
 import { tokenize } from '../../../src/services/lang/Lexer';
 import { TokenCursor } from '../../../src/services/lang/Token';
-import { Value } from '../../../src/services/lang/Value';
+import type { Value } from '../../../src/services/lang/Value';
 
 const stubHost: EvalHost = {
     formatDate: (value, tokens) => `[${tokens}:${value.type === 'date' ? value.value : value.type === 'datetime' ? value.date : '?'}]`,
@@ -251,5 +251,42 @@ describe('ExprEvaluator', () => {
         const props = { content: { type: 'string', value: '\u{1F389}ab' } } as EvalContext['props'];
         expect(evaluate('content.length', props)).toEqual({ type: 'number', value: 4 });
         expect(evaluate('content.indexOf("a")', props)).toEqual({ type: 'number', value: 2 });
+    });
+});
+
+describe('ExprEvaluator — a cell outside a generation block', () => {
+    const span = { start: 0, end: 7 };
+    const cellRead = { kind: 'var', name: 'n', span, via: 'state' } as const;
+    const outside: EvalContext = {
+        props: {},
+        today: '2026-07-02',
+        now: { date: '2026-07-02', time: '10:00' },
+        weekStartDay: 1,
+        host: stubHost,
+        // An arrow parameter of the same name, which a flow clause can bind.
+        vars: new Map([['n', { type: 'number', value: 5 }]]),
+    };
+    const codeOf = (f: () => unknown): string | undefined => {
+        try {
+            f();
+        } catch (e) {
+            if (e instanceof EvalError) return e.code;
+            throw e;
+        }
+        return undefined;
+    };
+
+    it('is refused where a flow clause is written', () => {
+        const { tokens, diagnostics } = tokenize('state.n + 1');
+        parseExpr(new TokenCursor(tokens), diagnostics);
+        expect(diagnostics.map(d => d.code)).toContain('expr.cell-not-here');
+    });
+
+    it('is not a name in scope, so the evaluator does not read one in its place', () => {
+        expect(codeOf(() => evalExpr(cellRead, outside))).toBe('eval.unknown-cell');
+        expect(codeOf(() => evalExpr({
+            kind: 'assign', op: '=', name: 'n', nameSpan: span, span, via: 'state',
+            value: { kind: 'lit', value: { type: 'number', value: 1 }, span },
+        }, outside))).toBe('eval.unknown-cell');
     });
 });

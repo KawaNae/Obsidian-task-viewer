@@ -2,24 +2,30 @@
  * The lists of candidates under our fields, in the running Dev
  * vault: every one is Obsidian's input suggest (`ShownSuggest`), which keeps
  * the note's hotkeys out while it is open, takes no Enter an IME commits a
- * conversion with, and behaves as Obsidian's lists do: the first item is
- * selected as it opens, an Enter puts the selected item in, and an Escape
- * closes the list alone. A list stays on its field while the field moves.
+ * conversion with, and behaves as the lists of Obsidian's own fields do:
+ * on a field that holds text the first item is selected as it opens, on an
+ * empty field none is and an ArrowDown selects the first; an Enter puts the
+ * selected item in, an Enter with none selected closes the list and is the
+ * field's, and an Escape closes the list alone. A list stays on its field
+ * while the field moves.
  *
  * The hub is opened on a row as a card opens it, a note beside it active in
  * source mode; fields are typed in as a person types (the text, then its
  * `input` event). The note's bytes are read back from the disk.
  *
  * Prerequisites:
- *   - Obsidian is running with the Dev vault (path in dev-paths.mjs) open,
+ *   - Obsidian is running with the E2E vault (path in dev-paths.mjs) open,
  *     with a current build
  *
  * Run:  npx vitest run --config vitest.config.e2e.ts tests/integration/forms/suggest-lists.test.ts
  */
 import { describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest';
 import { execFileSync } from 'child_process';
-import { isObsidianRunning, obsidianEval } from '../helpers/cli-helper';
-import { deleteTestFile, readTestFile, waitForFileDeindexed, writeIndexedTestFile, writeTestFile } from '../helpers/test-file-manager';
+import { obsidianEval } from '../helpers/cli-helper';
+import { deleteTestFile, readTestFile, writeIndexedTestFile, writeTestFile } from '../helpers/test-file-manager';
+import { UNTIL, waitForFileDeindexed } from '../helpers/waits';
+import { MENUS } from '../helpers/menus';
+import { DIALOG_ROWS } from '../helpers/dialog-rows';
 
 const TEST_FILE = 'test-int-suggest-lists.md';
 const NOTE_A = 'test-int-suggest-props-a.md';
@@ -36,7 +42,9 @@ const NOTE = [
 const PRELUDE = `
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const plugin = app.plugins.plugins['obsidian-task-viewer'];
-const until = async (test, ms = 3000) => { const end = Date.now() + ms; while (Date.now() < end) { if (test()) return true; await sleep(50); } return false; };
+${UNTIL}
+${DIALOG_ROWS}
+${MENUS}
 const R = (window.__tvSuggestE2E ??= {});
 const rowOf = name => {
     const task = plugin.getIndex().getTasks().find(t => t.file === ${JSON.stringify(TEST_FILE)} && t.content.startsWith(name));
@@ -51,7 +59,7 @@ const enter = (el, init = {}) => key(el, { key: 'Enter', code: 'Enter', keyCode:
 const escape = el => key(el, { key: 'Escape', code: 'Escape', keyCode: 27 });
 const bold = () => key(document.activeElement, { key: 'b', code: 'KeyB', keyCode: 66, metaKey: true, ctrlKey: navigator.platform.indexOf('Mac') < 0 });
 /** Type text in a field as a person does: the text, then its input event. */
-const type = (input, text) => { input.focus(); input.value = text; input.setSelectionRange(text.length, text.length); input.dispatchEvent(new InputEvent('input', { bubbles: true })); };
+const type = (input, text) => { chooseTabOf(input).focus(); input.value = text; input.setSelectionRange(text.length, text.length); input.dispatchEvent(new InputEvent('input', { bubbles: true })); };
 /** The list Obsidian shows under a field: its items' text, and the one selected. */
 const list = () => {
     const box = document.querySelector('.suggestion-container');
@@ -96,7 +104,7 @@ function cleanUp(): void {
         document.querySelectorAll('.suggestion-container').forEach(el => el.remove());
         document.querySelectorAll('.tv-overlay:not(.is-closing) .tv-overlay__close').forEach(b => b.click());
         await sleep(100);
-        hub()?.querySelector('.task-hub__form .tv-form__discard')?.click();
+        formRow(hub())?.querySelector('.tv-form__discard')?.click();
         await until(() => !hub());
         for (const name of Object.keys(R)) { R[name]?.detach(); delete R[name]; }
         plugin.menuPresenter.dismiss();
@@ -106,9 +114,6 @@ function cleanUp(): void {
 }
 
 beforeAll(() => {
-    if (!isObsidianRunning()) {
-        throw new Error('Obsidian is not running or CLI is unreachable. Start Obsidian with the Dev vault before running integration tests.');
-    }
     // Focus moves and hotkeys need the window to have the focus.
     if (process.platform === 'darwin') execFileSync('open', ['-a', 'Obsidian']);
 });
@@ -130,13 +135,13 @@ describe('a list open under a field keeps the note\'s hotkeys out', () => {
             // Opened with the focus on its panel: the field is focused after, as a click does.
             await openHub('親');
             type(nameInput(), '親 [[test-int-suggest');
-            const listed = await until(() => list()?.items.length > 0);
+            await until(() => list()?.items.length > 0);
             editor.setSelection({ line: 2, ch: 6 }, { line: 2, ch: 7 });
             bold();
             await sleep(200);
-            return JSON.stringify({ listed, line: editor.getLine(2), focused: document.activeElement === nameInput() });
+            return JSON.stringify({ line: editor.getLine(2), focused: document.activeElement === nameInput() });
         `);
-        expect(result).toEqual({ listed: true, line: '- [ ] 次', focused: true });
+        expect(result).toEqual({ line: '- [ ] 次', focused: true });
     });
 });
 
@@ -149,7 +154,7 @@ describe('a list stays on its field while the field moves', () => {
             try {
                 await openHub('親');
                 type(nameInput(), '親 [[test-int-suggest');
-                await until(() => list()?.items.length > 1);
+                await until(() => list()?.items.length > 0);
                 key(nameInput(), { key: 'ArrowDown', code: 'ArrowDown', keyCode: 40 });
                 await sleep(100);
                 const box = () => document.querySelector('.suggestion-container');
@@ -191,18 +196,42 @@ describe('a list stays on its field while the field moves', () => {
     });
 });
 
+describe('the hub\'s name: an Enter while its [[ list is open', () => {
+    it('picks the item selected and writes no name; the next Enter writes the name, the link in it', async () => {
+        await writeIndexedTestFile(TEST_FILE, NOTE);
+        const steps = run<{ picked: { name: string; listOpen: boolean; hub: boolean; line: string }; hub: boolean }>(`
+            const noteLine = async () => (await app.vault.adapter.read(${JSON.stringify(TEST_FILE)})).split('\\n')[2];
+            await openHub('次');
+            const input = nameInput();
+            type(input, '次 [[test-int-suggest');
+            await until(() => list()?.items.length > 0);
+            enter(input);
+            // Long enough for a write the Enter must not start to reach the file.
+            await sleep(500);
+            const picked = { name: input.value, listOpen: !!list(), hub: !!hub(), line: await noteLine() };
+            enter(input);
+            await until(() => rowOf('次').content !== '次');
+            return JSON.stringify({ picked, hub: !!hub() });
+        `);
+        expect(steps.picked).toMatchObject({ listOpen: false, hub: true, line: '- [ ] 次' });
+        expect(steps.picked.name).toMatch(/^次 \[\[[^\]]+\]\]$/);
+        expect(steps.hub).toBe(true);
+        expect(readTestFile(TEST_FILE).split('\n')[2]).toBe(`- [ ] ${steps.picked.name}`);
+    });
+});
+
 describe('the hub\'s tag field: Obsidian\'s list, with Obsidian\'s keys', () => {
-    it('opens its list as the field takes the focus, the first item selected; Escape closes the list and leaves the hub open', async () => {
+    it('opens its list as the empty field takes the focus, no item selected; Escape closes the list and leaves the hub open', async () => {
         await writeIndexedTestFile(TEST_FILE, NOTE);
         const result = run<Record<string, unknown>>(`
             await openHub('次', 'tags');
-            const opened = await until(() => list()?.items.length > 0);
+            await until(() => list()?.items.length > 0);
             const shown = list();
             escape(tagInput());
             await sleep(200);
-            return JSON.stringify({ opened, first: shown.items[0] === shown.selected, closed: !list(), hub: !!hub(), focused: document.activeElement === tagInput() });
+            return JSON.stringify({ items: shown.items.length > 0, selected: shown.selected, closed: !list(), hub: !!hub(), focused: document.activeElement === tagInput() });
         `);
-        expect(result).toEqual({ opened: true, first: true, closed: true, hub: true, focused: true });
+        expect(result).toEqual({ items: true, selected: null, closed: true, hub: true, focused: true });
     });
 
     it('puts the selected item in on an Enter while the list is open', async () => {
@@ -229,15 +258,15 @@ describe('the hub\'s tag field: Obsidian\'s list, with Obsidian\'s keys', () => 
         const result = run<Record<string, unknown>>(`
             await openHub('次');
             type(tagInput(), 'e2e-suggest-proj');
-            const listed = await until(() => list()?.items.length === 2);
+            await until(() => list()?.items.length === 2);
             escape(tagInput());
             await sleep(100);
             const closed = !list() && !!hub();
             enter(tagInput());
             await sleep(800);
-            return JSON.stringify({ listed, closed, tags: rowOf('次').tags });
+            return JSON.stringify({ closed, tags: rowOf('次').tags });
         `);
-        expect(result).toEqual({ listed: true, closed: true, tags: ['e2e-suggest-proj'] });
+        expect(result).toEqual({ closed: true, tags: ['e2e-suggest-proj'] });
     });
 
     it('picks nothing on an Enter an IME commits a conversion with (WebKit: keyCode 229 after the composition), and the next Enter picks', async () => {
@@ -260,7 +289,7 @@ describe('the hub\'s tag field: Obsidian\'s list, with Obsidian\'s keys', () => 
         await writeIndexedTestFile(TEST_FILE, NOTE);
         const result = run<Record<string, unknown>>(`
             await openHub('次');
-            const input = tagInput();
+            const input = chooseTabOf(tagInput());
             input.focus();
             // Chromium: the composition's input events say isComposing; the last comes after compositionend in WebKit.
             input.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
@@ -284,14 +313,12 @@ describe('the hub\'s status button', () => {
             hub().querySelector('.task-hub__status-pill').click();
             await sleep(200);
             // On macOS the menu may be the native one, outside the DOM: its items are read from the Menu.
-            const items = plugin.menuPresenter.currentMenu?.items ?? [];
+            const items = menuItems();
             const titles = items.map(i => i.titleEl?.textContent ?? '');
             const checked = items.filter(i => i.checked).map(i => i.titleEl?.textContent ?? '');
             const defs = plugin.settings.statusDefinitions;
             const done = defs.find(d => d.char === 'x');
-            const item = items[defs.indexOf(done)];
-            plugin.menuPresenter.dismiss();
-            item.callback(new MouseEvent('click'));
+            menuItem((_, i) => i === defs.indexOf(done));
             await sleep(800);
             return JSON.stringify({ titles, labels: defs.map(d => d.label || '\u00A0'), checked, todo: defs.find(d => d.char === ' ')?.label || '\u00A0', pill: hub().querySelector('.task-hub__status-pill').textContent, done: done.label });
         `);
@@ -344,7 +371,7 @@ describe('the filter\'s fields', () => {
             await until(() => popover());
             const input = popover().querySelector('.filter-popover__tag-value input');
             type(input, 'e2e-suggest-proj');
-            const listed = await until(() => list()?.items.length === 2);
+            await until(() => list()?.items.length === 2);
             const shown = list();
             escape(input);
             await sleep(200);
@@ -356,10 +383,9 @@ describe('the filter\'s fields', () => {
             const pills = [...popover().querySelectorAll('.tv-ctrl__pill')].map(p => p.textContent.trim());
             escape(document.activeElement);
             await until(() => !popover());
-            return JSON.stringify({ listed, shown, afterEscape, pills });
+            return JSON.stringify({ shown, afterEscape, pills });
         `);
         expect(result).toEqual({
-            listed: true,
             shown: { items: ['#e2e-suggest-proj-x', '#e2e-suggest-project'], selected: '#e2e-suggest-proj-x' },
             afterEscape: { list: false, popover: true },
             pills: ['#e2e-suggest-proj-x'],
@@ -384,16 +410,16 @@ describe('the Properties view\'s color picker', () => {
             R.b = await open(${JSON.stringify(NOTE_B)}, 'split');
             app.workspace.setActiveLeaf(R.b, { focus: true });
             const pickerOf = leaf => leaf.view.containerEl.querySelector('.metadata-property input[type="color"]');
-            const found = await until(() => pickerOf(R.a) && pickerOf(R.b));
+            await until(() => pickerOf(R.a) && pickerOf(R.b));
             const active = app.workspace.getActiveFile()?.path;
             const picker = pickerOf(R.a);
             picker.value = '#00ff00';
             picker.dispatchEvent(new Event('input', { bubbles: true }));
             picker.dispatchEvent(new Event('change', { bubbles: true }));
             await sleep(800);
-            return JSON.stringify({ found, active });
+            return JSON.stringify({ active });
         `);
-        expect(result).toEqual({ found: true, active: NOTE_B });
+        expect(result).toEqual({ active: NOTE_B });
         expect(readTestFile(NOTE_A)).toBe(`---\n${key}: 00ff00\n---\n本文 A\n`);
         expect(readTestFile(NOTE_B)).toBe(`---\n${key}: blue\n---\n本文 B\n`);
     });

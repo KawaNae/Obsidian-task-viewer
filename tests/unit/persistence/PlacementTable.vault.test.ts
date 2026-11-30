@@ -1,11 +1,12 @@
-import { describe, it, expect, afterEach, beforeEach } from 'vitest';
-import { editorRow } from '../../../src/services/persistence/FileLines';
+import { describe, it, expect, afterEach } from 'vitest';
+import { keyedRow } from '../../../src/services/persistence/FileLines';
 import { contentKeyOf } from '../../../src/services/core/ContentKey';
-import { Notice } from 'obsidian';
+import { Notice } from '../mocks/obsidian';
 import { openVault, type VaultSession } from '../helpers/vaultSession';
 import { t } from '../../../src/i18n';
 import { freezeDate } from '../helpers/fakeDate';
-import { DEFAULT_SETTINGS } from '../../../src/types';
+import { DEFAULT_SETTINGS, type TaskViewerSettings } from '../../../src/types';
+import { Destination } from '../../../src/services/persistence/Destination';
 import { byKey } from '../helpers/properties';
 
 // Frozen so `==> every mon` on `@2026-09-21` lands on the `@2026-09-28` these
@@ -28,10 +29,6 @@ freezeDate(new Date(2026, 8, 25, 12, 0, 0));
 const FILE = 'note.md';
 
 let live: VaultSession | undefined;
-
-beforeEach(() => {
-    Notice.messages.length = 0;
-});
 
 afterEach(() => {
     live?.dispose();
@@ -68,11 +65,16 @@ function lines(contents: Map<string, string>): string[] {
     return contents.get(FILE)!.split('\n');
 }
 
+/** The section of the heading named `heading`, as the API names one under the settings. */
+function under(heading: string, settings: TaskViewerSettings = DEFAULT_SETTINGS) {
+    return Destination.sectionNamed(heading, settings);
+}
+
 describe('the editor\'s duplicate (one line by the `copies` op, copyOf)', () => {
     it('is spelled as the row it copies, not as the sibling below it', async () => {
         const { contents, session } = await open(['# n', '- [ ] P', '\t- [ ] T', '    - [ ] V', '']);
 
-        expect(await session.ops.writeLine(FILE, editorRow(2, '\t- [ ] T', contentKeyOf(contents.get(FILE)!.split('\n'))), [{ kind: 'copies', side: 'below', lines: ['\t- [ ] T'], children: false }])).toBe(true);
+        expect(await session.ops.writeLine(FILE, keyedRow(2, '\t- [ ] T', contentKeyOf(contents.get(FILE)!.split('\n'))), [{ kind: 'copies', side: 'below', lines: ['\t- [ ] T'], children: false }])).toBe(true);
         await session.settle(FILE);
 
         expect(lines(contents)).toEqual(['# n', '- [ ] P', '\t- [ ] T', '\t- [ ] T', '    - [ ] V', '']);
@@ -83,7 +85,7 @@ describe('the editor\'s duplicate (one line by the `copies` op, copyOf)', () => 
         const { contents, session } = await open(['# n', '- [ ] P', '\t- [ ] T', '      - [ ] c', '- [ ] U', '']);
         expect(parents(session)).toEqual([['P', null], ['T', 'P'], ['c', 'T'], ['U', null]]);
 
-        expect(await session.ops.writeLine(FILE, editorRow(2, '\t- [ ] T', contentKeyOf(contents.get(FILE)!.split('\n'))), [{ kind: 'copies', side: 'below', lines: ['\t- [ ] T'], children: false }])).toBe(true);
+        expect(await session.ops.writeLine(FILE, keyedRow(2, '\t- [ ] T', contentKeyOf(contents.get(FILE)!.split('\n'))), [{ kind: 'copies', side: 'below', lines: ['\t- [ ] T'], children: false }])).toBe(true);
         await session.settle(FILE);
 
         expect(lines(contents)).toEqual(['# n', '- [ ] P', '\t- [ ] T', '      - [ ] c', '\t- [ ] T', '- [ ] U', '']);
@@ -132,11 +134,11 @@ describe('the in-place duplicate (`copies` below, copyOf)', () => {
     });
 });
 
-describe('a task created under a heading (insertUnderHeading)', () => {
+describe('a task created under a heading (putInNote in a section)', () => {
     it('goes past the paragraph under the heading, which would otherwise go on the new task', async () => {
         const { contents, session } = await open(['## H', 'some words', '- [ ] A', '']);
 
-        expect(await session.ops.createTask(FILE, '- [ ] N', 'H')).not.toBeNull();
+        expect((await session.ops.putInNote(FILE, under('H'), { line: '- [ ] N' })).written).toBe(true);
         await session.settle(FILE);
 
         expect(lines(contents)).toEqual(['## H', 'some words', '- [ ] N', '- [ ] A', '']);
@@ -152,7 +154,7 @@ describe('a task created under a heading (insertUnderHeading)', () => {
         const { contents, session } = await open([...note, '']);
         const before = contents.get(FILE)!;
 
-        expect(await session.ops.createTask(FILE, '- [ ] N', 'H')).toBeNull();
+        expect((await session.ops.putInNote(FILE, under('H'), { line: '- [ ] N' })).written).toBe(false);
         await session.settle(FILE);
 
         expect(contents.get(FILE)).toBe(before);
@@ -162,10 +164,10 @@ describe('a task created under a heading (insertUnderHeading)', () => {
 
     it('goes where the settings say: the heading at any level, its section\'s end, a heading made at their level', async () => {
         const { contents, session } = await open(['### h', '- [ ] A', '#### Sub', '- [ ] S', '']);
-        session.index.updateSettings({ ...DEFAULT_SETTINGS, sectionSide: 'end', taskHeadingLevel: 4 });
+        const settings = { ...DEFAULT_SETTINGS, sectionSide: 'end' as const, taskHeadingLevel: 4 };
 
-        expect(await session.ops.createTask(FILE, '- [ ] N', 'H')).not.toBeNull();
-        expect(await session.ops.createTask(FILE, '- [ ] M', 'Made')).not.toBeNull();
+        expect((await session.ops.putInNote(FILE, under('H', settings), { line: '- [ ] N' })).written).toBe(true);
+        expect((await session.ops.putInNote(FILE, under('Made', settings), { line: '- [ ] M' })).written).toBe(true);
         await session.settle(FILE);
 
         expect(lines(contents)).toEqual(['### h', '- [ ] A', '- [ ] N', '#### Sub', '- [ ] S', '', '#### Made', '- [ ] M', '']);
@@ -175,7 +177,7 @@ describe('a task created under a heading (insertUnderHeading)', () => {
         const { contents, session } = await open(['## H', '- [ ] A', '### h', '']);
         const before = contents.get(FILE)!;
 
-        expect(await session.ops.createTask(FILE, '- [ ] N', 'H')).toBeNull();
+        expect((await session.ops.putInNote(FILE, under('H'), { line: '- [ ] N' })).written).toBe(false);
         await session.settle(FILE);
 
         expect(contents.get(FILE)).toBe(before);
@@ -187,7 +189,7 @@ describe('a task created under a heading (insertUnderHeading)', () => {
             live?.dispose();
             const { contents, session } = await open(note);
 
-            expect(await session.ops.createTask(FILE, '- [ ] N', 'H')).not.toBeNull();
+            expect((await session.ops.putInNote(FILE, under('H'), { line: '- [ ] N' })).written).toBe(true);
             await session.settle(FILE);
 
             expect(lines(contents).slice(-3)).toEqual(['## H', '- [ ] N', '']);
@@ -266,7 +268,7 @@ describe('a sibling (insertSiblingAfterTask, afterSubtree and afterCompletedRun)
         const { contents, session } = await open(['# n', '1. [ ] T', '  - [ ] U', '']);
         expect(parents(session)).toEqual([['T', null], ['U', null]]);
 
-        expect((await session.ops.insertLine(only(session, 'T').id, '- [x] rec', 'afterSubtree')).written).toBe(true);
+        expect((await session.ops.insertLine(only(session, 'T').id, { line: '- [x] rec' }, 'afterSubtree')).written).toBe(true);
         await session.settle(FILE);
 
         expect(lines(contents)).toEqual(['# n', '1. [ ] T', '  - [x] rec', '  - [ ] U', '']);
@@ -276,7 +278,7 @@ describe('a sibling (insertSiblingAfterTask, afterSubtree and afterCompletedRun)
     it('goes past the completed run, at the indentation of the last of it', async () => {
         const { contents, session } = await open(['# n', '- [ ] P', '\t- [ ] T', '    - [x] r1', '\t\t- note', '- [ ] U', '']);
 
-        expect((await session.ops.insertLine(only(session, 'T').id, '- [x] r2', 'afterCompletedRun')).written).toBe(true);
+        expect((await session.ops.insertLine(only(session, 'T').id, { line: '- [x] r2' }, 'afterCompletedRun')).written).toBe(true);
         await session.settle(FILE);
 
         expect(lines(contents)).toEqual(['# n', '- [ ] P', '\t- [ ] T', '    - [x] r1', '\t\t- note', '    - [x] r2', '- [ ] U', '']);
@@ -286,7 +288,7 @@ describe('a sibling (insertSiblingAfterTask, afterSubtree and afterCompletedRun)
     it('goes above a fence at the top that never closes, which ends the row', async () => {
         const { contents, session } = await open(['# n', '- [ ] T', '```', 'x', '']);
 
-        expect((await session.ops.insertLine(only(session, 'T').id, '- [x] rec', 'afterSubtree')).written).toBe(true);
+        expect((await session.ops.insertLine(only(session, 'T').id, { line: '- [x] rec' }, 'afterSubtree')).written).toBe(true);
         await session.settle(FILE);
 
         // T's subtree is its own line (the fence at column 0 ends T): the
@@ -302,7 +304,7 @@ describe('siblings spelled at different columns', () => {
         const { contents, session } = await open(['# n', '- [ ] P', '    - [x] T', '  - [x] U', '    - [ ] c', '']);
         expect(parents(session)).toEqual([['P', null], ['T', 'P'], ['U', 'P'], ['c', 'U']]);
 
-        expect((await session.ops.insertLine(only(session, 'T').id, '- [x] N', 'afterCompletedRun')).written).toBe(true);
+        expect((await session.ops.insertLine(only(session, 'T').id, { line: '- [x] N' }, 'afterCompletedRun')).written).toBe(true);
         await session.settle(FILE);
 
         expect(lines(contents)).toEqual(['# n', '- [ ] P', '    - [x] T', '  - [x] U', '    - [ ] c', '  - [x] N', '']);
@@ -325,7 +327,7 @@ describe('text past a blank line that a line put above would take in', () => {
     it('puts a first child past the task\'s code below a blank line', async () => {
         const { contents, session } = await open(['# n', '- [ ] T', '', '\t\tcode', '- [ ] U', '']);
 
-        expect((await session.ops.insertLine(only(session, 'T').id, '- [ ] c', 'firstChild')).written).toBe(true);
+        expect((await session.ops.insertLine(only(session, 'T').id, { line: '- [ ] c' }, 'firstChild')).written).toBe(true);
         await session.settle(FILE);
 
         expect(lines(contents)).toEqual(['# n', '- [ ] T', '', '\t\tcode', '    - [ ] c', '- [ ] U', '']);
@@ -335,7 +337,7 @@ describe('text past a blank line that a line put above would take in', () => {
     it('puts a line under a heading past the code below a blank line', async () => {
         const { contents, session } = await open(['## H', '', '    code', '- [ ] A', '']);
 
-        expect(await session.ops.createTask(FILE, '- [ ] N', 'H')).not.toBeNull();
+        expect((await session.ops.putInNote(FILE, under('H'), { line: '- [ ] N' })).written).toBe(true);
         await session.settle(FILE);
 
         expect(lines(contents)).toEqual(['## H', '', '    code', '- [ ] N', '- [ ] A', '']);
@@ -354,7 +356,7 @@ describe('text past a blank line that a line put above would take in', () => {
     it('stops before a blank line past which the text is shallower than the line put', async () => {
         const { contents, session } = await open(['# n', '- [ ] T', '', '  para', '']);
 
-        expect((await session.ops.insertLine(only(session, 'T').id, '- [ ] c', 'firstChild')).written).toBe(true);
+        expect((await session.ops.insertLine(only(session, 'T').id, { line: '- [ ] c' }, 'firstChild')).written).toBe(true);
         await session.settle(FILE);
 
         // The file's unit is four spaces (its first indented line).
@@ -366,7 +368,7 @@ describe('a first child (insertLine, firstChild)', () => {
     it('goes below the task, before its children, in an indented fence\'s item', async () => {
         const { contents, session } = await open(['# n', '- [ ] P', '  - [ ] T', '    ```', '    x', '    ```', '- [ ] U', '']);
 
-        expect((await session.ops.insertLine(only(session, 'T').id, '- [ ] c', 'firstChild')).written).toBe(true);
+        expect((await session.ops.insertLine(only(session, 'T').id, { line: '- [ ] c' }, 'firstChild')).written).toBe(true);
         await session.settle(FILE);
 
         // No child item to copy: a level under T spelled as T stands under P
@@ -376,13 +378,13 @@ describe('a first child (insertLine, firstChild)', () => {
     });
 });
 
-describe('an append (createTask without a heading, at the end)', () => {
+describe('an append (putInNote at the end)', () => {
     it('goes past the frontmatter of a note that is only frontmatter, and into an empty note', async () => {
         for (const note of [['---', 'a: 1', '---', ''], ['']]) {
             live?.dispose();
             const { contents, session } = await open(note);
 
-            expect(await session.ops.createTask(FILE, '- [ ] N')).not.toBeNull();
+            expect((await session.ops.putInNote(FILE, 'end', { line: '- [ ] N' })).written).toBe(true);
             await session.settle(FILE);
 
             expect(lines(contents).slice(-2)).toEqual(['- [ ] N', '']);
@@ -394,7 +396,7 @@ describe('an append (createTask without a heading, at the end)', () => {
         const { contents, session } = await open(['- [ ] A', '```', 'code', '']);
         const before = contents.get(FILE);
 
-        expect(await session.ops.createTask(FILE, '- [ ] N')).toBeNull();
+        expect((await session.ops.putInNote(FILE, 'end', { line: '- [ ] N' })).written).toBe(false);
         await session.settle(FILE);
 
         expect(contents.get(FILE)).toBe(before);
@@ -445,7 +447,7 @@ describe('the two readings made CommonMark\'s: a quote after an item, an ordered
     it('puts a child of a task a quote ends above the quote', async () => {
         const { contents, session } = await open(QUOTE);
 
-        expect((await session.ops.insertLine(only(session, 'T').id, '- [ ] n', 'firstChild')).written).toBe(true);
+        expect((await session.ops.insertLine(only(session, 'T').id, { line: '- [ ] n' }, 'firstChild')).written).toBe(true);
         await session.settle(FILE);
 
         expect(lines(contents)).toEqual(['# n', '- [ ] T', '    - [ ] n', '> quote', '  - [ ] c', '']);
@@ -466,7 +468,7 @@ describe('the two readings made CommonMark\'s: a quote after an item, an ordered
     it('puts a child of a task whose empty child item a quote follows past the empty item, above the quote', async () => {
         const { contents, session } = await open(['# n', '- [ ] t2', '  -', '> text', '  -  [ ] t8', '']);
 
-        expect((await session.ops.insertLine(only(session, 't2').id, '- [ ] n', 'firstChild')).written).toBe(true);
+        expect((await session.ops.insertLine(only(session, 't2').id, { line: '- [ ] n' }, 'firstChild')).written).toBe(true);
         await session.settle(FILE);
 
         expect(lines(contents)).toEqual(['# n', '- [ ] t2', '  -', '    - [ ] n', '> text', '  -  [ ] t8', '']);
@@ -487,7 +489,7 @@ describe('the two readings made CommonMark\'s: a quote after an item, an ordered
         // it, where P's text has ended.
         const { contents, session } = await open(ORDERED);
 
-        expect((await session.ops.insertLine(only(session, 'P').id, '- [ ] f', 'firstChild')).written).toBe(true);
+        expect((await session.ops.insertLine(only(session, 'P').id, { line: '- [ ] f' }, 'firstChild')).written).toBe(true);
         await session.settle(FILE);
 
         expect(lines(contents)).toEqual(['# n', '- [ ] P', '  2. [ ] T', '  - [ ] f', '  - [ ] c', '']);
@@ -503,7 +505,7 @@ describe('the two readings made CommonMark\'s: a quote after an item, an ordered
         it('puts a first child', async () => {
             const { contents, session } = await open(NOTE);
 
-            expect((await session.ops.insertLine(only(session, 'T').id, '- [ ] f', 'firstChild')).written).toBe(true);
+            expect((await session.ops.insertLine(only(session, 'T').id, { line: '- [ ] f' }, 'firstChild')).written).toBe(true);
             await session.settle(FILE);
 
             expect(lines(contents)).toEqual(['# n', '- [ ] T', tail, '    - [ ] f', '- [ ] V', '']);

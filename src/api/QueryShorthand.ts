@@ -79,10 +79,35 @@ function periodConditions(params: WindowParams): FilterCondition[] {
     return value === undefined ? [] : [{ property: 'period', operator: 'overlaps', value }];
 }
 
-function normalizeStringArray(value: string | string[] | undefined, stripHash = false): string[] {
+/**
+ * A status param's word: `none` is the space, the status of a task not done;
+ * anything else is the status as written. The one reading of it, for
+ * `create`'s and `update`'s status and a query's.
+ */
+export function readStatusParam(value: string): string {
+    return value === 'none' ? ' ' : value;
+}
+
+/** A list param's pieces: a string cut at its commas, or an array's items. */
+function piecesOf(value: string | string[] | undefined): string[] {
     if (!value) return [];
-    const arr = typeof value === 'string' ? value.split(',') : value;
-    return arr.map(s => { let v = s.trim(); if (stripHash) v = v.replace(/^#/, ''); return v; }).filter(Boolean);
+    return typeof value === 'string' ? value.split(',') : value;
+}
+
+function normalizeStringArray(value: string | string[] | undefined, stripHash = false): string[] {
+    return piecesOf(value).map(s => { let v = s.trim(); if (stripHash) v = v.replace(/^#/, ''); return v; }).filter(Boolean);
+}
+
+/**
+ * A query's statuses. A piece of one character is a status as it stands, so
+ * a space names the tasks not done; a longer one is trimmed (`x, -`), and one
+ * left empty is dropped. Each is then read as a status param (`none`).
+ */
+function statusesOf(value: string | string[] | undefined): string[] {
+    return piecesOf(value)
+        .map(s => s.length === 1 ? s : s.trim())
+        .filter(Boolean)
+        .map(readStatusParam);
 }
 
 function simpleConditions(params: SimpleFilterParams): FilterCondition[] {
@@ -93,7 +118,7 @@ function simpleConditions(params: SimpleFilterParams): FilterCondition[] {
         conditions.push({ property: 'file', operator: 'includes', value: [file] });
     }
 
-    const statusArr = normalizeStringArray(params.status);
+    const statusArr = statusesOf(params.status);
     if (statusArr.length > 0) {
         conditions.push({ property: 'status', operator: 'includes', value: statusArr });
     }

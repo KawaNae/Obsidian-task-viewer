@@ -1,5 +1,5 @@
 /**
- * What a card's top right says, in the running Dev vault: the dates the note
+ * What a card's top right says, in the running E2E vault: the dates the note
  * states, as written (the line's, and what its section gives it), never a
  * value the rules fill in. A pinned list and a Kanban cell show the fields
  * of their display label; Timeline, Calendar's cards of a day and Schedule
@@ -15,15 +15,15 @@
  * whole or not at all, and the end shows exactly when it fits.
  *
  * Prerequisites:
- *   - Obsidian is running with the Dev vault open, with the current build
- *     loaded (`npm run build`, then reload the plugin)
+ *   - Obsidian is running with the E2E vault open, with the current build
+ *     loaded (the preflight builds it into the vault)
  *
  * Run:  npx vitest run --config vitest.config.e2e.ts tests/integration/views/top-right.test.ts
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { isObsidianRunning } from '../helpers/cli-helper';
-import { deleteTestFile, waitForFileDeindexed, writeIndexedTestFile } from '../helpers/test-file-manager';
+import { deleteTestFile, writeIndexedTestFile } from '../helpers/test-file-manager';
 import { PRELUDE, SETTLE_MS, addDays, closeViews, ev, openView, setViewState } from '../helpers/view-helper';
+import { waitForFileDeindexed } from '../helpers/waits';
 
 const FILE = 'test-int-top-right.md';
 const DAY = '2027-04-14';
@@ -74,10 +74,7 @@ function list(id: string, fields: string[]) {
 }
 
 beforeAll(async () => {
-    if (!isObsidianRunning()) {
-        throw new Error('Obsidian is not running or CLI is unreachable. Start Obsidian with the Dev vault before running integration tests.');
-    }
-    expect(await writeIndexedTestFile(FILE, NOTE)).toBe(true);
+    await writeIndexedTestFile(FILE, NOTE);
 });
 
 afterAll(async () => {
@@ -237,11 +234,18 @@ describe('the end shows whenever it fits, and never cut', () => {
         fits('tr-fit-cal', null);
     });
 
-    it('in Schedule, beside another card and not', () => {
+    it('in Schedule, beside another card, until the half it has is too narrow', () => {
         openView('tr-fit-sc', 'schedule-view', { date: DAY });
-        // At 300 px tr-1011 shares its hour with tr-at10, in half of it.
-        const seen = [null, 300].map(w => expectFits(fits('tr-fit-sc', w), 'tr-1011')[0]);
-        expect(seen).toEqual([true, false]);
+        // tr-1011 shares its hour with tr-at10, in half of the content. The width
+        // at which that half no longer holds 10:00>11:00 goes with the font, so the
+        // content is narrowed step by step until the end is gone, not to one width.
+        const seen = [expectFits(fits('tr-fit-sc', null), 'tr-1011')[0]];
+        for (let width = 400; width >= 200 && seen[seen.length - 1]; width -= 50) {
+            seen.push(expectFits(fits('tr-fit-sc', width), 'tr-1011')[0]);
+        }
+        expect(seen[0]).toBe(true);
+        expect(seen[seen.length - 1], JSON.stringify(seen)).toBe(false);
+        fits('tr-fit-sc', null);
     });
 
     it("in a Kanban cell, whose fields after the times go whole with the end", () => {

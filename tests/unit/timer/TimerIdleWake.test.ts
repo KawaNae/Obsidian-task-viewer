@@ -32,8 +32,7 @@ function build(records = true) {
         releaseAnchors: async () => { },
         extendRunningSession: async () => undefined,
     } as unknown as TimerRecorder;
-    const content = { flush: async () => true, discard: () => { }, release: () => { } };
-    const lifecycle = new TimerLifecycle({ board, runtime: new TimerRuntime(), recorder, content, renderTimes: () => { } });
+    const lifecycle = new TimerLifecycle({ board, runtime: new TimerRuntime(), recorder, renderTimes: () => { } });
     return { board, lifecycle };
 }
 
@@ -55,7 +54,6 @@ function countup(board: TimerBoard, running = true): TimerState {
         opening: null,
         recorded: { seconds: running ? 0 : 60, count: running ? 0 : 1 },
         priorStartMs: null,
-        draft: null,
         expanded: true,
     };
     board.add(timer);
@@ -91,8 +89,8 @@ describe('the suggestion comes up when nothing runs', () => {
 
     it('comes up when a running timer is thrown away', async () => {
         const running = countup(h.board);
-        expect(h.lifecycle.close(running, true)).toBe('closing');
-        await vi.waitFor(() => expect(h.board.has(running)).toBe(false));
+        await h.lifecycle.close(running);
+        expect(h.board.has(running)).toBe(false);
         expect(h.board.idle).not.toBeNull();
     });
 

@@ -1,6 +1,6 @@
 /**
  * The markdown frames of Timeline's and Calendar's sidebar, in the running
- * Dev vault: a frame the view's state holds (`kind: 'markdown'`, a link to a
+ * E2E vault: a frame the view's state holds (`kind: 'markdown'`, a link to a
  * heading of a note, or to the whole note) drawn under a header row as the
  * section's cards, one for the lines under the section's own heading and
  * one for each heading nested one level in it, kept across the panel's
@@ -11,15 +11,19 @@
  * while its frame is folded, and one renamed before the panel draws the
  * frame just added (the window's animation frames held meanwhile); a save
  * of the settings that moves the visual day; the checkboxes of a body,
- * which do not toggle, but for those of a Dataview query; and a body wider
+ * which write their line of the note, but for those of an embedded note,
+ * which write nothing and say so, and those of a Dataview query, which are
+ * Dataview's; and a body wider
  * than the sidebar, whose long URL wraps and whose wide table scrolls
- * inside it; and a body's headings, sized and spaced for the card.
+ * inside it; and a body's headings, sized and spaced for the card. Then a
+ * view opened in a leaf made apart from the workspace, whose frame reads
+ * its note there and renders it once the leaf is put into the workspace.
  *
  * The frames are put into the view's state as the workspace hands it over
  * (`openView`); what they show is read from their DOM, and what the view
  * keeps from `getState` (`sidebar`, `sidebarCollapsed`, `maskMode`). Whether a card's
  * markdown was rendered anew is told by a mark put on its element: an
- * element made anew does not have it. The notes are the test's own, under `SyncIgnore/`, and
+ * element made anew does not have it. The notes are the test's own, named with its prefix, and
  * are written, renamed and deleted through the vault, as Obsidian does it.
  *
  * The last part asks Obsidian itself which heading a link names: it renders
@@ -28,22 +32,24 @@
  * frame of the same link shows.
  *
  * Prerequisites:
- *   - Obsidian is running with the Dev vault open, with the current build
- *     loaded (`npm run build`, then reload the plugin)
+ *   - Obsidian is running with the E2E vault open, with the current build
+ *     loaded (the preflight builds it into the vault)
  *   - Dataview enabled in the vault, for its task list in a body
  *
  * Run:  npx vitest run --config vitest.config.e2e.ts tests/integration/views/markdown-frames.test.ts
  */
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { isObsidianRunning } from '../helpers/cli-helper';
-import { deleteTestFile, waitForFileDeindexed, writeIndexedTestFile } from '../helpers/test-file-manager';
+import { describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest';
+import { createTeardown } from '../helpers/teardown';
+import { deleteTestFile, writeIndexedTestFile } from '../helpers/test-file-manager';
+import { requireDataview } from '../helpers/prerequisites';
 import { deleteNotesUnder, frameLinks as links, framesOf, kept, notesUnder, readFrames, styles, texts, type Reading } from '../helpers/markdown-frames';
 import {
-    PRELUDE, SETTLE_MS, closeViews, ev, openView, overrideSettings, readSettings, restartView, tr, visualDay, type HeldSettings,
+    PRELUDE, SETTLE_MS, VIEW_BODY, closeViews, ev, frames, openView, overrideSettings, readSettings, restartView, tr, visualDay,
 } from '../helpers/view-helper';
+import { UNTIL, waitForFileDeindexed } from '../helpers/waits';
 
 /** Every note of the test is under this: nothing else is written to or deleted. */
-const PREFIX = 'SyncIgnore/test-int-mdframes';
+const PREFIX = 'test-int-mdframes';
 const TASKS = `${PREFIX}-tasks.md`;
 const TAG = 'tvmdframes';
 
@@ -148,32 +154,19 @@ const LIST = {
     applyViewFilter: false,
 };
 
-let held: HeldSettings<'reuseExistingTab'>;
+const teardown = createTeardown();
 
 beforeAll(async () => {
-    if (!isObsidianRunning()) {
-        throw new Error('Obsidian is not running or CLI is unreachable. Start Obsidian with the Dev vault before running integration tests.');
-    }
-    // The stylesheet of a build that draws markdown frames marks the panel's element.
-    const live = ev<boolean>(`(() => {
-        const probe = document.body.createDiv('tv-sidebar__frames');
-        const styled = getComputedStyle(probe).getPropertyValue('--tv-sidebar-frames-styled') !== '';
-        probe.remove();
-        return styled;
-    })()`);
-    if (!live) throw new Error('The Dev vault runs an older build: run `npm run build` and reload the plugin.');
     deleteNotes();
-    held = overrideSettings({ reuseExistingTab: true });
-    expect(await writeIndexedTestFile(TASKS, tasksNote(1))).toBe(true);
+    teardown.add('delete the notes', deleteNotes);
+    const held = overrideSettings({ reuseExistingTab: true });
+    teardown.add('put the settings back', () => held.restore());
+    teardown.add('delete the note of tasks', async () => { deleteTestFile(TASKS); await waitForFileDeindexed(TASKS); });
+    teardown.add('close the views', closeViews);
+    await writeIndexedTestFile(TASKS, tasksNote(1));
 });
 
-afterAll(async () => {
-    await closeViews();
-    held?.restore();
-    deleteTestFile(TASKS);
-    await waitForFileDeindexed(TASKS);
-    deleteNotes();
-});
+afterAll(() => teardown.run());
 
 describe.each([
     ['Timeline', 'timeline-view', 'tl'],
@@ -187,7 +180,7 @@ describe.each([
     const write = (parts: NoteParts = {}) => `await writeNote(${JSON.stringify(`${NOTE}.md`)}, ${JSON.stringify(note(parts))});`;
 
     beforeAll(async () => {
-        expect(await writeIndexedTestFile(TASKS, tasksNote(1))).toBe(true);
+        await writeIndexedTestFile(TASKS, tasksNote(1));
         ev(`(async () => { ${NOTES} ${write()} return JSON.stringify(true); })()`);
         openView(name, type, {
             showSidebar: true,
@@ -254,7 +247,7 @@ describe.each([
 
     it('keeps every body as it is when the tasks change and the panel draws its lists anew', async () => {
         op(name, 'mark();', 0);
-        expect(await writeIndexedTestFile(TASKS, tasksNote(2))).toBe(true);
+        await writeIndexedTestFile(TASKS, tasksNote(2));
         const r = op(name, '');
         expect(r.listCount).toBe(2);
         expect([kept(r.frames.memo), kept(r.frames.whole), kept(r.frames.plain)]).toEqual([[true, true], [true, true, true], [true]]);
@@ -653,7 +646,7 @@ describe.each([
                 v.update({ sidebar: [...(v.state.sidebar ?? []), { kind: 'markdown', id: 'added', link: ${JSON.stringify(`${ADDED}#Memo`)} }] }, { draw: false });
                 // Its note is read meanwhile; its element, in no document yet, is reached through the panel.
                 await wait(300);
-                const root = v.sidebarFrames.markdown.elementOf('added');
+                const root = v.viewSidebar.frames.markdown.elementOf('added');
                 const before = { connected: root.isConnected, body: !!root.querySelector('.markdown-frame__content') };
                 await renameNote(${JSON.stringify(`${ADDED}.md`)}, ${JSON.stringify(`${ADDED}-moved.md`)});
                 return JSON.stringify({ before, atRename, frames: heldCount });
@@ -791,8 +784,7 @@ describe("Timeline's markdown frame of a section whose headings hold Dataview bl
     }
 
     beforeAll(() => {
-        const dataview = ev<boolean>(`(() => JSON.stringify(!!app.plugins.plugins.dataview?.settings.enableDataviewJs))()`);
-        if (!dataview) throw new Error('Dataview, with DataviewJS, is not enabled in the Dev vault');
+        requireDataview({ js: true });
         ev(`(async () => { ${NOTES} ${write()} return JSON.stringify(true); })()`);
         openView(name, 'timeline-view', {
             showSidebar: true,
@@ -898,42 +890,70 @@ describe.each([
         openView(name, type, { showSidebar: true, sidebar: [{ kind: 'markdown', id: 'boxes', link: BOXES }] });
     });
 
+    // A click that writes a line leaves the note so; the next test starts
+    // from the note as it was.
+    afterEach(() => {
+        ev(`(async () => {
+            ${names(name)}
+            await writeNote(${JSON.stringify(`${BOXES}.md`)}, ${JSON.stringify(BOXES_NOTE)});
+            await wait(${SETTLE_MS});
+            return JSON.stringify(true);
+        })()`);
+    });
+
     /**
      * Click the checkbox of the body of the frame whose task's text is
-     * `text`, found anew; give whether it is checked right after the click
-     * and the notes as they are once the click has been answered.
+     * `text`, found anew; give whether it is checked right after the click,
+     * the notes as they are once the click has been answered, whether the
+     * checkbox found again then is checked, and the notices the click
+     * brought.
      */
-    function clickBox(text: string, settleMs = SETTLE_MS): { found: boolean; checked: boolean | null; notes: Record<string, string> } {
+    function clickBox(text: string, settleMs = SETTLE_MS): { found: boolean; checked: boolean | null; notes: Record<string, string>; checkedAfter: boolean | null; notices: string[] } {
         return ev(`(async () => {
             ${names(name)}
             const box = () => [...bodyOf('boxes').querySelectorAll('input.task-list-item-checkbox')]
                 .find(b => b.closest('li')?.textContent.includes(${JSON.stringify(text)}));
             // A query is drawn by its plugin some time after the body.
             for (let i = 0; i < 50 && !box(); i++) await wait(100);
+            const seen = new Set(document.querySelectorAll('.notice'));
             const b = box();
             let checked = null;
             if (b) { b.click(); checked = b.checked; }
             await wait(${settleMs});
             const notes = {};
             for (const path of ${JSON.stringify([`${BOXES}.md`, `${EMBEDDED}.md`, `${QUERIED}.md`])}) notes[path] = await app.vault.read(noteAt(path));
-            return JSON.stringify({ found: !!b, checked, notes });
+            const notices = [...document.querySelectorAll('.notice')].filter(n => !seen.has(n)).map(n => n.textContent);
+            return JSON.stringify({ found: !!b, checked, notes, checkedAfter: box()?.checked ?? null, notices });
         })()`);
     }
 
     it.each([
-        ['the body\'s markdown', 'box in the body'],
-        ['a callout', 'box in a callout'],
-        ['a note embedded in the body', 'box in an embed'],
-    ])('does not toggle a checkbox of %s, and leaves the notes as they are', (_where, text) => {
+        ['the body\'s markdown', 'box in the body', '- [ ] box in the body', '- [x] box in the body'],
+        ['a callout', 'box in a callout', '> - [ ] box in a callout', '> - [x] box in a callout'],
+    ])('writes the line of a checkbox of %s done, the checkbox left as it is until the card is drawn anew', (_where, text, line, done) => {
         const r = clickBox(text);
         expect(r.found).toBe(true);
         expect(r.checked).toBe(false);
+        expect(r.notes).toEqual({
+            [`${BOXES}.md`]: BOXES_NOTE.replace(line, done),
+            [`${EMBEDDED}.md`]: EMBEDDED_NOTE,
+            [`${QUERIED}.md`]: QUERIED_NOTE,
+        });
+        expect(r.checkedAfter).toBe(true);
+        expect(r.notices).toEqual([]);
+    });
+
+    it("writes nothing for a checkbox of a note embedded in the body, leaves it as it is, and says it is the embedded note's", () => {
+        const r = clickBox('box in an embed');
+        expect(r.found).toBe(true);
+        expect(r.checked).toBe(false);
         expect(r.notes).toEqual({ [`${BOXES}.md`]: BOXES_NOTE, [`${EMBEDDED}.md`]: EMBEDDED_NOTE, [`${QUERIED}.md`]: QUERIED_NOTE });
+        expect(r.checkedAfter).toBe(false);
+        expect(r.notices).toEqual([tr('sidebar.checkboxEmbedded')]);
     });
 
     it('leaves a checkbox of a Dataview task list to Dataview, which writes the note on each click', () => {
-        const dataview = ev<boolean>(`(() => JSON.stringify(!!app.plugins.plugins.dataview))()`);
-        if (!dataview) throw new Error('Dataview is not enabled in the Dev vault');
+        requireDataview();
         const line = (r: { notes: Record<string, string> }) => r.notes[`${QUERIED}.md`].split('\n')[0];
 
         // Dataview refreshes its lists an interval after a note changed. The
@@ -1312,5 +1332,69 @@ describe('the heading a link names', () => {
         expect(embeds).toEqual({ '#Top': 'm01 m02 m03', '#first line second line': null, '#After': 'm03' });
         // The outline reads them as a heading of the first level, which ends the section above.
         expect(frames).toEqual({ '#Top': 'm01', '#first line second line': 'm02 m03', '#After': 'm03' });
+    });
+});
+
+describe.each([
+    ['timeline-view'],
+    ['calendar-view'],
+])('%s: a markdown frame of a view opened in no document', (type) => {
+    const name = `mf-apart-${type}`;
+    const path = `${PREFIX}-apart.md`;
+    const link = `${PREFIX}-apart#Memo`;
+
+    it('waits there with its note read, and is rendered once the leaf is put into the workspace, the view not drawn again', () => {
+        // The leaf is made apart from the workspace and opens the view there;
+        // the frame reads its note, and has nothing rendered while its panel
+        // is in no document.
+        const waited = ev<{ connected: boolean; cards: number; rendered: number }>(`(async () => {
+            ${PRELUDE}
+            ${UNTIL}
+            ${NOTES}
+            await writeNote(${JSON.stringify(path)}, ${JSON.stringify('## Memo\n\nmemo apart\n')});
+            const Leaf = app.workspace.getLeaf('tab').constructor;
+            const leaf = new Leaf(app);
+            window.__tvApartLeaf = leaf;
+            await leaf.setViewState({ type: ${JSON.stringify(type)}, state: {
+                showSidebar: true,
+                sidebar: [{ kind: 'markdown', id: 'apart', link: ${JSON.stringify(link)} }],
+            } });
+            const el = leaf.view.contentEl;
+            await until(() => el.querySelector('.markdown-frame[data-frame-id="apart"] .markdown-frame__card'), 5000, 'the frame read its note');
+            ${frames(3)}
+            return JSON.stringify({
+                connected: el.isConnected,
+                cards: el.querySelectorAll('.markdown-frame__card').length,
+                rendered: el.querySelectorAll('.markdown-frame__content').length,
+            });
+        })()`);
+        expect(waited).toEqual({ connected: false, cards: 1, rendered: 0 });
+
+        // The leaf goes into a group of tabs, in the place of a tab made for
+        // it, with the view's body marked: a draw of the view makes it anew.
+        const shown = ev<{ text: string | null; width: number; drawn: boolean }>(`(async () => {
+            ${PRELUDE}
+            ${UNTIL}
+            const leaf = window.__tvApartLeaf;
+            delete window.__tvApartLeaf;
+            const el = leaf.view.contentEl;
+            el.querySelector(${JSON.stringify(VIEW_BODY[type])}).dataset.tvRedrawMark = '1';
+            const tab = app.workspace.getLeaf('tab');
+            const tabs = tab.parent;
+            tabs.insertChild(tabs.children.indexOf(tab), leaf);
+            tab.detach();
+            R[${JSON.stringify(name)}] = leaf;
+            app.workspace.setActiveLeaf(leaf);
+            await until(() => el.querySelector('.markdown-frame__content'), 3000, 'the frame rendered its note');
+            const body = el.querySelector('.markdown-frame__content');
+            return JSON.stringify({
+                text: body.textContent.replace(/\s+/g, ' ').trim(),
+                width: Math.round(body.getBoundingClientRect().width),
+                drawn: !el.querySelector('[data-tv-redraw-mark]'),
+            });
+        })()`);
+        expect(shown.text).toBe('memo apart');
+        expect(shown.width).toBeGreaterThan(0);
+        expect(shown.drawn).toBe(false);
     });
 });

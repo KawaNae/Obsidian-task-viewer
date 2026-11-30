@@ -110,6 +110,22 @@ export class TaskStyling {
     }
 
     /**
+     * Marks a card nothing is done on (`RenderOptions.rows`), and makes it
+     * inert (`inert`): its checkboxes and links take no press, and no focus,
+     * so the keyboard reaches none of them either, a Space ticking a box
+     * with nothing written.
+     */
+    static applyInert(el: HTMLElement, inert: boolean): void {
+        if (inert) {
+            el.dataset.inert = 'true';
+            el.setAttribute('inert', '');
+        } else {
+            delete el.dataset.inert;
+            el.removeAttribute('inert');
+        }
+    }
+
+    /**
      * Applies split-segment variant classes from a DisplayTask's split flags.
      * Time-axis views (Timeline / Schedule) split a task across day boundaries
      * and call this; grid views (AllDay / Calendar) use their own multi-day bar

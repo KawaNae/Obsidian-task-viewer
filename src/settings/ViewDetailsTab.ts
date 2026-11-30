@@ -1,9 +1,10 @@
 import { Setting } from 'obsidian';
 import type { PluginContext } from '../PluginContext';
 import { t } from '../i18n';
-import type { TaskViewerSettings } from '../types';
+import { TIMELINE_OVERLAP_MODES, type TaskViewerSettings, type TimelineOverlapMode } from '../types';
 import { SETTINGS_SCHEMA } from './SettingsSchema';
 import type { SettingFields } from './SettingFields';
+import { OVERLAP_MODE_LABEL } from './TimelineOverlapModeLabel';
 
 type CountKey = 'pastDaysToShow' | 'pomodoroWorkMinutes' | 'pomodoroBreakMinutes' | 'pinnedListPageSize';
 
@@ -65,6 +66,19 @@ export function render(el: HTMLElement, plugin: PluginContext, fields: SettingFi
                 plugin.settings.showTimeline = value;
                 await plugin.saveSettings();
             }));
+
+    new Setting(el)
+        .setName(t('settings.views.overlapMode'))
+        .setDesc(t('settings.views.overlapModeDesc'))
+        .addDropdown(dropdown => {
+            for (const mode of TIMELINE_OVERLAP_MODES) dropdown.addOption(mode, OVERLAP_MODE_LABEL[mode]());
+            dropdown
+                .setValue(plugin.settings.overlapMode)
+                .onChange(async (value) => {
+                    plugin.settings.overlapMode = value as TimelineOverlapMode;
+                    await plugin.saveSettings();
+                });
+        });
 
     new Setting(el)
         .setName(t('settings.views.showWeekRow'))

@@ -14,6 +14,7 @@ const api = app.plugins.plugins['obsidian-task-viewer'].api;
 ## パラメータの規則
 
 - 問い合わせの引数は、どれも FilterState の条件を1つ足す略記です。`date` は `period overlaps <date>`、`from`/`to` は `period overlaps { from, to }`、単純フィルタ（`tag`、`status` ほか）はそれぞれの条件です。`filter`、`filterFile` とあわせて全て「かつ」で重なり、全てを満たすタスクを返します
+- `status`、`tag`、`color`、`type` は、配列のほかにカンマ区切りの文字列も受けます（`status: 'x,-'` は `['x', '-']` と同じ）
 - `start`/`end`/`due` は作成と更新ではタスク自身のフィールドです。問い合わせの `due` は `due equals <date>` で、窓ではありません
 - 未知のパラメータキーはエラーになります（近いキー名の候補を提示します）。サイレントに無視されることはありません
 - 必須のパラメータが無いか空文字列なら、`Missing required parameter: id` のエラーになります
@@ -42,15 +43,16 @@ const api = app.plugins.plugins['obsidian-task-viewer'].api;
 
 ### エラー
 
-メソッドは `TaskApiError` を投げます。
+メソッドは `TaskApiError` を投げます。このクラスは外から import できないので、`e.name === 'TaskApiError'` で見分けます。
 
 - `message` は理由の文に `— See api.help() for reference` を付けたものです。`rawMessage` はその前の文だけです
-- パラメータについてのエラーは、`param` にそのキーを持ちます（例: `{ param: 'dayOffset' }`）
+- 値の読み（日付、時刻、数）、必須のパラメータ、窓（`date`、`from`、`to`）、`list`、`sort` のエラーは、`param` にそのキーを持ちます（例: `{ param: 'dayOffset' }`）
+- 未知のキー、`filter` と `filterFile` の中身、`property` の形、`status` の文字、改行、見つからないファイルのエラーは、`param` を持ちません
 - 文は英語で、値を引用します: `dayOffset must be a whole number, got: "1.5"`、`Invalid filter: filters[0]: Unknown filter property: priority. Available: ...`
 
 ## タスク ID
 
-`id`、`parentId`、`childIds` と、`onChange` に渡る ID は、行ごとに次のどちらかの形をとります。
+`id`、`parentId`、`childIds` の ID は、行ごとに次のどちらかの形をとります。
 
 | 形 | 付く行 | 使える間 |
 |----|--------|----------|
@@ -61,9 +63,9 @@ const api = app.plugins.plugins['obsidian-task-viewer'].api;
 - 読みの名前は、ファイルの内容が元に戻っても使えるようになりません。外での編集で内容を戻したときも、プラグインを読み込み直したとき（Obsidian の再起動を含む）も、前の名前は見つからない ID になります
 - ID を長く保ちたいタスクには、行末に `^id` を付けてください（例: `- [ ] Weekly review ^review`）
 - `update` は書いたあとのタスクを返します。読みの名前の行では、返った `id` が次に使う ID です
-- 書き込みは、プラグインが最後に読んだ内容とファイルが一致するときだけ行います。ファイルが外で変わり、プラグインがまだ読み直していない間は、`パス#^id` でも `could not be written` のエラーになります。少し待ってからやり直してください
+- `パス#^id` で書き込むと、ファイルが外で変わっていても、プラグインがノートを読み直してから、その `^id` の行に書きます
+- 読みの名前で書き込むと、ファイルが外で変わっていれば書かずにエラーになります。`list` などで ID を取り直してから、やり直してください
 - 見つからない ID は `TaskApiError` になります。`パス#^id` では `no line of <パス> carries ^<id> alone`、読みの名前では `an ID without a ^id lasts only until its file changes or the plugin reloads; list the tasks again` と理由を添えます
-- ID の形は v0.57.0 で変わりました。以前の版の ID（`…:seq:5` など）は使えません
 
 ## メソッド一覧
 
@@ -82,6 +84,8 @@ const api = app.plugins.plugins['obsidian-task-viewer'].api;
 | `api.getStartHour()` | startHour設定値取得（問い合わせの `startHour` で変わらない） | sync |
 | `api.onChange(callback)` | タスク変更の購読 | sync |
 | `api.help()` | API リファレンス表示 | sync |
+
+`update`、`delete`、`duplicate`、`insertChildTask` は、読み取り専用のタスクを拒みます。読み取り専用のタスクは、Tasks と Day Planner の書き方の行（`parserId` が `tasks-plugin` か `day-planner`）です。エラーの文は `Task <ID> is read-only (parserId=tasks-plugin)` です。
 
 ## list / today
 
@@ -125,6 +129,14 @@ const result = await api.list({ date: '2026-03-15', startHour: 0 });
 
 `filterFile`、`filter`、単純フィルタ、窓（`date`、`from`、`to`）は全て「かつ」で重なります。どれも読んで検査するので、読めない値は、ほかに何を渡してもエラーです。`list` は `filterFile`（`.md` のテンプレート）と一緒でなければならず、`filterFile` なしで渡すと `'list' requires 'filterFile' (a .md view template)` のエラーです。テンプレートは、そのビューが読むのと同じ形で読みます。ピン留めリストは、`sort` が無ければリストに保存された並べ替えで並びます（ビューと同じ並び）。ほかの引数を重ねても同じです。
 
+`filterFile` は、次のときにエラーです。
+
+- ファイルが無い（`Filter file not found: <パス>`）
+- 拡張子が `.json` でも `.md` でもない
+- `.json` が JSON として読めないか、条件を1つも持たない（`no conditions found`）
+- `.md` のテンプレートがフィルタを持たない
+- テンプレートにピン留めリストがあるのに `list` を省いた。文はリストの名前を並べます（`Template has pinned lists. Name one with 'list': urgent`）
+
 `date` は期間の条件 `period overlaps <date>`、`from` と `to` は `period overlaps { from, to }` の略記です。片方だけなら、その側だけの開いた範囲です。`date` と `from`/`to` を一緒に渡すとエラーで、`from` が `to` より後の範囲もエラーです（`from 2026-10-10 is after to 2026-10-01`）。日時の値（`2026-10-04 10:00`）は、その瞬間に期間がかかるタスクに当たります。
 
 `list`、`today`、`tasksForDateRange` 系の窓は、タスクの期間が startHour を考慮した visual な日（ビューと同じ基準）と重なるかで判定します。時刻の無い終了日はその日を含みます（`@2026-10-01>2026-10-04` は 10/04 に当たる）。締切だけのタスクは締切を終了とみなした期間（締切の日、時刻付きの締切なら締切の前の1時間）で当たります。
@@ -138,8 +150,8 @@ const result = await api.list({ date: '2026-03-15', startHour: 0 });
 | パラメータ | 型 | 説明 |
 |-----------|-----|------|
 | `file` | `string` | ファイルパスで絞り込み（`.md` は補われる） |
-| `status` | `string \| string[]` | ステータス文字 |
-| `tag` | `string \| string[]` | タグ名（カンマ区切り文字列も可。下位のタグも含む） |
+| `status` | `string \| string[]` | ステータス文字。未完了は `' '` か `'none'` |
+| `tag` | `string \| string[]` | タグ名（下位のタグも含む） |
 | `content` | `string` | コンテンツ部分一致 |
 | `date` | `string` | 期間がこの日と重なるタスク（`period overlaps`） |
 | `from` | `string` | 窓の始めの日。期間がこの日以降と重なるタスク |
@@ -162,8 +174,8 @@ const result = await api.list({ date: '2026-03-15', startHour: 0 });
 | パラメータ | 型 | 説明 |
 |-----------|-----|------|
 | `file` | `string` | ファイルパスで絞り込み（`.md` は補われる） |
-| `status` | `string \| string[]` | ステータス文字 |
-| `tag` | `string \| string[]` | タグ名（カンマ区切り文字列も可。下位のタグも含む） |
+| `status` | `string \| string[]` | ステータス文字。未完了は `' '` か `'none'` |
+| `tag` | `string \| string[]` | タグ名（下位のタグも含む） |
 | `content` | `string` | コンテンツ部分一致 |
 | `due` | `string` | 締切日 = 指定値 |
 | `leaf` | `boolean` | 子なしタスクのみ |
@@ -185,7 +197,7 @@ const result = await api.list({ date: '2026-03-15', startHour: 0 });
 | property | 比べる値 |
 |----------|----------|
 | `content` | タスクの内容 |
-| `due` | 実効の締切（見出しやノートから受け継いだものを含む）。時刻があれば時刻も |
+| `due` | 実効の締切（見出しやノートから受け継いだものを含む）。時刻があれば時刻も比べ、日付だけの締切はその日の最後 |
 | `startDate` | 期間の開始の瞬間。時刻まで比べ、日付だけの開始はその日の先頭 |
 | `endDate` | 期間の終了の瞬間。時刻まで比べ、日付だけの終了はその日の最後 |
 | `file` | ファイルパス |
@@ -207,7 +219,7 @@ const result = await api.list({ date: '2026-03-15', startHour: 0 });
 ## get
 
 ```javascript
-const task = api.get({ id: 'abc123' });
+const task = api.get({ id: 'DailyNotes/2026-03-15.md#^review' });
 // => NormalizedTask
 ```
 
@@ -243,14 +255,16 @@ const result = await api.create({
 | `start` | | `string` | 開始日時（`YYYY-MM-DD`, `YYYY-MM-DDTHH:mm`, `HH:mm`） |
 | `end` | | `string` | 終了日時 |
 | `due` | | `string` | 締切（`YYYY-MM-DD`, `YYYY-MM-DDTHH:mm`）。時刻は日付の後にだけ付けられます。時刻だけはエラーです |
-| `status` | | `string` | ステータス文字（デフォルト: ` `） |
-| `heading` | | `string` | 挿入先見出し。レベルを問わず、Obsidian のリンク `[[#見出し]]` と同じ比べ方で探します。セクションの先頭か末尾かは設定「セクションに行を足す位置」に従います。見出しが無ければ、ノートの末尾に設定のレベルで作ります。同じ名前の見出しが 2 つ以上あれば書き込みません |
+| `status` | | `string` | ステータス文字（デフォルト: ` `）。`'none'` で未完了（` `） |
+| `heading` | | `string` | 挿入先見出し。レベルを問わず、Obsidian のリンク `[[#見出し]]` と同じ比べ方で探します。見出しの下の先頭か末尾かは設定「見出しの下に行を足す位置」に従います。見出しが無ければ、ノートの末尾に設定のレベルで作ります。同じ名前の見出しが 2 つ以上あれば書き込みません |
+
+`file` のノートが無いと `File not found: <パス>` のエラーです。`status` は1文字か `'none'` で、2文字以上はエラーです。`content` と `heading` に改行（`\r`、`\n`）があるとエラーです。
 
 ## update
 
 ```javascript
 const result = await api.update({
-  id: 'abc123',
+  id: 'DailyNotes/2026-03-15.md#^review',
   status: 'x',
   content: 'Updated content',
 });
@@ -268,14 +282,18 @@ const result = await api.update({
 | `due` | | `string` | 新しい締切。時刻は日付の後にだけ付けられます。`'none'` で消します |
 | `status` | | `string` | 新しいステータス文字。`'none'` で未完了（` `）に戻します |
 
-値の形は create と同じです。
+値の形と、`status` と `content` の検査は create と同じです。`start` と `end` に `HH:mm` だけを渡すと、日付はそのままで時刻だけを変えます（`@2026-08-18T09:00>10:00` に `start: '14:00', end: '15:30'` で `@2026-08-18T14:00>15:30`）。
+
+`status` を完了扱いの文字にすると、その行の `==>` のコマンドが同じ書き込みで発火します（[コマンド](commands.md)）。
 
 ## delete
 
 ```javascript
-const result = await api.delete({ id: 'abc123' });
-// => { deleted: 'abc123' }
+const result = await api.delete({ id: 'DailyNotes/2026-03-15.md#^review' });
+// => { deleted: 'DailyNotes/2026-03-15.md#^review' }
 ```
+
+タスクの行を、その子の行ごと消します。`==>` のコマンドは発火しません。
 
 **DeleteParams:**
 
@@ -289,14 +307,14 @@ const result = await api.delete({ id: 'abc123' });
 
 ```javascript
 // 元の続きに1つ。元が 10:00>11:30 なら複写は 11:30>13:00
-const result = await api.duplicate({ id: 'abc123' });
-// => { duplicated: 'abc123' }
+const result = await api.duplicate({ id: 'DailyNotes/2026-03-15.md#^review' });
+// => { duplicated: 'DailyNotes/2026-03-15.md#^review' }
 
 // 元の続きに3つ、時刻を連ねる（11:30>13:00、13:00>14:30、14:30>16:00）
-const result = await api.duplicate({ id: 'abc123', count: 3 });
+const result = await api.duplicate({ id: 'DailyNotes/2026-03-15.md#^review', count: 3 });
 
 // 日付を1日ずらして3つコピー（元の直前、新しい日付が上）
-const result = await api.duplicate({ id: 'abc123', dayOffset: 1, count: 3 });
+const result = await api.duplicate({ id: 'DailyNotes/2026-03-15.md#^review', dayOffset: 1, count: 3 });
 ```
 
 `dayOffset` を指定しない複写は、元タスクの続きに置かれます。**実効 end から始まり、長さを保ちます**。end を書いていないタスクの実効 end は開始の1時間後です。複写は元タスクとその子行の後ろに入り、`count` が2以上ならその長さぶんずつ連なります。
@@ -334,7 +352,7 @@ const result = await api.tasksForDateRange({
 | `from` | ○ | `string` | 窓の始めの日（`list` の `from` と同じ） |
 | `to` | ○ | `string` | 窓の終わりの日（`list` の `to` と同じ） |
 | `file` | | `string` | ファイルパス（`.md` は補われる） |
-| `status` | | `string \| string[]` | ステータス文字 |
+| `status` | | `string \| string[]` | ステータス文字。未完了は `' '` か `'none'` |
 | `tag` | | `string \| string[]` | タグ名（下位のタグも含む） |
 | `content` | | `string` | コンテンツ部分一致 |
 | `due` | | `string` | 締切日 = 指定値 |
@@ -371,7 +389,7 @@ const result = await api.categorizedTasksForDateRange({
 | `from` | ○ | `string` | 窓の始めの日（`list` の `from` と同じ） |
 | `to` | ○ | `string` | 窓の終わりの日（`list` の `to` と同じ） |
 | `file` | | `string` | ファイルパス（`.md` は補われる） |
-| `status` | | `string \| string[]` | ステータス文字 |
+| `status` | | `string \| string[]` | ステータス文字。未完了は `' '` か `'none'` |
 | `tag` | | `string \| string[]` | タグ名（下位のタグも含む） |
 | `content` | | `string` | コンテンツ部分一致 |
 | `due` | | `string` | 締切日 = 指定値 |
@@ -389,13 +407,13 @@ const result = await api.categorizedTasksForDateRange({
 
 ```javascript
 const result = await api.insertChildTask({
-  parentId: 'abc123',
+  parentId: 'DailyNotes/2026-03-15.md#^review',
   content: 'サブタスク',
 });
-// => { parentId: 'abc123' }
+// => { parentId: 'DailyNotes/2026-03-15.md#^review' }
 ```
 
-親の最初の子として `- [ ] サブタスク` を挿入します。
+親の最初の子として `- [ ] サブタスク` を挿入します。`content` に改行があるとエラーです。
 
 **InsertChildTaskParams:**
 
@@ -416,14 +434,16 @@ const result = api.getStartHour();
 ## onChange
 
 ```javascript
-const unsubscribe = api.onChange((taskId) => {
-  console.log('Task changed:', taskId);
+const unsubscribe = api.onChange(() => {
+  console.log('Tasks changed');
 });
 // 購読解除
 unsubscribe();
 ```
 
 タスク変更を購読します。戻り値は購読解除関数です。
+
+callback は、タスクが変わったことだけを知らせます。引数は渡りません。どのタスクが変わったかは、`list` などで読み直してください。
 
 ## help
 
@@ -436,7 +456,7 @@ const api = app.plugins.plugins['obsidian-task-viewer'].api;
 dv.paragraph("```\n" + api.help() + "\n```");
 ```
 
-**コンソール（DevTools: Ctrl+Shift+I）で表示:**
+**コンソール（DevTools: Windows と Linux は Ctrl+Shift+I、Mac は Cmd+Option+I）で表示:**
 
 ```javascript
 console.log(app.plugins.plugins['obsidian-task-viewer'].api.help())

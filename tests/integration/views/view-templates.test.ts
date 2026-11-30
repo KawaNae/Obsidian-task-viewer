@@ -1,5 +1,5 @@
 /**
- * View templates, in the running Dev vault: a view saved from its settings
+ * View templates, in the running E2E vault: a view saved from its settings
  * menu (Save view...) as a note in the view template folder, that note
  * opened again through Load view... and through a URI, and Copy URI, which
  * names a template instead of writing the config while a folder is set.
@@ -11,18 +11,18 @@
  * pinned list. Menu items are picked by the text the vault's locale shows.
  *
  * Prerequisites:
- *   - Obsidian is running with the Dev vault open, with the current build
- *     loaded (`npm run build`, then reload the plugin)
+ *   - Obsidian is running with the E2E vault open, with the current build
+ *     loaded (the preflight builds it into the vault)
  *
  * Run:  npx vitest run --config vitest.config.e2e.ts tests/integration/views/view-templates.test.ts
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { isObsidianRunning } from '../helpers/cli-helper';
-import { deleteTestFile, readTestFile, waitForFileDeindexed, writeIndexedTestFile, writeTestFile } from '../helpers/test-file-manager';
+import { createTeardown } from '../helpers/teardown';
+import { deleteTestFile, readTestFile, writeIndexedTestFile, writeTestFile } from '../helpers/test-file-manager';
 import {
     PRELUDE, closeViews, copyUri, ev, openUri, openView, overrideSettings, readSettings, tr, visualDay,
-    type HeldSettings,
 } from '../helpers/view-helper';
+import { waitForFileDeindexed } from '../helpers/waits';
 
 /** The test's own template folder, two levels deep so that saving makes both. */
 const ROOT = 'test-int-view-templates';
@@ -153,34 +153,27 @@ function removeFolder(): void {
     })()`);
 }
 
-let held: HeldSettings<'viewTemplateFolder'>;
+const teardown = createTeardown();
 
 beforeAll(async () => {
-    if (!isObsidianRunning()) {
-        throw new Error('Obsidian is not running or CLI is unreachable. Start Obsidian with the Dev vault before running integration tests.');
-    }
-    const live = ev<boolean>(`(() => typeof app.plugins.plugins['obsidian-task-viewer'].viewEvents?.rollIfChanged === 'function')()`);
-    if (!live) throw new Error('The Dev vault runs an older build: run `npm run build` and reload the plugin.');
     removeFolder();
-    held = overrideSettings({ viewTemplateFolder: FOLDER });
+    const held = overrideSettings({ viewTemplateFolder: FOLDER });
+    teardown.add('put the settings back', () => held.restore());
+    teardown.add('remove the folder', removeFolder);
+    teardown.add('delete the note', async () => { deleteTestFile(FILE); await waitForFileDeindexed(FILE); });
+    teardown.add('close the views', closeViews);
+    // A dialog a failed save left open would take the next file's clicks.
+    teardown.add('close the dialogs', () => ev(`(() => { document.querySelectorAll('.tv-overlay__panel.tv-ask .tv-overlay__close').forEach(b => b.click()); return JSON.stringify(true); })()`));
     const today = visualDay(readSettings(['startHour']).startHour as number);
-    expect(await writeIndexedTestFile(FILE, [
+    await writeIndexedTestFile(FILE, [
         `- [ ] vt one @${today} #tvvt`,
         `- [ ] vt two @${today} #tvvt #tvvtx`,
         `- [ ] vt untagged @${today}`,
         '',
-    ].join('\n'))).toBe(true);
+    ].join('\n'));
 });
 
-afterAll(async () => {
-    // A dialog a failed save left open would take the next file's clicks.
-    ev(`(() => { document.querySelectorAll('.tv-overlay__panel.tv-ask .tv-overlay__close').forEach(b => b.click()); return JSON.stringify(true); })()`);
-    await closeViews();
-    removeFolder();
-    held?.restore();
-    deleteTestFile(FILE);
-    await waitForFileDeindexed(FILE);
-});
+afterAll(() => teardown.run());
 
 describe('Save view...', () => {
     let saved: Drawn;
@@ -218,10 +211,9 @@ describe('Save view...', () => {
         expect(loadTitles('vt-load')).toContain(NAME);
         const loaded = op('vt-load', `
             await gear();
-            const load = menuItems().find(i => i.titleEl?.textContent === ${JSON.stringify(tr('toolbar.loadView'))});
-            const item = load.submenu.items.find(i => i.titleEl?.textContent === ${JSON.stringify(NAME)});
-            closeMenus();
-            item.callback(new MouseEvent('click'));
+            menuItem(i => i.titleEl?.textContent === ${JSON.stringify(NAME)}, {
+                within: i => i.titleEl?.textContent === ${JSON.stringify(tr('toolbar.loadView'))},
+            });
         `);
         expect(configOf(loaded.state)).toEqual(configOf(saved.state));
         expect(loaded.cards).toBe(saved.cards);

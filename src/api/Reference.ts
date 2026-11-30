@@ -4,6 +4,7 @@ import {
     DELETE_SCHEMA, DUPLICATE_SCHEMA,
     TASKS_FOR_DATE_RANGE_SCHEMA, CATEGORIZED_TASKS_FOR_DATE_RANGE_SCHEMA,
     INSERT_CHILD_TASK_SCHEMA, EXPORT_IMAGE_SCHEMA, CLI_OUTPUT_SCHEMA, LIMIT_PARAM,
+    outputSchemaOf, type CliOutput,
 } from './OperationSchemas';
 import { ALL_FIELD_NAMES } from './TaskNormalizer';
 import { exportableShortNames } from '../views/ViewDescriptors';
@@ -52,8 +53,8 @@ interface Operation {
     readonly api?: { readonly signature: string; readonly returns?: string };
     /** As a command of the CLI (named `toCliName` of the key); absent when the API alone has it. */
     readonly cli?: {
-        /** Prints tasks: takes `format` and `output-fields`. */
-        readonly output?: true;
+        /** What it prints, which names the output flags it takes (`CliOutput`). */
+        readonly output?: CliOutput;
         readonly flagCheck?: FlagCheck;
         readonly returns?: string;
         readonly notes?: string;
@@ -124,7 +125,7 @@ export const OPERATIONS = {
         schema: LIST_SCHEMA,
         notes: `${WINDOW_NOTE}\n\n${SOURCE_NOTE}\n\n${START_HOUR_NOTE}`,
         api: { signature: 'list(params?: ListParams): Promise<TaskListResult>', returns: 'TaskListResult' },
-        cli: { output: true },
+        cli: { output: 'formatted' },
     },
     today: {
         summary: 'List tasks active today (visual-date aware)',
@@ -137,27 +138,27 @@ only a due has the span read from its due, and matches by it.
 
 ${START_HOUR_NOTE}`,
         api: { signature: 'today(params?: TodayParams): Promise<TaskListResult>', returns: 'TaskListResult' },
-        cli: { output: true, flagCheck: 'handler' },
+        cli: { output: 'formatted', flagCheck: 'handler' },
     },
     get: {
         summary: 'Get a single task by ID',
         schema: GET_SCHEMA,
         notes: 'startHour sets the visual day boundary the effective* times are read with (default: the start hour setting).',
         api: { signature: 'get(params: GetParams): NormalizedTask' },
-        cli: { output: true },
+        cli: { output: 'formatted' },
     },
     create: {
         summary: 'Create a new inline task',
         schema: CREATE_SCHEMA,
         api: { signature: 'create(params: CreateParams): Promise<MutationResult>', returns: '{ task: NormalizedTask }' },
-        cli: { output: true },
+        cli: { output: 'fields', returns: '{ "task": { <the output-fields> } } as JSON' },
     },
     update: {
         summary: 'Update an existing task',
         schema: UPDATE_SCHEMA,
         notes: '"none" clears start, end and due, and unchecks status; content takes "none" as text.',
         api: { signature: 'update(params: UpdateParams): Promise<MutationResult>', returns: '{ task: NormalizedTask } (a task without a ^id comes back under its new ID)' },
-        cli: { output: true },
+        cli: { output: 'fields', returns: '{ "task": { <the output-fields> } } as JSON' },
     },
     delete: {
         summary: 'Delete a task',
@@ -181,7 +182,7 @@ the same days as its start and end; a copy on the clock keeps the due.`,
         schema: TASKS_FOR_DATE_RANGE_SCHEMA,
         notes: `${RANGE_NOTE}\n\n${START_HOUR_NOTE}`,
         api: { signature: 'tasksForDateRange(params: TasksForDateRangeParams): Promise<TaskListResult>', returns: 'TaskListResult' },
-        cli: { output: true },
+        cli: { output: 'formatted' },
     },
     categorizedTasksForDateRange: {
         summary: 'Get tasks in a date range, categorized into allDay/timed per date',
@@ -208,7 +209,8 @@ the same days as its start and end; a copy on the clock keeps the due.`,
     },
     onChange: {
         summary: 'Subscribe to task changes; returns the function that unsubscribes',
-        api: { signature: 'onChange(callback: (taskId?: string) => void): () => void' },
+        notes: 'The callback is told only that tasks changed and takes no arguments; read again (list, get) to learn which changed.',
+        api: { signature: 'onChange(callback: () => void): () => void' },
     },
     exportImage: {
         summary: 'Export a view as a PNG image',
@@ -248,7 +250,7 @@ export interface CliCommand {
     readonly name: string;
     readonly summary: string;
     readonly schema?: Record<string, ParamSpec>;
-    readonly output: boolean;
+    readonly output?: CliOutput;
     readonly flagCheck: FlagCheck;
 }
 
@@ -261,7 +263,7 @@ export const CLI_COMMANDS: readonly CliCommand[] = (Object.keys(OPERATIONS) as O
         name: toCliName(key),
         summary: op.summary,
         schema: op.schema,
-        output: op.cli.output === true,
+        ...(op.cli.output ? { output: op.cli.output } : {}),
         flagCheck: op.cli.flagCheck ?? 'strict',
     }];
 });
@@ -510,7 +512,7 @@ ${heading('Examples')}
   await api.insertChildTask({ parentId: 'daily/2026-03-15.md#^review', content: 'Sub-task' });
 
   // Changes
-  const unsubscribe = api.onChange((taskId) => console.log('Task changed:', taskId));
+  const unsubscribe = api.onChange(() => console.log('Tasks changed'));
   unsubscribe();`;
 
 export const API_REFERENCE = `
@@ -559,7 +561,10 @@ function cliCommand(command: CliCommand): string {
     const op: Operation = OPERATIONS[command.operation];
     const parts = [heading(command.name), `  ${op.summary}.`, ''];
     parts.push(command.schema && Object.keys(command.schema).length > 0 ? renderFlagTable(command.schema) : '  (no flags)');
-    if (command.output) parts.push('  (and format=, output-fields= — see Common Flags)');
+    if (command.output) {
+        const flags = Object.keys(outputSchemaOf(command.output)).map(key => `${toCliName(key)}=`);
+        parts.push(`  (and ${flags.join(', ')} — see Common Flags)`);
+    }
     if (op.notes) parts.push('', indent(inCliSpelling(op.notes, op.schema), 2));
     if (op.cli?.notes) parts.push('', indent(op.cli.notes, 2));
     if (op.cli?.returns) parts.push('', `  Returns: ${op.cli.returns}`);
@@ -609,17 +614,23 @@ Run "obsidian help obsidian-task-viewer:<command>" for a command's flags alone.
 ${VOCABULARY}
 
   Flags use key=value only (--flag is not taken). Unknown flags are errors
-  (with a did-you-mean suggestion). A flag given empty (x=) is an error.
-  Boolean flags (leaf, root, keep-open) are given by name ("leaf") or
-  as "leaf=true".
+  with a did-you-mean suggestion; export-image lists its available flags
+  instead. A flag given empty (x=) is an error.
+  Boolean flags (leaf, root) are given by name ("leaf") or as "leaf=true";
+  any other value ("leaf=1") is an error. export-image's keep-open is given
+  by name or as "keep-open=true"; any other value ("keep-open=1") is read as
+  not given.
 
 ${heading('Errors')}
   An error prints { "error": "<what is wrong>", "help": "${PREFIX}help" }.
   A flag is named as written (parent-id, not parentId).
 
 ${heading('Common Flags')}
-  For ${CLI_COMMANDS.filter(c => c.output).map(c => c.name).join(', ')}:
 ${renderFlagTable(CLI_OUTPUT_SCHEMA)}
+${(Object.keys(CLI_OUTPUT_SCHEMA) as (keyof typeof CLI_OUTPUT_SCHEMA)[]).map(key => {
+        const taking = CLI_COMMANDS.filter(c => c.output && key in outputSchemaOf(c.output)).map(c => c.name);
+        return `  ${toCliName(key)}= is taken by ${taking.join(', ')}.`;
+    }).join('\n')}
   limit=<number|all> (listings): default 100 for json, all for tsv/jsonl.
     When results exceed limit:
       json:  "truncated": true and "total": N in the response

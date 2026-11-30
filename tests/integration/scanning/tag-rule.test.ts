@@ -1,5 +1,5 @@
 /**
- * The tags the plugin reads are Obsidian's, in the running Dev vault:
+ * The tags the plugin reads are Obsidian's, in the running E2E vault:
  * Obsidian is the spec of what a tag is (`TagRule`), and this checks the
  * plugin against it. For notes of the forms the rule was found on, each
  * row's tags are the tags Obsidian's metadata cache reads on the row's line
@@ -8,15 +8,16 @@
  * Obsidian's rule changes with its version, this is where it shows.
  *
  * Prerequisites:
- *   - Obsidian is running with the Dev vault (path in dev-paths.mjs) open,
+ *   - Obsidian is running with the E2E vault (path in dev-paths.mjs) open,
  *     with a build that has TagRule
  *
  * Run:  npx vitest run --config vitest.config.e2e.ts tests/integration/scanning/tag-rule.test.ts
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { isObsidianRunning, obsidianEval } from '../helpers/cli-helper';
-import { deleteTestFile, waitForFileDeindexed, writeIndexedTestFile } from '../helpers/test-file-manager';
+import { obsidianEval } from '../helpers/cli-helper';
+import { deleteTestFile, deleteTestFolder, writeIndexedTestFile } from '../helpers/test-file-manager';
 import { TagRule } from '../../../src/services/parsing/utils/TagRule';
+import { waitForFileDeindexed } from '../helpers/waits';
 
 const DIR = 'test-int-tags';
 
@@ -174,15 +175,13 @@ const sorted = (tags: readonly string[]) => [...new Set(tags)].sort();
 const asListed = (tags: readonly string[]) => sorted(tags.flatMap(tag => TagRule.withParents(tag)).map(TagRule.key));
 
 beforeAll(async () => {
-    if (!isObsidianRunning()) {
-        throw new Error('Obsidian is not running or CLI is unreachable. Start Obsidian with the Dev vault before running integration tests.');
-    }
     for (const [name, content] of Object.entries(NOTES)) await writeIndexedTestFile(path(name), content);
 });
 
 afterAll(async () => {
     for (const name of Object.keys(NOTES)) deleteTestFile(path(name));
     for (const name of Object.keys(NOTES)) await waitForFileDeindexed(path(name));
+    deleteTestFolder(DIR);
 });
 
 describe('the tags of a row, against Obsidian', () => {

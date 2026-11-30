@@ -4,8 +4,10 @@ import type { PropertyScalar } from '../../../types';
 import { PropertyItemInput } from '../../../services/parsing/utils/PropertyItemInput';
 import { optional, type Issue } from '../../../utils/values/Read';
 import { bindField, type BoundField } from '../../form/bindField';
+import { ClearButton } from '../../form/ClearButton';
 import { readIssue, type FormIssue } from '../../form/FormIssue';
 import { ValueSuggest } from '../../../suggest/ValueSuggest';
+import { carryPressKeys } from '../../../views/sharedUI/PressCommit';
 import type { HubField, UnsavedField } from './FieldGroupContext';
 
 const ITEM = optional(PropertyItemInput);
@@ -19,11 +21,7 @@ export interface PropertyListFieldOptions {
     key: string;
     /** The field its issues are said of (`prop:<key folded>`). */
     at: HubField;
-    /**
-     * The row's own items (its list, or the draft made of the inherited
-     * one), which the field edits; or the inherited items, which it shows
-     * and does not edit.
-     */
+    /** The row's own items, which the field edits; or the inherited items, which it shows and does not edit. */
     own: boolean;
     items: readonly PropertyScalar[];
     /** The form is shut, or a finding locks the property: nothing is edited. */
@@ -34,29 +32,49 @@ export interface PropertyListFieldOptions {
     write(items: PropertyScalar[], focus?: ListFocus): void;
     /** Say what the field's inputs read as wrong, under the row (`IssueBoard`, by `source`). */
     say(source: string, issues: readonly FormIssue<HubField>[]): void;
+    /**
+     * Aborts as the rows are built anew: the field's listeners are taken
+     * off, its lists closed, and what it said taken back. Taking out an
+     * input that holds the focus sends it a blur at once, which then
+     * writes nothing.
+     */
+    signal: AbortSignal;
+    /**
+     * Put the row's menu button (…) in `box`: the add field's box for the
+     * row's own items, over the items' fields and the add field; the chips'
+     * line (`inline`) for the inherited ones, over no field. None for a row
+     * with no menu.
+     */
+    menu?: RowMenu;
 }
+
+/** Put a row's menu button (…) in `box` (`inline` in a line of chips), its items putting the value of `fields`. */
+export type RowMenu = (box: HTMLElement, inline: boolean, fields: () => readonly HTMLElement[]) => void;
 
 /**
  * A custom property's list in the hub: an item a line, as the note writes
  * it under `- key::`.
  *
  * The row's own items are edited in place: each item's text (an item
- * emptied is taken out), its × taking it out, the add field putting one at
+ * emptied is taken out), the × in its field's end taking it out
+ * (`ClearButton`, out of the Tab order), the add field putting one at
  * the end, and the order changed by dragging an item's handle or by
  * Alt+Up and Alt+Down in its text. An item is read as a line holding it
  * reads it (`PropertyItemInput`): what does not read back as that one item
  * (`null`, `[ ] x`, `a:: b`) is said under the row and not written. Every
- * edit writes the whole list (`write`); a list left with no item takes the
- * property's line out, and the value above comes through.
+ * edit writes the whole list (`write`); what a list left with no item
+ * writes is the row's to say (`PropertiesFieldGroup`): emptied, a field
+ * writes what its state says.
  *
  * A write builds the rows anew, and the focus stays where it was: in the
  * add field, or in the item it was in at that item's new place (the add
- * field when the item is gone). Focus outside the list's inputs is not
- * moved, so a tap on an item's × or handle brings up no keyboard.
+ * field when the item emptied is gone). Focus outside the list's inputs is
+ * not moved, and an item taken out by its × leaves the focus it held in no
+ * field, so a tap on an item's × or handle brings up no keyboard.
  *
- * An inherited list is shown as it is, and not edited here: its source is
- * opened from the row, and the row made its own starts from a copy of its
- * items (`PropertiesFieldGroup`).
+ * An inherited list is shown as it is, its items as chips, and not edited
+ * here: its source is opened from the row's menu, and the menu writes it as
+ * the row's own (`PropertiesFieldGroup`).
  */
 export class PropertyListField {
     readonly el: HTMLElement;
@@ -64,7 +82,6 @@ export class PropertyListField {
     private readonly itemBound: BoundField<PropertyScalar | undefined>[] = [];
     private addInput: HTMLInputElement | null = null;
     private addBound: BoundField<PropertyScalar | undefined> | null = null;
-    private readonly suggests: ValueSuggest[] = [];
     /** The issue each input says now, by its source: an item's place, or the add field. */
     private readonly sources = new Set<string>();
     /**
@@ -76,10 +93,14 @@ export class PropertyListField {
 
     constructor(parent: HTMLElement, private readonly opts: PropertyListFieldOptions) {
         this.el = parent.createDiv({ cls: 'task-hub__list tv-form__control' });
+        const { signal } = opts;
+        signal.addEventListener('abort', () => {
+            for (const source of this.sources) this.opts.say(source, []);
+        });
         // Heard in the capture phase, before the input's own blur commits.
         this.el.addEventListener('blur', (e: FocusEvent) => {
             this.leftFor = e.relatedTarget instanceof Element ? e.relatedTarget : null;
-        }, true);
+        }, { capture: true, signal });
         if (opts.own) this.renderOwn();
         else this.renderInherited();
     }
@@ -89,6 +110,7 @@ export class PropertyListField {
         for (const item of this.opts.items) {
             chips.createSpan({ cls: 'tv-ctrl__pill task-hub__list-chip task-hub__list-chip--cascade', text: item.spelling });
         }
+        this.opts.menu?.(chips, true, () => []);
     }
 
     private renderOwn(): void {
@@ -103,7 +125,8 @@ export class PropertyListField {
             handle.setAttribute('aria-label', t('modal.hub.moveItem'));
             if (!disabled) this.dragBy(handle, itemEl, listEl);
 
-            const input = itemEl.createEl('input', {
+            const box = itemEl.createDiv({ cls: 'task-hub__list-item-box' });
+            const input = box.createEl('input', {
                 type: 'text',
                 cls: 'tv-ctrl__text-input tv-ctrl__text-input--md tv-ctrl__text-input--glow',
             });
@@ -125,6 +148,7 @@ export class PropertyListField {
                 },
                 issues: (issue) => this.sayOf(source, input, issue),
                 takesEnter: () => suggest.listShown,
+                signal: this.opts.signal,
             });
             this.itemBound.push(bound);
             input.addEventListener('keydown', (e: KeyboardEvent) => {
@@ -133,26 +157,31 @@ export class PropertyListField {
                 if (to < 0 || to >= this.opts.items.length) return;
                 e.preventDefault();
                 this.writeKept(moved(this.opts.items, index, to), moved(places(this.opts.items), index, to));
-            });
+            }, { signal: this.opts.signal });
 
-            const removeBtn = itemEl.createEl('button', { cls: 'tv-icon-btn tv-ctrl__pill-remove' });
-            setIcon(removeBtn.createSpan(), 'x');
-            removeBtn.setAttribute('aria-label', t('modal.hub.removeItem', { item: item.spelling }));
-            removeBtn.disabled = disabled;
-            removeBtn.addEventListener('click', () => {
-                this.writeKept(...removed(this.opts.items, index));
-            });
+            // The item's × stands in its field's end, and takes the item out.
+            // As any × that does not keep the focus in its field, it leaves
+            // the focus the item held in no field. None while nothing is edited.
+            if (!disabled) {
+                new ClearButton(box, input, {
+                    clear: () => this.writeKept(...removed(this.opts.items, index), null),
+                    focusesField: false,
+                    label: t('modal.hub.removeItem', { item: item.spelling }),
+                    key: this.itemKey(index),
+                });
+            }
         });
 
-        // The add field stands where an item's text does: a handle's room before it, a ×'s after.
+        // The add field stands where an item's text does: a handle's room before it.
         const addEl = this.el.createDiv({ cls: 'task-hub__list-item task-hub__list-item--add' });
         setIcon(addEl.createSpan({ cls: 'task-hub__list-handle is-placeholder' }), 'grip-vertical');
-        const add = addEl.createEl('input', {
+        const addBox = addEl.createDiv({ cls: 'task-hub__list-item-box' });
+        const add = addBox.createEl('input', {
             type: 'text',
             placeholder: t('modal.hub.addItem'),
             cls: 'tv-ctrl__text-input tv-ctrl__text-input--md tv-ctrl__text-input--glow task-hub__list-add',
         });
-        setIcon(addEl.createEl('button', { cls: 'tv-icon-btn tv-ctrl__pill-remove is-placeholder', attr: { tabindex: '-1', 'aria-hidden': 'true' } }).createSpan(), 'x');
+        this.opts.menu?.(addBox, false, () => this.fields());
         add.disabled = disabled;
         this.addInput = add;
         const suggest = this.offer(add, (value) => {
@@ -170,6 +199,7 @@ export class PropertyListField {
             },
             issues: (issue) => this.sayOf(source, add, issue),
             takesEnter: () => suggest.listShown,
+            signal: this.opts.signal,
         });
     }
 
@@ -183,7 +213,7 @@ export class PropertyListField {
             },
             pick,
         });
-        this.suggests.push(suggest);
+        this.opts.signal.addEventListener('abort', () => suggest.close());
         return suggest;
     }
 
@@ -193,8 +223,10 @@ export class PropertyListField {
      * item), and the order it is let go in is written. Moves and the release
      * are heard on the document, so the item may be dragged past the list,
      * and nothing is moved in the DOM until the write builds the rows anew.
+     * Rows built anew during the drag end it, writing nothing.
      */
     private dragBy(handle: HTMLElement, itemEl: HTMLElement, listEl: HTMLElement): void {
+        const { signal } = this.opts;
         handle.addEventListener('pointerdown', (down: PointerEvent) => {
             if (down.button !== 0) return;
             down.preventDefault();
@@ -228,31 +260,49 @@ export class PropertyListField {
                 mark();
                 if (target !== from) this.writeKept(moved(this.opts.items, from, target), moved(places(this.opts.items), from, target));
             };
-            doc.addEventListener('pointermove', move);
-            doc.addEventListener('pointerup', up);
-            doc.addEventListener('pointercancel', up);
-        });
+            doc.addEventListener('pointermove', move, { signal });
+            doc.addEventListener('pointerup', up, { signal });
+            doc.addEventListener('pointercancel', up, { signal });
+        }, { signal });
     }
 
     /**
      * Write `items` with the focus kept where it is (or is going, while an
      * input blurs). `order` names, for each place in `items`, the place the
      * item had; an item that is not there any more leaves the focus it held
-     * to the add field.
+     * to `lost`: the add field, or no field when it is null.
      */
-    private writeKept(items: PropertyScalar[], order: readonly number[]): void {
+    private writeKept(items: PropertyScalar[], order: readonly number[], lost: ListFocus | null = 'add'): void {
         const doc = this.el.ownerDocument;
+        // A press under way on an item's × follows its item, as the focus does.
+        const moves = new Map<string, string | null>();
+        for (let from = 0; from < this.opts.items.length; from++) {
+            const to = order.indexOf(from);
+            if (to !== from) moves.set(this.itemKey(from), to === -1 ? null : this.itemKey(to));
+        }
+        carryPressKeys(doc, moves);
         const active = doc.activeElement && doc.activeElement !== doc.body ? doc.activeElement : this.leftFor;
+        const from = this.focusOf(active);
         let focus: ListFocus | undefined;
-        if (active && active === this.addInput) focus = 'add';
-        else {
-            const from = this.itemInputs.findIndex(input => input === active);
-            if (from !== -1) {
-                const to = order.indexOf(from);
-                focus = to === -1 ? 'add' : to;
-            }
+        if (from === 'add') focus = 'add';
+        else if (from !== null) {
+            const to = order.indexOf(from);
+            focus = to === -1 ? lost ?? undefined : to;
         }
         this.opts.write(items, focus);
+    }
+
+    /** Which of the field's inputs `el` is: an item's place, or the add field; null for none of them. */
+    focusOf(el: Element | null): ListFocus | null {
+        if (!el) return null;
+        if (el === this.addInput) return 'add';
+        const at = this.itemInputs.findIndex(input => input === el);
+        return at === -1 ? null : at;
+    }
+
+    /** The key of the × of the item at `index` (`pressKey`). */
+    private itemKey(index: number): string {
+        return `${this.opts.at}:item:${index}`;
     }
 
     private sayOf(source: string, input: HTMLInputElement, issue: Issue | null): void {
@@ -268,9 +318,14 @@ export class PropertyListField {
         return focus === 'add' ? this.addInput : this.itemInputs[focus] ?? this.addInput;
     }
 
+    /** The fields of the row's own items, then the add field: none for the inherited ones. */
+    private fields(): HTMLInputElement[] {
+        return [...this.itemInputs, ...(this.addInput ? [this.addInput] : [])];
+    }
+
     /** The inputs whose text a close cannot save: an item, or an item to add, that does not read. */
     unsaved(): UnsavedField[] {
-        const inputs = [...this.itemInputs, ...(this.addInput ? [this.addInput] : [])];
+        const inputs = this.fields();
         const bound = [...this.itemBound, ...(this.addBound ? [this.addBound] : [])];
         return inputs
             .filter((_, i) => bound[i].pending()?.ok === false)
@@ -281,6 +336,11 @@ export class PropertyListField {
         for (const bound of [...this.itemBound, ...(this.addBound ? [this.addBound] : [])]) {
             if (bound.pending()?.ok === false) bound.discard();
         }
+    }
+
+    /** Throw away all that is typed in the items and the item to add, read or not. */
+    discardTyped(): void {
+        for (const bound of [...this.itemBound, ...(this.addBound ? [this.addBound] : [])]) bound.discard();
     }
 
     /**
@@ -303,12 +363,6 @@ export class PropertyListField {
             changed = true;
         }
         if (changed) this.opts.write(next.filter((item): item is PropertyScalar => item !== undefined));
-    }
-
-    /** Close the lists under its inputs and take back what it said: the rows are being built anew. */
-    dispose(): void {
-        for (const suggest of this.suggests) suggest.close();
-        for (const source of this.sources) this.opts.say(source, []);
     }
 }
 

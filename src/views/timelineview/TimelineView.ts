@@ -25,16 +25,22 @@ import { DateHeaderRenderer } from '../sharedUI/DateHeaderRenderer';
 import { PeriodicHeaderRenderer } from '../sharedUI/PeriodicHeaderRenderer';
 import { TaskLinkInteractionManager } from '../taskcard/TaskLinkInteractionManager';
 import { TimelineSectionRenderer } from './renderers/TimelineSectionRenderer';
-import { SidebarFrames } from '../sidebar/SidebarFrames';
 import { createEmptyFilterState } from '../../services/filter/FilterTypes';
 import { MoonPhaseRenderer } from '../sharedUI/MoonPhaseRenderer';
-import { SidebarManager } from '../sidebar/SidebarManager';
+import { ViewSidebar } from '../sidebar/ViewSidebar';
 import { TaskViewHoverParent } from '../taskcard/TaskViewHoverParent';
-import { HostFrameScheduler } from '../../utils/HostWindow';
-import { CardReconciler } from '../sharedUI/CardReconciler';
+import { HostFrameScheduler, hostWindow } from '../../utils/HostWindow';
+import type { CardReconciler } from '../sharedUI/CardReconciler';
 import { TaskViewerView } from '../base/TaskViewerView';
-import { TimelineCodec, daysToShowOf, effectiveZoom, type TimelineConfig, type TimelineTransient } from './TimelineSchema';
+import {
+    TimelineCodec, daysToShowOf, effectiveOverlapMode, effectiveZoom,
+    type TimelineConfig, type TimelineTransient,
+} from './TimelineSchema';
+import { measureLegibleCardPx } from './LegibleCardWidth';
 import { TimelineDays, windowDates, windowEnd, type DayWindow } from './TimelineDays';
+
+/** How long a wheel zoom waits for its next step before its cards are placed again. */
+const ZOOM_SETTLE_MS = 250;
 
 
 
@@ -57,15 +63,14 @@ export class TimelineView extends TaskViewerView<TimelineConfig, TimelineTransie
     private handleManager: HandleManager;
     private selectionController!: SelectionController;
     private toolbar: TimelineToolbar | undefined;
-    private sidebarManager: SidebarManager;
     private readonly days: TimelineDays;
 
     // ==================== Renderers ====================
     private gridRenderer: GridRenderer;
     private allDayRenderer: AllDaySectionRenderer;
     private timelineRenderer: TimelineSectionRenderer;
-    /** The sidebar's frames; they draw themselves, and outlive the view's draws. */
-    private readonly sidebarFrames: SidebarFrames;
+    /** The sidebar, built by the base as the view opens; its frames draw themselves. */
+    private readonly viewSidebar: ViewSidebar;
     private moonRenderer: MoonPhaseRenderer;
     private dateHeaderRenderer: DateHeaderRenderer;
     private periodicHeaderRenderer: PeriodicHeaderRenderer;
@@ -73,7 +78,6 @@ export class TimelineView extends TaskViewerView<TimelineConfig, TimelineTransie
 
     // ==================== DOM ====================
     private container: HTMLElement;
-    private unsubscribe: (() => void) | null = null;
     private unsubscribeDelete: (() => void) | null = null;
     // Scroll save/restore: save the visible time at the viewport top as
     // minutes from 00:00 and restore by recomputing scrollTop from current
@@ -105,12 +109,8 @@ export class TimelineView extends TaskViewerView<TimelineConfig, TimelineTransie
     private pinchInitialMidY: number = 0;
     private pinchInitialScrollTop: number = 0;
     private isPinching: boolean = false;
-    /**
-     * At narrow width the sidebar starts closed whatever the state says, and
-     * only the toggle button opens it. `showSidebar` states the desktop-width
-     * position; applying a config never marks the sidebar as user-opened.
-     */
-    private sidebarOpenedThisSession = false;
+    /** The wait after a wheel zoom's last step, in the window it was set in. */
+    private zoomSettle: { win: Window; id: number } | null = null;
     private readonly hoverParent = new TaskViewHoverParent();
 
     // ==================== Lifecycle ====================
@@ -129,13 +129,6 @@ export class TimelineView extends TaskViewerView<TimelineConfig, TimelineTransie
             pastDaysToShow: () => this.plugin.settings.pastDaysToShow,
             pullsToOverdue: () => this.plugin.settings.startFromOldestOverdue,
             oldestOverdue: () => this.findOldestOverdueDate(),
-        });
-        this.sidebarManager = new SidebarManager({
-            mobileBreakpointPx: MOBILE_BREAKPOINT_PX,
-            onPersist: () => this.app.workspace.requestSaveLayout(),
-            onSyncToggleButton: () => this.toolbar?.syncSidebarToggleState(),
-            onRequestClose: () => this.setSidebarOpen(false),
-            getIsOpen: () => this.isSidebarOpen(),
         });
         const cards = createCardRendering({
             app: this.app,
@@ -165,7 +158,7 @@ export class TimelineView extends TaskViewerView<TimelineConfig, TimelineTransie
         });
 
         this.linkInteractionManager = new TaskLinkInteractionManager(this.app, () => this.plugin.settings);
-        this.sidebarFrames = new SidebarFrames({
+        this.viewSidebar = new ViewSidebar({
             plugin: this.plugin,
             readService: this.readService,
             index: this.index,
@@ -176,16 +169,27 @@ export class TimelineView extends TaskViewerView<TimelineConfig, TimelineTransie
             state: () => this.state,
             subscribe: (listener) => this.store.subscribe(listener),
             write: (patch) => this.update(patch, { draw: false }),
+        }, {
+            mobileBreakpointPx: MOBILE_BREAKPOINT_PX,
+            syncToggleButton: () => this.toolbar?.syncSidebarToggleState(),
         });
+    }
+
+    protected frameToolbar(): TimelineToolbar {
+        return this.toolbar!;
+    }
+
+    protected override frameSidebar(): ViewSidebar {
+        return this.viewSidebar;
+    }
+
+    protected cardRenderer(): TaskCardRenderer {
+        return this.taskRenderer;
     }
 
     protected openView(): void {
         this.container = this.contentEl;
-        this.container.empty();
         this.container.addClass('timeline-view');
-        this.sidebarManager.attach(this.container, (el, ev, handler) =>
-            this.registerDomEvent(el, ev, handler),
-        );
 
         // Initialize HandleManager
         this.handleManager = new HandleManager(this.container, {
@@ -194,12 +198,12 @@ export class TimelineView extends TaskViewerView<TimelineConfig, TimelineTransie
         });
         this.selectionController = new SelectionController(this.handleManager);
 
-        // Construct the toolbar once for the lifetime of this view. performRender()
-        // calls toolbar.detach() before container.empty() and toolbar.mount(host)
-        // after, so the toolbar's DOM survives renders. That is what lets the
-        // filter popover stay open across data-driven re-renders.
+        // Construct the toolbar once for the lifetime of this view. The base
+        // puts it in the toolbar's place, which no draw empties, so its DOM
+        // survives renders. That is what lets the filter popover stay open
+        // across data-driven re-renders.
         this.toolbar = new TimelineToolbar({
-            host: this.toolbarHost(),
+            context: this.toolbarContext(),
             commands: {
                 navigateDays: (n) => this.update(this.days.moved(this.state.date, daysToShowOf(this.state), n)),
                 jumpToNow: () => {
@@ -209,11 +213,8 @@ export class TimelineView extends TaskViewerView<TimelineConfig, TimelineTransie
                 jumpToDate: (date) => this.update(this.days.goTo(date)),
                 viewedDay: () => this.days.viewedDay(this.state.date),
                 window: () => this.window(),
-                isSidebarOpen: () => this.isSidebarOpen(),
-                toggleSidebar: (open) => {
-                    if (open) this.sidebarOpenedThisSession = true;
-                    this.setSidebarOpen(open);
-                },
+                isSidebarOpen: () => this.viewSidebar.isOpen(),
+                toggleSidebar: (open) => this.viewSidebar.toggle(open),
             },
             linkInteractionManager: this.linkInteractionManager,
             hoverParent: this.hoverParent,
@@ -221,7 +222,13 @@ export class TimelineView extends TaskViewerView<TimelineConfig, TimelineTransie
 
         // Initialize Renderers
         this.allDayRenderer = new AllDaySectionRenderer(this.plugin, this.taskRenderer);
-        this.timelineRenderer = new TimelineSectionRenderer(this.plugin, this.taskRenderer, () => this.zoom());
+        this.timelineRenderer = new TimelineSectionRenderer(
+            this.plugin,
+            this.taskRenderer,
+            () => this.zoom(),
+            () => effectiveOverlapMode(this.state, this.plugin.settings),
+            (col) => measureLegibleCardPx(col, this.plugin.settings),
+        );
         this.dateHeaderRenderer = new DateHeaderRenderer({
             app: this.app,
             plugin: this.plugin,
@@ -243,7 +250,6 @@ export class TimelineView extends TaskViewerView<TimelineConfig, TimelineTransie
             this.dateHeaderRenderer,
             this.periodicHeaderRenderer,
         );
-        this.sidebarFrames.open();
         this.moonRenderer = new MoonPhaseRenderer();
 
         // Initialize DragHandler with selection callback, move callback, and the window drawn
@@ -268,12 +274,12 @@ export class TimelineView extends TaskViewerView<TimelineConfig, TimelineTransie
         this.selectionController.attachBackgroundClick(this.container);
         this.unsubscribeDelete = this.selectionController.attachDeleteListener(this.index);
 
-        // Subscribe to data changes
-        this.unsubscribe = this.index.onChange((taskId, changes) => {
-            // The first tasks may be what the overdue pull waited for.
-            this.tryInitialPull();
-            this.renderScheduler.handleChange(taskId, changes);
-        });
+        // A font, its size or a theme changing leaves the columns as wide, so
+        // no resize tells the lane; it measures its lengths again, the narrowest
+        // legible card with them, and places the cards again.
+        this.registerEvent(this.app.workspace.on('css-change', () => {
+            this.timelineRenderer.measureLanesAgain();
+        }));
 
         // Ctrl+wheel zoom. The gesture shows the zoom itself (the hour height
         // and the scroll); the state takes it without a draw.
@@ -299,6 +305,7 @@ export class TimelineView extends TaskViewerView<TimelineConfig, TimelineTransie
 
             this.container.style.setProperty('--hour-height', `${60 * newZoom}px`);
             this.update({ zoomLevel: newZoom }, { draw: false });
+            this.placeLanesWhenZoomSettles();
         }, { passive: false });
 
         // Pinch zoom (touch devices)
@@ -345,10 +352,16 @@ export class TimelineView extends TaskViewerView<TimelineConfig, TimelineTransie
 
         this.registerDomEvent(this.container, 'touchend', (e: TouchEvent) => {
             if (!this.isPinching) return;
-            if (e.touches.length < 2) this.isPinching = false;
+            if (e.touches.length < 2) {
+                this.isPinching = false;
+                // The pinch drew no cards; they are placed by the zoom it ends on.
+                this.timelineRenderer.placeLanesAgain();
+            }
         }, { passive: true });
         this.registerDomEvent(this.container, 'touchcancel', () => {
+            if (!this.isPinching) return;
             this.isPinching = false;
+            this.timelineRenderer.placeLanesAgain();
         }, { passive: true });
 
         this.stickyAnchorObserver = new ResizeObserver(() => {
@@ -357,6 +370,11 @@ export class TimelineView extends TaskViewerView<TimelineConfig, TimelineTransie
 
         // The first draw scrolls to the current time.
         this.scrollToNowOnNextRender = true;
+    }
+
+    /** The first tasks may be what the overdue pull waited for. */
+    protected override indexChanged(): void {
+        this.tryInitialPull();
     }
 
     protected override onReady(): void {
@@ -378,21 +396,39 @@ export class TimelineView extends TaskViewerView<TimelineConfig, TimelineTransie
 
     protected closeView(): void {
         this.hoverParent.dispose();
-        this.toolbar?.close();
         this.dragHandler.destroy();
-        this.sidebarFrames.close();
-        if (this.unsubscribe) {
-            this.unsubscribe();
-        }
         if (this.unsubscribeDelete) {
             this.unsubscribeDelete();
         }
-        this.sidebarManager.detach();
         if (this.stickyAnchorObserver) {
             this.stickyAnchorObserver.disconnect();
             this.stickyAnchorObserver = null;
         }
         this.frames.dispose();
+        this.cancelZoomSettle();
+        this.timelineRenderer?.dispose();
+    }
+
+    /**
+     * A wheel zoom comes in steps and draws no cards, so they are placed by
+     * the new zoom once no step has come for a while, not at every step.
+     * The wait runs on the view's own window, which a popout's view does
+     * not share with the main one.
+     */
+    private placeLanesWhenZoomSettles(): void {
+        this.cancelZoomSettle();
+        const win = hostWindow(this.container);
+        const id = win.setTimeout(() => {
+            this.zoomSettle = null;
+            this.timelineRenderer.placeLanesAgain();
+        }, ZOOM_SETTLE_MS);
+        this.zoomSettle = { win, id };
+    }
+
+    private cancelZoomSettle(): void {
+        if (!this.zoomSettle) return;
+        this.zoomSettle.win.clearTimeout(this.zoomSettle.id);
+        this.zoomSettle = null;
     }
 
     /** The zoom drawn: the view's own, or the global setting. */
@@ -405,29 +441,14 @@ export class TimelineView extends TaskViewerView<TimelineConfig, TimelineTransie
         return this.days.window(this.state.date, daysToShowOf(this.state));
     }
 
-    /** Whether the sidebar shows: closed at narrow width until the toggle opens it this session. */
-    private isSidebarOpen(): boolean {
-        if (this.sidebarManager.isNarrow() && !this.sidebarOpenedThisSession) return false;
-        return this.state.showSidebar ?? true;
-    }
-
-    /** Open or close the sidebar, sliding; the draw does not rebuild it. */
-    private setSidebarOpen(open: boolean): void {
-        this.update({ showSidebar: open }, { draw: false });
-        this.sidebarManager.applyOpen(open, { animate: true });
-    }
-
-    /** Settings were saved: the window is read anew, a view following today pulls anew, and the sidebar's frames read their notes anew. */
-    override redraw(): void {
+    /** Settings were saved: the window is read anew, and a view following today pulls anew. */
+    protected override settingsSaved(): void {
         this.days.settle(this.state.date);
-        this.sidebarFrames.settingsSaved();
-        this.requestDraw();
     }
 
     /** The visual day changed: a view following today moves to it and scrolls to now; a fixed one stays. */
-    override onDayRolled(): void {
+    protected override dayRolled(): void {
         if (this.days.dayRolled(this.state.date)) this.scrollToNowOnNextRender = true;
-        this.requestDraw();
     }
 
     /** A minute passed: move the now-line. Before the view opens there is none. */
@@ -459,10 +480,9 @@ export class TimelineView extends TaskViewerView<TimelineConfig, TimelineTransie
         indicator.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' as ScrollBehavior });
     }
 
-    /** Draw the whole view, keeping the time at the top of the scroll. */
-    protected draw(): void {
+    /** Keep the time at the top of the scroll across the draw. */
+    protected override beforeEmpty(): void {
         this.saveScrollPosition();
-        this.performRender();
     }
 
     private saveScrollPosition(): void {
@@ -517,27 +537,12 @@ export class TimelineView extends TaskViewerView<TimelineConfig, TimelineTransie
         if (dateHeader) this.stickyAnchorObserver.observe(dateHeader);
     }
 
-    private performRender() {
-        this.sidebarManager.syncPresentation(this.isSidebarOpen(), { animate: false });
-
-        // Detach the toolbar before empty() so its DOM (and the FilterMenuComponent
-        // bound to it) survives. We re-attach it via mount() below.
-        this.toolbar?.detach();
-        // The sidebar's frames come out before the grid's cards are gathered,
-        // so their cards are neither taken for the grid's nor lost; they go
-        // back into the sidebar built below.
-        this.sidebarFrames.lift();
-
-        // Keyed reconciliation: lift surviving cards into a key→element map
-        // before tearing down the scaffolding. Cards retain their inner DOM /
-        // markdown / Component lifecycle, and will be re-parented + re-decorated
-        // when their key turns up in the new render. Stale survivors are
-        // disposed at the end.
-        const reconciler = new CardReconciler();
-        reconciler.detach(this.container);
-
-        this.container.empty();
-
+    /**
+     * Draw the whole view into the sidebar's main area. The cards gathered
+     * from it keep their inner DOM / markdown / Component lifecycle, and are
+     * re-parented + re-decorated when their key turns up in the new render.
+     */
+    protected draw(main: HTMLElement, reconciler: CardReconciler): void {
         // Apply Zoom Level
         const zoomLevel = this.zoom();
         this.container.style.setProperty('--hour-height', `${60 * zoomLevel}px`);
@@ -546,19 +551,7 @@ export class TimelineView extends TaskViewerView<TimelineConfig, TimelineTransie
         const scrollbarWidth = this.measureScrollbarWidth();
         this.container.style.setProperty('--scrollbar-width-actual', `${scrollbarWidth}px`);
 
-        // Toolbar host (top row)
-        const toolbarHost = this.container.createDiv('timeline-view__toolbar-host');
-
-        // Build sidebar layout (bottom row)
-        const { main, sidebarBody } = this.sidebarManager.buildLayout(this.container);
-
-        this.sidebarFrames.mount(sidebarBody);
-
         const dates = windowDates(this.window());
-
-        // Mount the persistent toolbar instance into this render's toolbarHost.
-        // First call builds DOM; subsequent calls re-attach the existing rootEl.
-        this.toolbar!.mount(toolbarHost);
 
         // Use GridRenderer (render into main column)
         const filteredTasks = this.readService.tasksInWindow(
@@ -573,11 +566,6 @@ export class TimelineView extends TaskViewerView<TimelineConfig, TimelineTransie
             filteredTasks,
             reconciler,
         );
-
-        // Dispose any cards that did not turn up in the new render (filter
-        // dropped, segments collapsed, etc). Their elements are already
-        // detached from the DOM by reconciler.detach().
-        reconciler.forEachStale(card => this.taskRenderer.dispose(card));
 
         this.renderCurrentTimeIndicator();
 

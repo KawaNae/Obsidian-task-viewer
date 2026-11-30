@@ -1,18 +1,24 @@
 /**
  * An element of a stand-in DOM for the form's pieces, which a unit test
  * builds in node: what `IssueBoard`, `bindField`, the candidates'
- * drawing (`candidateView`) and the send dialog's note field touch, and no more.
+ * drawing (`candidateView`), the send dialog's note field and the
+ * start-offset dialog's body touch, and no more.
  */
 type Listener = (e: Event) => void;
 
 export class FakeEl {
     readonly children: FakeEl[] = [];
     readonly attrs = new Map<string, string>();
+    readonly dataset: Record<string, string> = {};
     private readonly listeners = new Map<string, Listener[]>();
     readonly classList: { contains(c: string): boolean; toggle(c: string, on?: boolean): void };
     readonly classes = new Set<string>();
     text = '';
     value = '';
+    /** The inline style, as far as a form's pieces set it (`display`). */
+    readonly style: Record<string, string> = {};
+    disabled = false;
+    tabIndex = 0;
 
     constructor(cls = '') {
         cls.split(/\s+/).filter(Boolean).forEach(c => this.classes.add(c));
@@ -49,6 +55,11 @@ export class FakeEl {
         this.children.push(node);
     }
     addClass(...cls: string[]): void { cls.forEach(c => this.classes.add(c)); }
+    toggleClass(c: string, on: boolean): void { this.classList.toggle(c, on); }
+    setText(text: string): void { this.text = text; }
+    /** Shown or not, as Obsidian's `toggle` does it: by its `hidden`. */
+    hidden = false;
+    toggle(shown: boolean): void { this.hidden = !shown; }
     /** Its text and its children's, in order. */
     get textContent(): string {
         return this.text + this.children.map(c => c.textContent).join('');
@@ -61,6 +72,10 @@ export class FakeEl {
             if (deeper) return deeper;
         }
         return null;
+    }
+    /** Every descendant with the class `cls`, in document order. */
+    findAll(cls: string): FakeEl[] {
+        return this.children.flatMap(c => [...(c.classes.has(cls) ? [c] : []), ...c.findAll(cls)]);
     }
     empty(): void { this.children.length = 0; }
     setAttribute(k: string, v: string): void { this.attrs.set(k, v); }
@@ -83,10 +98,37 @@ export class FakeEl {
         this.value = text;
         this.dispatchEvent(Object.assign(new Event('input'), { isComposing: false }));
     }
-    blur(): void { this.dispatchEvent(new Event('blur')); }
+    /** Focus it: the document's active element, as `focused` reads it. */
+    focus(): void {
+        focusedEl = this;
+        this.dispatchEvent(new Event('focus'));
+    }
+    /** The document, as far as its active element: the element focused last (`focused`). */
+    get ownerDocument(): { readonly activeElement: FakeEl | null } {
+        return { get activeElement() { return focusedEl; } };
+    }
+    blur(): void {
+        if (focusedEl === this) focusedEl = null;
+        this.dispatchEvent(new Event('blur'));
+    }
+    /** Press it as a pointer does: `mousedown`, whose default a handler may prevent, then `click`; a disabled one takes neither, as a browser's does not. */
+    press(): { defaultPrevented: boolean } {
+        if (this.disabled) return { defaultPrevented: false };
+        const down = new Event('mousedown', { cancelable: true });
+        this.dispatchEvent(down);
+        this.dispatchEvent(new Event('click'));
+        return { defaultPrevented: down.defaultPrevented };
+    }
     enter(init: Partial<KeyboardEventInit> = {}): void {
         this.dispatchEvent(Object.assign(new Event('keydown'), { key: 'Enter', keyCode: 13, isComposing: false, preventDefault() { /* taken */ }, ...init }));
     }
+}
+
+let focusedEl: FakeEl | null = null;
+
+/** The element focused last (`focus`), as a document's active element. */
+export function focused(): FakeEl | null {
+    return focusedEl;
 }
 
 export function asEl(el: FakeEl): HTMLElement & HTMLInputElement {

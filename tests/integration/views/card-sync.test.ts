@@ -1,6 +1,6 @@
 /**
  * A card is drawn whole when `TaskCardRenderer.render` returns, in the running
- * Dev vault. The draw does not wait on `MarkdownRenderer.render`: it rests on
+ * E2E vault. The draw does not wait on `MarkdownRenderer.render`: it rests on
  * Obsidian putting the markdown into the element within the call, which its
  * renderer does but its API does not promise. This test watches that.
  *
@@ -9,14 +9,15 @@
  * laid on each child task after the markdown must be there.
  *
  * Prerequisites:
- *   - Obsidian is running with the Dev vault (path in dev-paths.mjs) open,
+ *   - Obsidian is running with the E2E vault (path in dev-paths.mjs) open,
  *     with a build whose card draw is synchronous
  *
  * Run:  npx vitest run --config vitest.config.e2e.ts tests/integration/views/card-sync.test.ts
  */
 import { describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest';
-import { isObsidianRunning, obsidianEval } from '../helpers/cli-helper';
-import { deleteTestFile, waitForFileDeindexed, writeIndexedTestFile } from '../helpers/test-file-manager';
+import { obsidianEval } from '../helpers/cli-helper';
+import { deleteTestFile, writeIndexedTestFile } from '../helpers/test-file-manager';
+import { waitForFileDeindexed } from '../helpers/waits';
 
 const FILE = 'test-int-card-sync.md';
 
@@ -72,10 +73,7 @@ function closeHub(): void {
 }
 
 beforeAll(async () => {
-    if (!isObsidianRunning()) {
-        throw new Error('Obsidian is not running or CLI is unreachable. Start Obsidian with the Dev vault before running integration tests.');
-    }
-    expect(await writeIndexedTestFile(FILE, NOTE)).toBe(true);
+    await writeIndexedTestFile(FILE, NOTE);
 });
 
 afterEach(() => { closeHub(); });

@@ -1,5 +1,5 @@
 /**
- * A view's image export, in the running Dev vault: what a canvas in the view
+ * A view's image export, in the running E2E vault: what a canvas in the view
  * shows is in the image, and a canvas that cannot be copied leaves the export
  * whole.
  *
@@ -11,18 +11,17 @@
  * (`exportOpenView`), and the saved PNG is read back pixel by pixel.
  *
  * Prerequisites:
- *   - Obsidian is running with the Dev vault open, with the current build
- *     loaded (`npm run build`, then reload the plugin)
+ *   - Obsidian is running with the E2E vault open, with the current build
+ *     loaded (the preflight builds it into the vault)
  *
  * Run:  npx vitest run --config vitest.config.e2e.ts tests/integration/views/view-export.test.ts
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { isObsidianRunning } from '../helpers/cli-helper';
 import { deleteNotesUnder, framesOf, notesUnder } from '../helpers/markdown-frames';
 import { SETTLE_MS, closeViews, ev, openView } from '../helpers/view-helper';
 
 /** Every file of the test is under this: nothing else is written to or deleted. */
-const PREFIX = 'SyncIgnore/test-int-export';
+const PREFIX = 'test-int-export';
 const NOTE = `${PREFIX}-chart`;
 const FOLDER = `${PREFIX}-images`;
 const NAME = 'export-tl';
@@ -48,9 +47,6 @@ interface Exported {
 let exported: Exported;
 
 beforeAll(() => {
-    if (!isObsidianRunning()) {
-        throw new Error('Obsidian is not running or CLI is unreachable. Start Obsidian with the Dev vault before running integration tests.');
-    }
     deleteNotesUnder(PREFIX);
     ev(`(async () => { ${notesUnder(PREFIX)} await writeNote(${JSON.stringify(`${NOTE}.md`)}, '## Chart\\nchart\\n'); return JSON.stringify(true); })()`);
     openView(NAME, 'timeline-view', {

@@ -136,25 +136,30 @@ export class NoteTasks {
         task.mask = extracted.mask;
         if (extracted.tags && extracted.tags.length > 0) task.tags = TagExtractor.merge(extracted.tags, task.tags);
 
-        // What the section gives. Dates and style are the section's only
-        // where the row says nothing of them (they override, and a style the
-        // row says it has none of hides the section's); tags and properties
-        // go through in part (a union; child-wins per key), so they are kept
-        // whole.
+        // What the section gives, whether the row says the same field itself
+        // or not: the readers take the row's own first (`getEffective*`,
+        // `statedDates`).
         const cc = this.inheritance(section);
-        // A row says a field with a value, or with none (null); an empty
-        // date is a line with no `@` block, which says none of them.
-        for (const field of SCALAR_FIELDS) if (task[field] !== undefined && task[field] !== '') delete cc[field];
         if (Object.keys(cc).length > 0) task.cascadeContext = cc;
-        if (hasSources(section.resolvedSources)) task.inheritedFrom = section.resolvedSources;
+        const sources = this.sourcesOf(section);
+        if (sources) task.inheritedFrom = sources;
     }
 
     /**
-     * What a row standing in `section` inherits of it, the row saying
-     * nothing itself: every value the section resolves to. A built-in the
-     * section hides with no value is none to inherit. A row that says
-     * a date or a style itself keeps its own (`fill`); a row not yet
-     * written (the create dialog's) is shown what it would inherit.
+     * Where what a row standing in `section` inherits comes from, as a row's
+     * `inheritedFrom` holds it; undefined when no layer above says anything.
+     */
+    static sourcesOf(section: SectionNode): ResolvedSources | undefined {
+        return hasSources(section.resolvedSources) ? section.resolvedSources : undefined;
+    }
+
+    /**
+     * What the layers above give a row standing in `section`: every value
+     * the section resolves to, whether the row says the same field itself
+     * or not. A row's own date or style, a value or none, stands over the
+     * one given here, as the readers take it. A built-in the section hides
+     * with no value is none to give (where it was hidden is the row's
+     * `inheritedFrom`). A row not yet written is given the same.
      */
     static inheritance(section: SectionNode): NonNullable<Task['cascadeContext']> {
         const cc: NonNullable<Task['cascadeContext']> = {};

@@ -1,39 +1,84 @@
 import { setIcon } from 'obsidian';
 import { t } from '../../../i18n';
-import type { Properties, PropertyScalar, PropertyValue, Task } from '../../../types';
-import { getEffectiveProperties } from '../../../services/data/EffectiveProperties';
+import { PROPERTY_TYPE_ICONS } from '../../../constants/propertyIcons';
+import type { Properties, PropertyScalar, PropertyValue } from '../../../types';
 import { PropertyKey } from '../../../services/parsing/utils/PropertyKey';
 import { PropertyValues } from '../../../services/parsing/utils/PropertyValues';
 import { FilterValueCollector } from '../../../services/filter/FilterValueCollector';
 import { PropertyKeyInput } from '../../../services/parsing/utils/PropertyKeyInput';
-import { FreeText } from '../../../utils/values/TextValues';
+import { PropertyValueInput, type PropertyLineValue } from '../../../services/parsing/utils/PropertyItemInput';
 import type { Read } from '../../../utils/values/Read';
 import { CascadeSource } from '../CascadeSource';
 import { TaskUpdateBuilder } from '../../form/TaskUpdateBuilder';
+import { FieldMenuButton, type FieldMenu, type FieldMenuHead, type FieldMenuItem } from '../../form/FieldMenuButton';
 import { createFormRow } from '../../form/formRow';
 import { onFormEnter } from '../../form/formEnter';
-import { bindField, type BoundField } from '../../form/bindField';
+import { bindField, onWritten, type BoundField, type Written } from '../../form/bindField';
+import { ownCommit } from '../../../views/sharedUI/PressCommit';
 import { readIssue, type IssueSlot } from '../../form/FormIssue';
 import { ValueSuggest, type ValueSuggestOptions } from '../../../suggest/ValueSuggest';
 import type { ClosingPart, FieldGroupContext, HubField, UnsavedField } from './FieldGroupContext';
-import { PropertyListField, type ListFocus } from './PropertyListField';
+import { PropertyListField, type ListFocus, type RowMenu } from './PropertyListField';
+import { FieldLookView } from './FieldLookView';
+import { FieldMenus } from './FieldMenus';
+import type { FieldAction } from './FieldState';
+import {
+    PropertyRows,
+    type PropertyConversion,
+    type PropertyMenu,
+    type PropertyRow,
+    type PropertyRowField,
+} from './PropertyRows';
 
 /**
- * カスタムプロパティ行。
- * - own キー: value 編集可 + 行削除ボタン
- * - cascade 由来のみのキー: グレー行。value を編集し確定すると own 上書きに昇格
- * - リストの値: 項目ごとの欄（`PropertyListField`）。自分のリストには行削除ボタンを
- *   出さず、最後の項目を消すと行も消える。受け継いだリストは読むだけで、
- *   「このタスクの値にする」で項目を写した下書きになり、最初の確定で書く
- * - 所見のあるキー: 編集できない行（`FieldGroupContext.locked`）
+ * カスタムプロパティ行。どの行があり、各行の欄が何か（`PropertyRows`）、欄の
+ * 見た目と … のメニューの項目、空にしたときの書き込み（欄の状態の表、
+ * `FieldStates`）は決まった所が決め、ここはそれを描く。行は「キー、値の欄」で、
+ * … は値の欄の右端に重なる（`FieldMenuButton`）。キーの前には、行が見せる値の
+ * 型のアイコン（`PropertyRows.typeOf`、`PROPERTY_TYPE_ICONS`）を置き、長いキーは
+ * 「…」で切る。
+ * - 自分の値: 実線の枠の字。値を空にして確定すると、上の層がキーを渡していれば
+ *   自分の行を消して継承した値を出し、渡していなければ行を残して値のない
+ *   プロパティ（`- key::`）を書く
+ * - 継承しただけのキー: 欄は空で、継承した値を破線の枠の薄い字に出す。打った値は
+ *   自分の値として書く（継承した値と同じ字でも書く）。空のまま確定しても何も書かない
+ * - 値なし: 薄い字で「値なし」。上の層の値を隠していれば、隠した値に線を引いて出す
+ * - リストの値: 項目ごとの欄（`PropertyListField`）。項目の × は項目を消し、
+ *   最後の項目を消すと、値を空にしたときと同じく書く。継承しただけのリストはチップで出す
+ * - 所見のあるキー: 編集できない行（`FieldGroupContext.locked`）。メニューは無い
+ * - メニュー: 先頭に灰色で押せない属性の行（型、継承元）と区切り線を出す。自分の
+ *   文字の値は「リストに変換する」で 1 項目のリストに、項目が 1 つの自分のリストは
+ *   「単一の値に変換する」でその項目の値になる。「継承した値をこのタスクに書く」は
+ *   選んだ時点で、継承した値をその綴りのまま書く
  *
  * 行はキーを大文字と小文字を区別せずに1つずつ出し（`PropertyKey`）、キーは
  * 効いている値を書いた層の綴りで出す。
  *
- * 追加行のキーは `PropertyKeyInput` で読み（空のキー、`:`、`[`、`]`、`` ` `` と予約されたキーを
- * 拒む）、読めないキーは欄の下に理由を出して足さない。理由は打ち直すと
- * 消え、ほかの欄の確定では消えない。行の増減で組み直しても、追加行の
- * 打ちかけの字は残す。足す書き込みが拒まれたら、打った字を追加行に戻す。
+ * 追加行は、まだ行の無いキーだけを足す。キーは `PropertyKeyInput` で読み、
+ * 空のキー、`:`、`[`、`]`、`` ` ``、箇条書きの記号、`#`、`>`、`~~~` で始まるキー、
+ * 予約されたキー、行のあるキー（`PropertyRows.takenBy`。キーの候補が除くのと
+ * 同じ答え）を拒む。読めないキーは欄の下に理由を出して足さない。確定の
+ * 3 つの道（blur、Enter、閉じるときの保存）は同じ読みを通り、閉じるときは
+ * 読めないキーを保存できない値として出す（`unsaved`）。理由は打ち直すと
+ * 消え、ほかの欄の確定では消えない。追加行にフォーカスがあるまま足すと
+ * （Enter、値の候補を選ぶ）、組み直した追加行のキーの欄にフォーカスを置く。行の増減で組み直しても、追加行の
+ * 打ちかけの字は残す。足す書き込みが拒まれ、ホストが打った字を欄に残して
+ * よいと答えたら（`HubHost.put`）、打った字を追加行に戻す。
+ *
+ * 値は、値の欄も追加行も `PropertyValueInput` で読む（前後の空白を落とし、
+ * 行が読むとおりに読む）。リストの項目は `PropertyItemInput` が同じく読む。
+ *
+ * 行の見た目（破線の枠、薄い字と隠した値の線、… の有無）と … のメニューは、
+ * 描く時、確定した時、メニューを開く時の行（`rowNow`）から決める。フォーカスが
+ * 節の中にある間は要素を作り直さず、行の見た目だけを当て直す（`restyle`）。
+ * 行の増減や欄の種類の変化は、フォーカスが節から出た時に組み直す。それまで
+ * 残る、消えた行と形の変わった行の欄は、何も書かない（`writeField`）。
+ *
+ * 行は組み立てごとに1つの `AbortSignal`（`built`）を持ち、その組み立てで
+ * 付けた listener、候補の一覧、リストの欄はすべてそれに掛ける。組み直す前に
+ * それを abort するので、前の組み立ての listener は走らない。focus のある
+ * 入力欄を外すと Chromium は blur を同期で送るが、その blur は何も確定しない
+ * （確定がもう一度走ると、外している最中の行を内側の組み直しが先に外す）。
  */
 export class PropertiesFieldGroup implements ClosingPart {
     private sectionEl: HTMLElement;
@@ -43,78 +88,64 @@ export class PropertiesFieldGroup implements ClosingPart {
     private valueInputs = new Map<string, HTMLInputElement>();
     private valueSays = new Map<string, HTMLElement>();
     /** Each property's value field, bound: what a close saves. */
-    private valueBound = new Map<string, BoundField<string>>();
+    private valueBound = new Map<string, BoundField<PropertyLineValue>>();
     /** The add row as last built: its fields, what its key reads, and its commit. */
-    private addRow: { keyInput: HTMLInputElement; valueInput: HTMLInputElement; readKey(): Read<string> | null; commit(): void } | null = null;
+    private addRow: { keyInput: HTMLInputElement; valueInput: HTMLInputElement; readKey(): Read<string> | null; commit(): boolean } | null = null;
     /** What is typed in the add row and not yet added: kept across a rebuild. */
     private draft = { key: '', value: '' };
-    /** The lists under the fields as last built: closed before the rows are built anew. */
-    private suggests: ValueSuggest[] = [];
+    /**
+     * The rows as last built: what they put on (listeners, the lists under
+     * the fields, the list fields) is let go when it aborts, before the rows
+     * are built anew.
+     */
+    private built = new AbortController();
     /** Each list property's field as last built, by key folded. */
     private lists = new Map<string, PropertyListField>();
-    /**
-     * An inherited list made the row's own and not yet written, by key
-     * folded: its items, which the first edit writes. Kept across a rebuild,
-     * let go once the row has its own value.
-     */
-    private drafts = new Map<string, PropertyScalar[]>();
-    /** Where the focus goes once the rows are built anew: a list's item or add field. */
-    private focusAfter: { folded: string; focus: ListFocus } | null = null;
+    /** Each row as last built, by key folded, in order: what it was built as (`shapeOf`), and how its look is put on it again. */
+    private drawn = new Map<string, DrawnRow>();
+    /** The rows as built no longer stand for the rows as they are, and are built anew once the focus leaves them. */
+    private stale = false;
 
     constructor(container: HTMLElement, private ctx: FieldGroupContext) {
         this.sectionEl = container.createDiv({ cls: 'task-hub__props' });
+        // Built anew once the blur is done with: the field left commits first.
+        this.sectionEl.addEventListener('blur', (e) => {
+            const to = (e as FocusEvent).relatedTarget as Node | null;
+            if (this.stale && !this.sectionEl.contains(to)) queueMicrotask(() => { if (this.stale) this.render(true); });
+        }, true);
         this.render(true);
     }
 
+    /**
+     * Draw the rows as they are now. With the focus in them, no element is
+     * built anew, so that the field in focus keeps its caret, what is typed
+     * and an IME's composition: each row's look is put on it again
+     * (`restyle`). `force` builds them anew all the same.
+     */
     render(force = false): void {
-        if (!force && this.sectionEl.contains(this.sectionEl.ownerDocument.activeElement)) return;
-        for (const suggest of this.suggests) suggest.close();
-        this.suggests = [];
-        for (const list of this.lists.values()) list.dispose();
+        if (!force && this.sectionEl.contains(this.sectionEl.ownerDocument.activeElement)) {
+            this.restyle();
+            return;
+        }
+        this.built.abort();
+        this.built = new AbortController();
+        const signal = this.built.signal;
+        this.stale = false;
         this.lists.clear();
+        this.drawn.clear();
         this.sectionEl.empty();
         this.valueInputs.clear();
         this.valueSays.clear();
         this.valueBound.clear();
 
-        const task = this.ctx.getTask();
         const shut = this.ctx.isShut();
 
-        // A draft goes once the row has a value of its own (written, or from outside).
-        for (const folded of [...this.drafts.keys()]) {
-            if (task.properties?.[folded] !== undefined) this.drafts.delete(folded);
-        }
-
-        // render 時スナップショット。表示判定（isOwn / pv）専用 — commit の
-        // merge base には使わない。focus ガードで rebuild がスキップされる間に
-        // 他行の commit が echo されると陳腐化するため、各 closure は
-        // ctx.getTask().properties を発火時に読む（tags と同じ規則）。
-        const own = task.properties ?? {};
-        const effective = getEffectiveProperties(task);
-
-        for (const [folded, { key, value: pv }] of Object.entries(effective)) {
-            const ownValue = PropertyKey.get(own, key)?.value;
-            const draft = ownValue === undefined ? this.drafts.get(folded) : undefined;
-            if (ownValue?.type === 'list') this.renderListRow(folded, key, ownValue.items, 'own');
-            else if (draft) this.renderListRow(folded, key, draft, 'draft');
-            else if (ownValue === undefined && pv.type === 'list') this.renderListRow(folded, key, pv.items, 'inherited');
-            else this.renderValueRow(folded, key, pv, ownValue !== undefined);
-        }
-
-        // A property whose block has a finding and that has no value to show
-        // (a key written twice, and nothing inherited): a locked row of its
-        // own, so that what is wrong is said where the property would be.
-        for (const finding of this.ctx.findings()) {
-            if (!finding.field.startsWith('prop:')) continue;
-            const folded = finding.field.slice('prop:'.length);
-            if (this.valueSays.has(folded)) continue;
-            const { row, says } = createFormRow(this.sectionEl, finding.key);
-            row.addClass('task-hub__row--locked');
-            this.valueSays.set(folded, says);
-            const valueInput = row.createEl('input', { type: 'text', cls: 'tv-ctrl__text-input tv-ctrl__text-input--md tv-ctrl__text-input--glow tv-form__control' });
-            valueInput.disabled = true;
-            this.valueInputs.set(folded, valueInput);
-        }
+        // The rows as the task is now. What a row shows, what its field
+        // stands for and what its menu offers are read of the row as it is
+        // when they are drawn, committed or opened (`rowNow`), not of the row
+        // it was built as: a row is not built anew while the focus is in the
+        // rows.
+        for (const row of this.rows()) this.renderRow(row);
 
         // 追加行 — キーはラベル列に収め、値 input の左端を上の行と揃える
         const { row: addRow, labelEl: addLabelEl, says: addSays } = createFormRow(this.sectionEl, '');
@@ -134,7 +165,12 @@ export class PropertiesFieldGroup implements ClosingPart {
         this.addKeyInput = keyInput;
         keyInput.value = this.draft.key;
         valueInput.value = this.draft.value;
-        const keyCodec = PropertyKeyInput.of(this.ctx.plugin.settings.scopeKeys);
+        // A row is asked of as the key is read: one added or gone since the
+        // rows were built is told.
+        const keyCodec = PropertyKeyInput.of(
+            this.ctx.plugin.settings.scopeKeys,
+            (key) => PropertyRows.takenBy(this.rows(), key)?.key ?? null,
+        );
         /** The key typed, read; null while none is typed. Its issue is said as it is typed. */
         const readKey = () => {
             const read = keyInput.value.trim() === '' ? null : keyCodec.read(keyInput.value);
@@ -144,16 +180,17 @@ export class PropertiesFieldGroup implements ClosingPart {
         keyInput.addEventListener('input', (e) => {
             this.draft.key = keyInput.value;
             if (!(e as InputEvent).isComposing) readKey();
-        });
-        keyInput.addEventListener('compositionend', () => readKey());
-        valueInput.addEventListener('input', () => { this.draft.value = valueInput.value; });
+        }, { signal });
+        keyInput.addEventListener('compositionend', () => readKey(), { signal });
+        valueInput.addEventListener('input', () => { this.draft.value = valueInput.value; }, { signal });
 
         // 候補: 既存キー（vault 全体）から未使用のもの / 値はキーに応じて。
         // キーを選ぶと値の欄へ移り、値を選ぶと行を足す。
         const keySuggest = this.offer(keyInput, {
             candidates: (q) => {
+                const rows = this.rows();
                 return FilterValueCollector.collectPropertyKeys(this.ctx.index.getTasks())
-                    .filter(k => !PropertyKey.get(effective, k) && !this.ctx.locked(`prop:${PropertyKey.fold(k)}`))
+                    .filter(k => !PropertyRows.takenBy(rows, k))
                     .filter(k => !q || k.toLowerCase().includes(q.toLowerCase()));
             },
             pick: (val) => {
@@ -174,17 +211,33 @@ export class PropertiesFieldGroup implements ClosingPart {
             pick: (val) => { valueInput.value = val; commitAdd(); },
         });
 
-        const commitAdd = () => {
+        /**
+         * Add what the row holds: false when its key does not read (said
+         * under it), true once added, or with no key typed (nothing to add).
+         * Added with the focus in the row (its Enter, a value picked), the
+         * focus goes to the key field of the row built anew, for the next
+         * property; a blur's commit leaves it where it went.
+         */
+        const commitAdd = (): boolean => {
             const key = readKey();
-            if (!key?.ok) return;
-            const raw = valueInput.value;
-            const typed = { key: keyInput.value, value: raw };
-            const write = this.set(key.value, raw);
+            if (!key) return true;
+            if (!key.ok) return false;
+            const value = PropertyValueInput.read(valueInput.value);
+            if (!value.ok) return false;
+            const typed = { key: keyInput.value, value: valueInput.value };
+            const active = keyInput.ownerDocument.activeElement;
+            const inRow = active === keyInput || active === valueInput;
+            const write = this.setValue(key.value, value.value, 'propKey');
             this.draft = { key: '', value: '' };
             this.render(true);
-            // Refused: what was typed is the add row's again, unless something was typed since.
-            void write?.then((written) => {
-                if (written || this.draft.key !== '' || this.draft.value !== '') return;
+            if (inRow) this.addRow?.keyInput.focus();
+            if (write !== undefined) onWritten(write, (written) => {
+                // Refused where it may be taken once added again: what was
+                // typed is the add row's again, unless something was typed
+                // since. A change the draft of a move refuses is refused for
+                // its own lines, and a key whose lines it refuses has a row
+                // (`PropertyRows`): the key is refused as it is read.
+                if (written !== false || this.draft.key !== '' || this.draft.value !== '') return;
                 this.draft = typed;
                 const row = this.addRow;
                 if (row && row.keyInput.value === '' && row.valueInput.value === '') {
@@ -192,10 +245,17 @@ export class PropertiesFieldGroup implements ClosingPart {
                     row.valueInput.value = typed.value;
                 }
             });
+            return true;
         };
         this.addRow = { keyInput, valueInput, readKey, commit: commitAdd };
+        // Both fields commit the row as one, as its Enter does: a press elsewhere commits it first.
+        const addCommit = {
+            typed: () => keyInput.value.trim() !== '' || valueInput.value.trim() !== '',
+            commit: commitAdd,
+        };
         for (const [input, suggest] of [[keyInput, keySuggest], [valueInput, valueSuggest]] as const) {
-            onFormEnter(input, commitAdd, { takesEnter: () => suggest.listShown });
+            onFormEnter(input, commitAdd, { takesEnter: () => suggest.listShown, signal });
+            ownCommit(input, addCommit, signal);
         }
         // blur 確定ルール: key があれば value 空でも確定。値のないプロパティ
         // （`- key::`）として書き、上の層の値を隠す。
@@ -206,159 +266,256 @@ export class PropertiesFieldGroup implements ClosingPart {
             if (to === keyInput || to === valueInput) return;
             if (keyInput.value.trim()) commitAdd();
         };
-        keyInput.addEventListener('blur', blurCommit);
-        valueInput.addEventListener('blur', blurCommit);
+        keyInput.addEventListener('blur', blurCommit, { signal });
+        valueInput.addEventListener('blur', blurCommit, { signal });
 
-        this.ctx.issues.redraw();
+        this.ctx.rebuilt();
+    }
 
-        const focus = this.focusAfter;
-        this.focusAfter = null;
-        if (focus) this.lists.get(focus.folded)?.focusTarget(focus.focus)?.focus();
+    /** The rows as the task and its findings are now (`PropertyRows`). */
+    private rows(): PropertyRow[] {
+        return PropertyRows.of({
+            task: this.ctx.task(),
+            findings: this.ctx.findings(),
+            locked: (field) => this.ctx.locked(field),
+            move: this.ctx.moveProperties(),
+        });
+    }
+
+    /** The row of the property `folded` as it is now; undefined once it has none. */
+    private rowNow(folded: string): PropertyRow | undefined {
+        return this.rows().find(row => row.folded === folded);
+    }
+
+    private menuOf(row: PropertyRow): PropertyMenu {
+        return PropertyRows.menuOf(row, { opensSource: this.ctx.openSource !== null });
     }
 
     /**
-     * The row of a property whose value is one text (a value, or no value):
-     * its own value edited in place, or the inherited one shown, which typed
-     * again is made the row's own.
+     * What a row is built as: the kind of its field, whether it takes input,
+     * and a list's items. A row whose shape stays is drawn as it is now by
+     * putting its look on it again (its menu button shown or hidden with
+     * it); one whose shape changes is built anew.
      */
-    private renderValueRow(folded: string, key: string, pv: PropertyValue, isOwn: boolean): void {
-        const task = this.ctx.getTask();
-        const shut = this.ctx.isShut();
-        const locked = this.ctx.locked(`prop:${folded}`);
+    private shapeOf(row: PropertyRow): string {
+        const field = PropertyRows.fieldOf(row);
+        const shape: unknown[] = [field.kind, this.ctx.isShut() || row.locked];
+        if (field.kind === 'list') shape.push(field.editsOwn, field.items);
+        return JSON.stringify(shape);
+    }
 
-        const { row, says } = createFormRow(this.sectionEl, key);
-        if (!isOwn) row.addClass('task-hub__row--cascade');
-        if (locked) row.addClass('task-hub__row--locked');
+    /**
+     * Each row's look put on it again from the row as it is now, no element
+     * built anew: its key, its frame, its field's faint text and its menu
+     * button, a text field given the value as {@link BoundField.set}
+     * gives it (what is typed in it kept). A row added, gone, or now of
+     * another shape is left as it is, its field writing nothing
+     * (`writeField`), and the rows are built anew once the focus leaves them.
+     */
+    private restyle(): void {
+        const rows = this.rows();
+        const drawn = [...this.drawn.keys()];
+        if (rows.length !== drawn.length || rows.some((row, i) => row.folded !== drawn[i])) this.stale = true;
+        for (const row of rows) {
+            const was = this.drawn.get(row.folded);
+            if (was?.shape === this.shapeOf(row)) was.restyle(row);
+            else this.stale = true;
+        }
+    }
+
+    /**
+     * A property's row, drawn as `PropertyRows` says it is: the key, and the
+     * field, with the button of the row's menu over its end.
+     */
+    private renderRow(prop: PropertyRow): void {
+        const { folded, key } = prop;
+        const field = PropertyRows.fieldOf(prop);
+        const shut = this.ctx.isShut();
+        const disabled = shut || prop.locked;
+
+        // An own list stands an item a line: its key keeps to the first.
+        const ownList = field.kind === 'list' && field.editsOwn;
+        const { row, labelEl, says } = createFormRow(this.sectionEl, '', ownList ? { alignStart: true } : undefined);
+        // The key is marked with its value's type, as a built-in's label with its icon.
+        labelEl.addClass('task-hub__prop-label', 'tv-form__label--with-icon');
+        const iconEl = labelEl.createSpan({ cls: 'tv-form__label-icon' });
+        let iconShown: string | null = null;
+        const keyEl = labelEl.createSpan({ cls: 'task-hub__prop-key' });
+        if (field.kind === 'list') row.addClass('task-hub__row--list');
+        if (prop.locked) row.addClass('task-hub__row--locked');
         this.valueSays.set(folded, says);
 
-        const valueInput = row.createEl('input', { type: 'text', cls: 'tv-ctrl__text-input tv-ctrl__text-input--md tv-ctrl__text-input--glow tv-form__control' });
-        valueInput.value = shownText(pv);
-        // No value written as none (`- key::`): the field is empty, and says so.
-        if (pv.type === 'null') valueInput.placeholder = t('modal.hub.noValue');
-        valueInput.disabled = shut || locked;
-        this.valueInputs.set(folded, valueInput);
+        const buttons: FieldMenuButton[] = [];
+        /** The row's menu button, put in `box` (`inline` in a line of chips), over the row's `fields`. */
+        const menu: RowMenu = (box, inline, fields) => { buttons.push(this.menuButton(box, folded, key, inline, fields)); };
+        let restyleField = (_now: PropertyRow) => { /* a list's or a blank field's look is its shape's */ };
+        if (field.kind === 'text') restyleField = this.textField(row, folded, key, disabled, menu);
+        else if (field.kind === 'list') this.listField(row, folded, key, field, disabled, menu);
+        else {
+            const valueInput = row.createEl('input', { type: 'text', cls: `${VALUE_INPUT_CLS} tv-form__control` });
+            valueInput.disabled = true;
+            this.valueInputs.set(folded, valueInput);
+        }
 
+        const restyle = (now: PropertyRow) => {
+            const icon = PROPERTY_TYPE_ICONS[PropertyRows.typeOf(now)];
+            if (icon !== iconShown) {
+                iconEl.empty();
+                setIcon(iconEl, icon);
+                iconShown = icon;
+            }
+            keyEl.setText(now.key);
+            restyleField(now);
+            for (const button of buttons) button.sync();
+        };
+        restyle(prop);
+        this.drawn.set(folded, { shape: this.shapeOf(prop), restyle });
+    }
+
+    /**
+     * The row's menu button (…) in `box`, which shows the row's menu under
+     * it as the hub's other menus are shown (`menuPresenter`): the
+     * attributes' lines greyed, as the card's menu shows a line that only
+     * tells, a separator, then the items. The menu is the row's as it is
+     * when the button is pressed (`rowNow`), what is typed in the field
+     * written first. An item done builds the rows anew, and puts the focus
+     * in no field: a tap brings up no keyboard.
+     */
+    private menuButton(box: HTMLElement, folded: string, key: string, inline: boolean, fields: () => readonly HTMLElement[]): FieldMenuButton {
+        return new FieldMenuButton(box, {
+            label: t('modal.hub.fieldMenu', { field: key }),
+            key: `${propField(key)}:menu`,
+            fields,
+            menu: () => {
+                const prop = this.rowNow(folded);
+                return prop ? this.drawnMenu(prop) : { heads: [], items: [] };
+            },
+            presenter: this.ctx.plugin.menuPresenter,
+            disabled: () => this.ctx.isShut(),
+            inline,
+            signal: this.built.signal,
+        });
+    }
+
+    /** The row's menu as its button draws it. */
+    private drawnMenu(prop: PropertyRow): FieldMenu {
+        const { type, menu } = this.menuOf(prop);
+        const heads: FieldMenuHead[] = [];
+        if (type) {
+            const [title, icon] = TYPE_LINES[type];
+            heads.push({ title: t(title), icon });
+        }
+        heads.push(...FieldMenus.heads(menu.head));
+        const items = menu.items.map((entry): FieldMenuItem => {
+            const run = () => this.runMenu(prop, entry);
+            if ('writes' in entry) {
+                const [title, icon] = CONVERSION_LINES[entry.action];
+                return { title: t(title), icon, run };
+            }
+            return FieldMenus.item(entry, run);
+        });
+        return { heads, items };
+    }
+
+    /** Do what the menu item `entry` of the row `prop` does. */
+    private runMenu(prop: PropertyRow, entry: FieldAction | PropertyConversion): void {
+        if (this.ctx.isShut()) return;
+        const { key, state } = prop;
+        switch (entry.action) {
+            case 'openSource':
+                this.ctx.openSource?.(copy => CascadeSource.lineOfProperty(copy, key));
+                return;
+            case 'toList':
+            case 'toSingleValue':
+                void this.setValue(key, entry.writes);
+                break;
+            case 'writeInherited':
+                // Written as the layer above spells it: `"123"` stays a text.
+                if (state.inherited.kind === 'value') void this.setValue(key, state.inherited.value);
+                break;
+            case 'noValue':
+                void this.setValue(key, NO_VALUE);
+                break;
+            case 'dropOwn':
+                void this.remove(key);
+                break;
+        }
+        this.render(true);
+    }
+
+    /**
+     * The field of a property whose value is one text (a value, or no
+     * value): the row's own value edited in place. A row with none of its
+     * own has the field empty, what it is given shown faintly
+     * (`PropertyRows.lookOf`), and what is typed is written as the row's
+     * own.
+     *
+     * @returns how the field's look is put on it again from the row as it is now
+     */
+    private textField(row: HTMLElement, folded: string, key: string, disabled: boolean, menu: RowMenu): (now: PropertyRow) => void {
+        const box = row.createDiv({ cls: 'tv-form__control task-hub__value-box' });
+        const valueInput = box.createEl('input', { type: 'text', cls: VALUE_INPUT_CLS });
+        valueInput.disabled = disabled;
+        this.valueInputs.set(folded, valueInput);
+        const look = new FieldLookView(box, valueInput);
+
+        /** The row's own value as it is now: what the field stands for. */
+        const ownNow = () => {
+            const now = this.rowNow(folded);
+            return now ? valueOf(PropertyRows.fieldOf(now)) : undefined;
+        };
+        // The field is given its text before it is bound: what it holds then is what it was given.
+        valueInput.value = PropertyValueInput.show(lineValueOf(ownNow()));
         const suggest = this.offer(valueInput, {
             candidates: (q) => this.candidates(key).filter(v => !q || v.toLowerCase().includes(q.toLowerCase())),
-            // A value picked is one typed: the inherited value picked is made the row's own.
             pick: (val) => { valueInput.value = val; valueInput.dispatchEvent(new Event('input')); value.commit(); },
         });
-        // The value the row shows, as a line spells it: its own, or the
-        // inherited one. Left as it is, no own value is made; typed again,
-        // the inherited value is written as the row's own (`takesSame`).
-        // What is typed is written as typed, and reads as a line reads it
-        // (`PropertyValues.fromText`); nothing typed takes the row's own line
-        // out, and the value above comes through.
+        // What is typed reads as a line reads it (`PropertyValueInput`); the
+        // field emptied writes what the row's state says (`writeField`). Once
+        // written, the row is drawn as it is now, the field kept with the focus.
         const value = bindField(valueInput, {
-            codec: FreeText,
-            current: () => {
-                const shown = isOwn ? PropertyKey.get(this.ctx.getTask().properties, key)?.value : pv;
-                return shown ? shownText(shown) : '';
+            codec: PropertyValueInput,
+            current: () => lineValueOf(ownNow()),
+            // An own line keeps its key as written; a value of a key the row
+            // inherits is written under the key it is inherited by.
+            commit: (typed) => {
+                const written = this.writeField(folded, typed);
+                if (written === false) return false;
+                this.restyle();
+                return written;
             },
-            // An own line keeps its key as written; an inherited value made
-            // the task's own is written under the key it was inherited by.
-            commit: (raw) => raw.trim() === '' ? this.remove(key) : this.set(key, raw),
             issues: () => { /* any text is a value */ },
             takesEnter: () => suggest.listShown,
-            takesSame: () => !isOwn,
+            signal: this.built.signal,
         });
         this.valueBound.set(folded, value);
+        if (!disabled) menu(box, false, () => [valueInput]);
 
-        if (isOwn) {
-            this.removeButton(row, key, shut || locked, () => { this.remove(key); });
-            return;
-        }
-        this.sourceLabel(row, task, key);
-        if (pv.type !== 'null') this.hideButton(row, key, shut || locked);
+        return (now) => {
+            value.set(lineValueOf(valueOf(PropertyRows.fieldOf(now))));
+            look.show(PropertyRows.lookOf(now));
+        };
     }
 
     /**
-     * The button that hides an inherited value: the row's own line with no
-     * value (`- key::`), which the value above does not come through. Its
-     * × takes the line out again.
+     * The field of a property whose value is a list: the row's own items
+     * edited item by item, or the inherited items shown
+     * (`PropertyListField`).
      */
-    private hideButton(row: HTMLElement, key: string, disabled: boolean): void {
-        const hide = row.createEl('button', { cls: 'tv-icon-btn task-hub__hide', attr: { type: 'button' } });
-        setIcon(hide.createSpan(), 'ban');
-        hide.setAttribute('aria-label', t('modal.hub.hideInherited', { key }));
-        hide.disabled = disabled;
-        hide.addEventListener('click', () => {
-            void this.setValue(key, { type: 'null', spelling: '' });
-            this.render(true);
-        });
-    }
-
-    /**
-     * The row of a property whose value is a list: the row's own items
-     * (`own`, or a `draft` made of the inherited ones, written by its first
-     * edit) edited item by item, or the inherited items shown, with the
-     * line they are written on to open and the row made its own from a copy
-     * of them (`PropertyListField`). An own list has no × that takes its
-     * whole line out; a draft's × throws the draft away.
-     */
-    private renderListRow(folded: string, key: string, items: readonly PropertyScalar[], kind: 'own' | 'draft' | 'inherited'): void {
-        const task = this.ctx.getTask();
-        const shut = this.ctx.isShut();
-        const locked = this.ctx.locked(`prop:${folded}`);
-        const at: HubField = `prop:${folded}`;
-
-        const { row, says } = createFormRow(this.sectionEl, key, { alignStart: true });
-        row.addClass('task-hub__row--list');
-        if (kind === 'inherited') row.addClass('task-hub__row--cascade');
-        if (locked) row.addClass('task-hub__row--locked');
-        this.valueSays.set(folded, says);
-
-        const field = new PropertyListField(row, {
+    private listField(row: HTMLElement, folded: string, key: string, field: PropertyRowField & { kind: 'list' }, disabled: boolean, menu: RowMenu): void {
+        this.lists.set(folded, new PropertyListField(row, {
             app: this.ctx.app,
             key,
-            at,
-            own: kind !== 'inherited',
-            items,
-            disabled: shut || locked,
+            at: `prop:${folded}`,
+            own: field.editsOwn,
+            items: field.items,
+            disabled,
             candidates: () => this.candidates(key),
-            write: (next, focus) => this.writeList(folded, key, next, focus),
+            write: (next, focus) => this.writeList(folded, next, focus),
             say: (source, issues) => this.ctx.issues.set(source, issues),
-        });
-        this.lists.set(folded, field);
-
-        // The row's own list has no × of its own: it would stand beside the
-        // items' ×s and look as theirs do. Its items taken out, the last
-        // takes the line out with it.
-        if (kind === 'own') return;
-        if (kind === 'draft') {
-            // The draft is not written yet: its × throws it away, and the inherited list shows again.
-            this.removeButton(row, key, shut || locked, () => { this.drafts.delete(folded); });
-            return;
-        }
-        this.sourceLabel(row, task, key);
-        this.hideButton(row, key, shut || locked);
-        if (shut || locked) return;
-        const makeOwn = row.createEl('button', { cls: 'task-hub__make-own', text: t('modal.hub.makeOwnList'), attr: { type: 'button' } });
-        // The focus is not put in the draft: a tap on the button brings up no keyboard.
-        makeOwn.addEventListener('click', () => {
-            this.drafts.set(folded, [...items]);
-            this.render(true);
-        });
-    }
-
-    /** The × that takes the row's own property out (or throws a draft away), and builds the rows anew. */
-    private removeButton(row: HTMLElement, key: string, disabled: boolean, remove: () => void): void {
-        const removeBtn = row.createEl('button', { cls: 'tv-icon-btn tv-ctrl__pill-remove task-hub__prop-remove' });
-        setIcon(removeBtn.createSpan(), 'x');
-        removeBtn.setAttribute('aria-label', t('modal.hub.removeProperty', { key }));
-        removeBtn.disabled = disabled;
-        removeBtn.addEventListener('click', () => {
-            remove();
-            // 構造コミット: 楽観 model から行を即時再構築
-            this.render(true);
-        });
-    }
-
-    /** Where an inherited value is written, opened from the row. */
-    private sourceLabel(row: HTMLElement, task: Task, key: string): void {
-        const source = CascadeSource.forProperty(task, key);
-        const sourceEl = row.createSpan({ cls: 'task-hub__source', text: this.ctx.sourceLabel(source) });
-        sourceEl.addEventListener('click', () => this.ctx.openSource(copy => CascadeSource.lineOfProperty(copy, key)));
+            signal: this.built.signal,
+            menu: disabled ? undefined : menu,
+        }));
     }
 
     /** The values offered for the property `key`, as spelled. */
@@ -367,51 +524,113 @@ export class PropertiesFieldGroup implements ClosingPart {
     }
 
     /**
-     * Write `items` as the row's own list of the property `key` (none takes
-     * its line out), the draft written so let go, and build the rows anew
-     * with the focus at `focus` in the list.
+     * Write `items` as the row's own list of the property `folded` (none is
+     * the field emptied: `writeField`), and build the rows anew with the
+     * focus at `focus` in the list. With the focus in
+     * a field of the rows out of the list (another row's value, another
+     * list, the add row), as a press on the list's item × leaves it, that
+     * field built anew takes it back, its caret where it was: the on-screen
+     * keyboard stays up. Nothing, the rows left as they are, from a list
+     * that no longer stands for its row (`writeField`).
      */
-    private writeList(folded: string, key: string, items: PropertyScalar[], focus?: ListFocus): void {
-        this.drafts.delete(folded);
-        if (items.length === 0) void this.remove(key);
-        else void this.setValue(key, { type: 'list', items });
-        if (focus !== undefined) this.focusAfter = { folded, focus };
+    private writeList(folded: string, items: PropertyScalar[], focus?: ListFocus): void {
+        if (this.writeField(folded, items.length === 0 ? NO_VALUE : { type: 'list', items }) === false) return;
+        const after = focus !== undefined
+            ? () => this.lists.get(folded)?.focusTarget(focus)?.focus()
+            : this.focusBack(folded);
         this.render(true);
+        after?.();
+    }
+
+    /**
+     * How to give the focus back to the field of the rows it is in, once
+     * they are built anew, out of the list `folded`: the field standing for
+     * the same thing in the rows built anew, its caret as it was. Null while
+     * the focus is in no field of the rows, or in that list (which says
+     * where its focus goes).
+     */
+    private focusBack(folded: string): (() => void) | null {
+        const active = this.sectionEl.ownerDocument.activeElement as HTMLInputElement | null;
+        if (!active || !this.sectionEl.contains(active)) return null;
+        let find: (() => HTMLInputElement | null | undefined) | null = null;
+        for (const [key, input] of this.valueInputs) {
+            if (input === active) find = () => this.valueInputs.get(key);
+        }
+        if (this.addRow?.keyInput === active) find = () => this.addRow?.keyInput;
+        if (this.addRow?.valueInput === active) find = () => this.addRow?.valueInput;
+        for (const [key, list] of this.lists) {
+            const at = list.focusOf(active);
+            if (at === null) continue;
+            if (key === folded) return null;
+            find = () => this.lists.get(key)?.focusTarget(at);
+        }
+        if (!find) return null;
+        const { selectionStart: start, selectionEnd: end, selectionDirection: direction } = active;
+        return () => {
+            const to = find?.();
+            if (!to) return;
+            to.focus();
+            if (start !== null && end !== null) to.setSelectionRange(start, end, direction ?? undefined);
+        };
+    }
+
+    /**
+     * Write `value` from the field of the row `folded`, under the key the row
+     * has now: what each value field and each list writes through, from a
+     * commit, an item's ×, or a close's save. A no value spelled as
+     * nothing is the field emptied (or the list's last item taken out),
+     * which writes what the row's state says (`PropertyRows.emptiedOf`): the
+     * row's own line taken out where a layer above gives its key, else no
+     * value written, the key kept; nothing for a row with no value of its
+     * own. A field built for the row as it no
+     * longer is writes nothing (`false`), typed over or not: its row gone,
+     * or now of another shape (`shapeOf`), as a write from outside makes it
+     * while the focus is in the rows and they are not built anew. Its text
+     * or its items stand for no value of the row now, and written they would
+     * put back what the write from outside changed. The rows are built anew,
+     * as they are, once the focus leaves them.
+     */
+    private writeField(folded: string, value: PropertyValue): Written | Promise<Written> | undefined {
+        const now = this.rowNow(folded);
+        if (!now || this.drawn.get(folded)?.shape !== this.shapeOf(now)) return false;
+        // A no value typed (`null`, `~`) is written as typed.
+        if (value.type !== 'null' || value.spelling !== '') return this.setValue(now.key, value);
+        switch (PropertyRows.emptiedOf(now)) {
+            case 'dropOwn': return this.remove(now.key);
+            case 'noValue': return this.setValue(now.key, NO_VALUE);
+            case 'nothing': return undefined;
+        }
     }
 
     /** A list of values under `input`, closed when the rows are built anew. */
     private offer(input: HTMLInputElement, opts: ValueSuggestOptions): ValueSuggest {
         const suggest = new ValueSuggest(this.ctx.app, input, opts);
-        this.suggests.push(suggest);
+        this.built.signal.addEventListener('abort', () => suggest.close());
         return suggest;
     }
 
     /**
-     * Write `raw` as the task's own value of the property `key`, its case
+     * Write `value` as the task's own value of the property `key`, its case
      * aside: a line the task has keeps its key as written, and a new line
      * takes `key`.
      */
-    private set(key: string, raw: string): Promise<boolean> | undefined {
-        return this.setValue(key, PropertyValues.fromText(raw));
-    }
-
-    /** Write `value` as the task's own value of the property `key`, its key kept as {@link set} keeps it. */
-    private setValue(key: string, value: PropertyValue): Promise<boolean> | undefined {
-        const own = this.ctx.getTask().properties ?? {};
+    private setValue(key: string, value: PropertyValue, at: HubField = propField(key)): Written | Promise<Written> | undefined {
+        const own = this.ctx.task().properties ?? {};
         const written = PropertyKey.get(own, key)?.key ?? key;
-        return this.commit({ ...own, [PropertyKey.fold(key)]: { key: written, value } });
+        return this.commit({ ...own, [PropertyKey.fold(key)]: { key: written, value } }, at);
     }
 
     /** Take the task's own line of the property `key` out, its case aside: the value above comes through. */
-    private remove(key: string): Promise<boolean> | undefined {
-        const next = { ...(this.ctx.getTask().properties ?? {}) };
+    private remove(key: string): Written | Promise<Written> | undefined {
+        const next = { ...(this.ctx.task().properties ?? {}) };
         delete next[PropertyKey.fold(key)];
-        return this.commit(next);
+        return this.commit(next, propField(key));
     }
 
-    private commit(props: Properties): Promise<boolean> | undefined {
+    /** Hand the task's own properties on as `props`, from the field `at`: a property's row, or the add row's key. */
+    private commit(props: Properties, at: HubField): Written | Promise<Written> | undefined {
         if (this.ctx.isShut()) return undefined;
-        return this.ctx.queue(TaskUpdateBuilder.customProperties(this.ctx.getTask(), props));
+        return this.ctx.put(TaskUpdateBuilder.customProperties(this.ctx.task(), props), at);
     }
 
     /**
@@ -437,6 +656,19 @@ export class PropertiesFieldGroup implements ClosingPart {
             this.addRow.valueInput.value = '';
         }
         this.ctx.issues.set('propKey', []);
+    }
+
+    /**
+     * Throw away all that is typed, read or not: the values' fields and the
+     * lists' show the values again, and the add row is emptied. The rows are
+     * built anew from the value.
+     */
+    discardTyped(): void {
+        for (const bound of this.valueBound.values()) bound.discard();
+        for (const list of this.lists.values()) list.discardTyped();
+        this.draft = { key: '', value: '' };
+        this.ctx.issues.set('propKey', []);
+        this.render(true);
     }
 
     /**
@@ -481,11 +713,50 @@ export class PropertiesFieldGroup implements ClosingPart {
     }
 }
 
+const VALUE_INPUT_CLS = 'tv-ctrl__text-input tv-ctrl__text-input--md tv-ctrl__text-input--glow task-hub__value';
+
+/** A conversion of a row's menu: its title, and its icon, the type's it converts to. */
+const CONVERSION_LINES: Record<PropertyConversion['action'], readonly [title: string, icon: string]> = {
+    toList: ['modal.hub.toList', PROPERTY_TYPE_ICONS.list],
+    toSingleValue: ['modal.hub.toSingleValue', PROPERTY_TYPE_ICONS.text],
+};
+
+/** A menu's line of the type of the value a row shows: its title, and its icon, as the card's menu and the key's label mark the type. */
+const TYPE_LINES: Record<Exclude<PropertyValue['type'], 'null'>, readonly [title: string, icon: string]> = {
+    text: ['modal.hub.typeText', PROPERTY_TYPE_ICONS.text],
+    number: ['modal.hub.typeNumber', PROPERTY_TYPE_ICONS.number],
+    boolean: ['modal.hub.typeBoolean', PROPERTY_TYPE_ICONS.boolean],
+    list: ['modal.hub.typeList', PROPERTY_TYPE_ICONS.list],
+};
+
+/** The field of the property `key`'s row, as its issues are said of it. */
+function propField(key: string): HubField {
+    return `prop:${PropertyKey.fold(key)}`;
+}
+
+const NO_VALUE: PropertyLineValue = { type: 'null', spelling: '' };
+
 /**
- * A value as its field shows it: as the line spells it (`"123"` a text,
- * `123` a number), since what the field holds is what is written. A list
- * has a field of its own (`PropertyListField`), and never shows here.
+ * A value as a text field stands for it, shown as the line spells it
+ * (`"123"` a text, `123` a number), since what the field holds is what is
+ * written: none for no line. A list has a field of its own
+ * (`PropertyListField`); one that comes in while the field holds the focus
+ * is shown as its items read, as a text.
  */
-function shownText(value: PropertyValue): string {
-    return value.type === 'list' ? PropertyValues.display(value) : PropertyValues.spelling(value);
+function lineValueOf(value: PropertyValue | undefined): PropertyLineValue {
+    if (value === undefined) return NO_VALUE;
+    if (value.type !== 'list') return value;
+    const text = PropertyValues.display(value);
+    return { type: 'text', text, spelling: text };
+}
+
+/** The row's own value a text field stands for: none for a list's field, or a blank one. */
+function valueOf(field: PropertyRowField): PropertyValue | undefined {
+    return field.kind === 'text' ? field.value : undefined;
+}
+
+/** A row as built: what it was built as (`shapeOf`), and how its look is put on it again from the row as it is now. */
+interface DrawnRow {
+    readonly shape: string;
+    restyle(now: PropertyRow): void;
 }

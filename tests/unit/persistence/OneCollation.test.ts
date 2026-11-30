@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { editorRow } from '../../../src/services/persistence/FileLines';
+import { keyedRow } from '../../../src/services/persistence/FileLines';
 import { contentKeyOf } from '../../../src/services/core/ContentKey';
 import { updateRow, writeBench, FILE } from '../helpers/writeBench';
 import { plannedOn } from '../../../src/services/persistence/TaskRefs';
@@ -27,7 +27,7 @@ describe('after the editor\'s menu rewrote a row, before any scan', () => {
     const afterMenu = async () => {
         const bench = await writeBench([ROW, '']);
         const task = bench.taskAt(0);
-        await bench.writer.write(FILE, editorRow(0, ROW, contentKeyOf([ROW, ''])), [{ kind: 'update', text: TICKED }]);
+        await bench.writer.write(FILE, keyedRow(0, ROW, contentKeyOf([ROW, ''])), [{ kind: 'update', text: TICKED }]);
         expect(bench.lines()).toEqual([TICKED, '']);
         return { bench, task };
     };
@@ -64,7 +64,7 @@ describe('after the editor\'s menu rewrote a row, before any scan', () => {
         const { bench, task } = await afterMenu();
 
         expect((await bench.writer.write(task.file, plannedOn(task), [
-            { kind: 'insert', place: 'firstChild', text: '- [x] ⏱️ 記録' },
+            { kind: 'insert', place: 'firstChild', row: { line: '- [x] ⏱️ 記録' } },
         ])).written).toBe(false);
         expect(bench.lines()).toEqual([TICKED, '']);
         expect(bench.refused.map(r => r.reason.kind)).toEqual(['changed']);
@@ -78,7 +78,7 @@ describe('after the editor\'s menu rewrote a row, before any scan', () => {
         bench.edit(['- [ ] P', `\t${ROW}`, '']);
 
         const outcome = await bench.writer.write(task.file, plannedOn(task), [
-            { kind: 'insert', place: 'firstChild', text: '- [x] ⏱️ 記録' },
+            { kind: 'insert', place: 'firstChild', row: { line: '- [x] ⏱️ 記録' } },
         ]);
         expect(outcome.written).toBe(false);
         expect(bench.lines()).toEqual(['- [ ] P', `\t${ROW}`, '']);
@@ -91,7 +91,7 @@ describe('after the editor\'s menu rewrote a row, before any scan', () => {
         bench.edit(['- [ ] alpha', '- [ ] omega', '- [ ] call mom']);
 
         expect((await bench.writer.write(milk.file, plannedOn(milk), [
-            { kind: 'insert', place: 'firstChild', text: '- [x] ⏱️ 記録' },
+            { kind: 'insert', place: 'firstChild', row: { line: '- [x] ⏱️ 記録' } },
         ])).written).toBe(false);
         expect(bench.lines()).toEqual(['- [ ] alpha', '- [ ] omega', '- [ ] call mom']);
         expect(bench.refused.map(r => r.reason.kind)).toEqual(['changed']);
@@ -110,7 +110,7 @@ describe('after the editor\'s menu rewrote a row, before any scan', () => {
 describe('the menu\'s own coordinate', () => {
     it('is refused when the line no longer reads what the editor showed', async () => {
         const bench = await writeBench(['- [ ] A', '']);
-        await bench.writer.write(FILE, editorRow(0, '- [ ] B', contentKeyOf(['- [ ] B', ''])), [{ kind: 'update', text: '- [x] B' }]);
+        await bench.writer.write(FILE, keyedRow(0, '- [ ] B', contentKeyOf(['- [ ] B', ''])), [{ kind: 'update', text: '- [x] B' }]);
 
         expect(bench.lines()).toEqual(['- [ ] A', '']);
         expect(bench.refused).toEqual([{ file: FILE, reason: { kind: 'changed' }, subject: '- [ ] B' }]);
@@ -172,15 +172,15 @@ describe('an operation that takes the row away plans from its subtree', () => {
     });
 
     it('refuses a move within the file whose child was edited since', async () => {
-        const bench = await writeBench(['- [ ] A', '    - [ ] 子', '- [ ] Z', '']);
+        const bench = await writeBench(['- [ ] A', '    - [ ] 子', '- [ ] Z', '## Done', '']);
         const a = bench.taskAt(0);
-        bench.edit(['- [ ] A', '    - [ ] 子 書き足し', '- [ ] Z', '']);
+        bench.edit(['- [ ] A', '    - [ ] 子 書き足し', '- [ ] Z', '## Done', '']);
 
         const outcome = await bench.writer.write(
-            a.file, plannedOn(a, { commands: true, subtree: true }), [{ kind: 'move', to: { kind: 'end' }, text: '- [x] A' }]);
+            a.file, plannedOn(a, { commands: true, subtree: true }), [{ kind: 'move', to: { heading: 'Done', side: 'end' }, text: '- [x] A' }]);
 
         expect(outcome.written).toBe(false);
-        expect(bench.lines()).toEqual(['- [ ] A', '    - [ ] 子 書き足し', '- [ ] Z', '']);
+        expect(bench.lines()).toEqual(['- [ ] A', '    - [ ] 子 書き足し', '- [ ] Z', '## Done', '']);
     });
 
     it('takes the row and the subtree the scan read', async () => {

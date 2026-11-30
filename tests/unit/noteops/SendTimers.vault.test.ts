@@ -1,8 +1,9 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
-import { Notice } from 'obsidian';
+import { Notice } from '../mocks/obsidian';
 import { openLiveVault, type VaultSession } from '../helpers/vaultSession';
 import { widgetOver } from '../helpers/timerRig';
-import { NoteOps, type SendDestination } from '../../../src/services/data/NoteOps';
+import { NoteOps } from '../../../src/services/data/NoteOps';
+import { NotePlaces, type NoteDestination } from '../../../src/services/data/NotePlaces';
 import { TimerPersistence } from '../../../src/timer/TimerPersistence';
 import type { RecordMode, TimerState } from '../../../src/timer/TimerState';
 import { DEFAULT_SETTINGS } from '../../../src/types';
@@ -28,14 +29,13 @@ const store = new Map<string, string>();
 };
 const at = (h: number, m: number) => new Date(2026, 8, 30, h, m, 0);
 const SECTION = { heading: 'Tasks', level: 2, side: 'head' as const };
-const NEW = (name: string): SendDestination => ({ note: { kind: 'new', path: `${name}.md` }, section: SECTION });
+const NEW = (name: string): NoteDestination => ({ note: { kind: 'new', path: `${name}.md` }, spot: SECTION });
 
 let live: VaultSession | undefined;
 afterEach(() => {
     live?.dispose();
     live = undefined;
     vi.useRealTimers();
-    Notice.messages.length = 0;
     store.clear();
 });
 
@@ -44,7 +44,9 @@ async function open(files: Record<string, string[]>) {
     vi.setSystemTime(at(9, 0));
     const { contents, session } = await openLiveVault(files, s => { live = s; });
     const widget = widgetOver(session);
-    const ops = new NoteOps(session.app, session.ops, () => ({ ...DEFAULT_SETTINGS }), {
+    const getSettings = () => ({ ...DEFAULT_SETTINGS });
+    const ops = new NoteOps(session.app, session.ops, getSettings, {
+        places: new NotePlaces(session.app, getSettings),
         getTask: (id) => session.index.getTask(id),
         timers: () => widget,
     });
@@ -52,7 +54,7 @@ async function open(files: Record<string, string[]>) {
     const settle = async () => {
         for (let i = 0; i < 3; i++) {
             await new Promise(r => setTimeout(r, 0));
-            await session.settle(...contents.keys());
+            for (const path of contents.keys()) await session.settle(path);
         }
     };
     /** Start a count-up on the row `content`, and wait until its first line is written. */
@@ -195,7 +197,7 @@ describe('a timer the send would leave without its lines', () => {
         const timer = await note.start('器', 'child');
         note.contents.set('X.md', `- 写し ^${timer.tail}\n`);
 
-        const sent = await note.ops.send({ rows: [note.row('器')], to: { note: { kind: 'existing', path: 'X.md' }, section: SECTION }, values: [] }, { tellRefusal: false });
+        const sent = await note.ops.send({ rows: [note.row('器')], to: { note: { kind: 'existing', path: 'X.md' }, spot: SECTION }, values: [] }, { tellRefusal: false });
 
         expect(sent).toEqual({
             kind: 'not-done',

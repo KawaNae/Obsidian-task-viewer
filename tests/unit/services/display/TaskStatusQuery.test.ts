@@ -5,9 +5,10 @@ import { cardOverdueLevel } from '../../../../src/views/taskcard/TaskCardRendere
 import type { DisplayTask, Task, StatusDefinition } from '../../../../src/types';
 import { DEFAULT_STATUS_DEFINITIONS } from '../../../../src/types';
 import type { TaskReadService } from '../../../../src/services/data/TaskReadService';
+import { makeTask as baseMakeTask } from '../../helpers/makeTask';
 
 function makeTask(overrides: Partial<Task> = {}): Task {
-    return {
+    return baseMakeTask({
         id: 'tv-inline:test.md:ln:1',
         file: 'test.md',
         line: 0,
@@ -20,7 +21,7 @@ function makeTask(overrides: Partial<Task> = {}): Task {
         originalText: '- [ ] test task',
         parserId: 'tv-inline',
         ...overrides,
-    };
+    });
 }
 
 /** A display copy of a task with the given line values (startHour 5). */
@@ -56,36 +57,36 @@ describe('isTaskCompleted', () => {
     });
 
     it('parent incomplete → false regardless of children', () => {
-        const childTask = makeTask({ id: 'child-1', statusChar: 'x' });
+        const childTask = makeDisplayTask({ id: 'child-1', statusChar: 'x' });
         vi.mocked(mockReadService.getDisplayTask).mockReturnValue(childTask);
         const dt = makeDisplayTask({
             statusChar: ' ',
             childEntries: [
-                { kind: 'task', taskId: 'child-1' },
+                { kind: 'task', taskId: 'child-1', bodyLine: 1 },
             ],
         });
         expect(isTaskCompleted(dt, defs, mockReadService)).toBe(false);
     });
 
     it('parent complete + child task complete → true', () => {
-        const childTask = makeTask({ id: 'child-1', statusChar: 'x' });
+        const childTask = makeDisplayTask({ id: 'child-1', statusChar: 'x' });
         vi.mocked(mockReadService.getDisplayTask).mockReturnValue(childTask);
         const dt = makeDisplayTask({
             statusChar: 'x',
             childEntries: [
-                { kind: 'task', taskId: 'child-1' },
+                { kind: 'task', taskId: 'child-1', bodyLine: 1 },
             ],
         });
         expect(isTaskCompleted(dt, defs, mockReadService)).toBe(true);
     });
 
     it('parent complete + child task incomplete → false', () => {
-        const childTask = makeTask({ id: 'child-1', statusChar: ' ' });
+        const childTask = makeDisplayTask({ id: 'child-1', statusChar: ' ' });
         vi.mocked(mockReadService.getDisplayTask).mockReturnValue(childTask);
         const dt = makeDisplayTask({
             statusChar: 'x',
             childEntries: [
-                { kind: 'task', taskId: 'child-1' },
+                { kind: 'task', taskId: 'child-1', bodyLine: 1 },
             ],
         });
         expect(isTaskCompleted(dt, defs, mockReadService)).toBe(false);
@@ -191,8 +192,8 @@ describe('getOverdueLevel', () => {
     });
 
     it('child incomplete makes parent not completed → overdue possible', () => {
-        const childTask = makeTask({ id: 'child-1', statusChar: ' ' });
-        vi.mocked(mockReadService.getDisplayTask).mockReturnValue(childTask as DisplayTask);
+        const childTask = makeDisplayTask({ id: 'child-1', statusChar: ' ' });
+        vi.mocked(mockReadService.getDisplayTask).mockReturnValue(childTask);
         const dt = makeDisplayTask({
             statusChar: 'x',
             due: '2026-07-10',

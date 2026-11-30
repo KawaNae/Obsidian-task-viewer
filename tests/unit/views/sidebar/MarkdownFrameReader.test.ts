@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { TFile } from 'obsidian';
+import { contentKeyOf } from '../../../../src/services/core/ContentKey';
 import { DEFAULT_SETTINGS } from '../../../../src/types';
 import { MarkdownFrameReader, type FrameRead, type MarkdownFrameReaderHost } from '../../../../src/views/sidebar/MarkdownFrameReader';
 import { makeFile } from '../../helpers/vaultSession';
@@ -73,6 +74,21 @@ describe('the reader of a markdown frame', () => {
             title: 'Memo',
             path: 'Folder/Note.md',
         });
+    });
+
+    it('hands on the key of the lines it read, cut as a write cuts them, and a new key once the note was written to', async () => {
+        const frame = readerOver('Folder/Note#Memo');
+        frame.name('Folder/Note', 'Folder/Note.md');
+        frame.reader.follow();
+        // A write ends a line at a CRLF and at a CR on its own alike.
+        await frame.pending[0].end('# Memo\r\nfirst\r# Other\r\nsecond');
+        void frame.reader.read();
+        await frame.pending[1].end(['# Memo', 'first, then more', '# Other', 'second'].join('\n'));
+
+        const keys = frame.reads.map(read => (read.path === null ? null : read.key));
+        expect(keys[0]).toBe(contentKeyOf(MEMO_NOTE.split('\n')));
+        expect(keys[1]).toBe(contentKeyOf(['# Memo', 'first, then more', '# Other', 'second']));
+        expect(keys[1]).not.toBe(keys[0]);
     });
 
     it('turns to the note again only when the link names another file, or the file is at another path', () => {
@@ -177,6 +193,6 @@ describe('the reader of a markdown frame', () => {
         frame.name('Folder/Note', 'Folder/Note.md');
         frame.reader.follow();
         await frame.pending[0].end(MEMO_NOTE);
-        expect(frame.reads).toEqual([{ reading: { kind: 'no-heading' }, title: 'Nope', path: 'Folder/Note.md' }]);
+        expect(frame.reads).toEqual([{ reading: { kind: 'no-heading' }, title: 'Nope', path: 'Folder/Note.md', key: contentKeyOf(MEMO_NOTE.split('\n')) }]);
     });
 });

@@ -4,19 +4,20 @@ import type { Task, DisplayTask } from '../types';
 import type { TaskReadService } from '../services/data/TaskReadService';
 import type { IndexReads } from '../services/core/TaskIndex';
 import type { Operations } from '../services/operations/Operations';
+import { Destination } from '../services/persistence/Destination';
 import { toDisplayTask } from '../services/display/DisplayTaskConverter';
 import { splitTasks } from '../services/display/TaskSplitter';
 import { categorizeTasksByDate } from '../services/display/TaskDateCategorizer';
 import { normalizeTask } from './TaskNormalizer';
 import { API_REFERENCE } from './Reference';
-import { apiIdOf, readApiId, type TaskLookup } from './TaskIds';
+import { readApiId, type TaskLookup } from './TaskIds';
 import type { SortState } from '../services/sort/SortTypes';
 import { createEmptyFilterState } from '../services/filter/FilterTypes';
 import { SortSerializer, sortIssueText } from '../services/sort/SortSerializer';
 import { DateUtils } from '../utils/DateUtils';
 import { endDayOf, ofValue, visualDayOf } from '../utils/DayWindow';
 import { resolveQuery } from './FilterParamsBuilder';
-import { refuseWindowOnToday, windowValue } from './QueryShorthand';
+import { readStatusParam, refuseWindowOnToday, windowValue } from './QueryShorthand';
 import { DateTimeInput, type DateTimeValue } from '../utils/values/DateValues';
 import { IntValue } from '../utils/values/NumberValues';
 import { holdsLineBreak } from '../utils/LineBreak';
@@ -122,6 +123,16 @@ function dateTimeParam(value: string, name: string, timeOnly: 'allow' | 'refuse'
     const read = DateTimeInput.read(value, { timeOnly });
     if (!read.ok) throw TaskApiError.ofIssue(read.issue, name, value);
     return read.value;
+}
+
+/**
+ * The status a task is written with (`create`, `update`): a character a
+ * checkbox can hold, or `none` for a task not done (`readStatusParam`).
+ */
+function statusParam(value: string): string {
+    const status = readStatusParam(value);
+    if (!TaskLineClassifier.isStatusChar(status)) throw new TaskApiError(`status must be a single character a checkbox can hold (not a line break, U+2028 or U+2029), or "none", got: ${JSON.stringify(value)}`);
+    return status;
 }
 
 // ── Public API ──
@@ -262,8 +273,7 @@ export class TaskApi {
     async create(params: CreateParams): Promise<MutationResult> {
         assertParams(params, CREATE_SCHEMA, 'create');
 
-        const statusChar = params.status || ' ';
-        if (!TaskLineClassifier.isStatusChar(statusChar)) throw new TaskApiError(`status must be a single character a checkbox can hold (not a line break, U+2028 or U+2029), got: ${JSON.stringify(statusChar)}`);
+        const statusChar = params.status ? statusParam(params.status) : ' ';
 
         if (holdsLineBreak(params.content)) throw new TaskApiError('content must not contain line breaks (\\r or \\n)');
 
@@ -285,10 +295,18 @@ export class TaskApi {
             due: DateUtils.joinDateTime(due?.date, due?.time),
         });
 
-        const insertedLine = await this.operations.createTask(params.file, line, params.heading);
-        if (insertedLine === null) throw new TaskApiError(`Task could not be written to: ${params.file}`);
+        // Under the heading named, or at the end with none named. The note
+        // was there just above; one gone before the write refuses a row for
+        // a heading, and is made empty for a row at the end.
+        const put = await this.operations.putInNote(
+            params.file,
+            params.heading ? Destination.sectionNamed(params.heading, this.plugin.settings) : 'end',
+            { line },
+            params.heading ? {} : { seed: { kind: 'empty' } },
+        );
+        if (!put.written || put.line === undefined) throw new TaskApiError(`Task could not be written to: ${params.file}`);
 
-        const created = this.index.getTaskByFileLine(params.file, insertedLine);
+        const created = this.index.getTaskByFileLine(params.file, put.line);
         if (!created) throw new TaskApiError('Task was created but could not be found after scan');
 
         return { task: this.out(toDisplayTask(created, this.plugin.settings.startHour, this.lookup)) };
@@ -310,9 +328,7 @@ export class TaskApi {
             updates.content = params.content;
         }
         if (params.status !== undefined) {
-            const sc = params.status === 'none' ? ' ' : params.status;
-            if (!TaskLineClassifier.isStatusChar(sc)) throw new TaskApiError(`status must be a single character a checkbox can hold (not a line break, U+2028 or U+2029), or "none", got: ${JSON.stringify(params.status)}`);
-            updates.statusChar = sc;
+            updates.statusChar = statusParam(params.status);
         }
 
         if (params.start !== undefined) {
@@ -393,7 +409,9 @@ export class TaskApi {
      * A task that holds no time of day — a bare date, a span of whole days,
      * a line with no dates — has no slot to move out of, so its copies are
      * the line again, written out unchanged. Child lines travel verbatim on
-     * either axis, dates and times included, and a due date never shifts.
+     * either axis, dates and times included. With an offset a copy's start,
+     * end and due move by its days; along the clock only the start and the
+     * end move, and the due stays as written.
      */
     async duplicate(params: DuplicateParams): Promise<DuplicateResult> {
         assertParams(params, DUPLICATE_SCHEMA, 'duplicate');
@@ -446,7 +464,7 @@ export class TaskApi {
         if (holdsLineBreak(params.content)) throw new TaskApiError('content must not contain line breaks (\\r or \\n)');
         const task = await this.rowToWrite(params.parentId);
         if (task.isReadOnly) throw new TaskApiError(`Task ${params.parentId} is read-only (parserId=${task.parserId})`);
-        const { written } = await this.operations.insertLine(task.id, formatTaskLine({ statusChar: ' ', content: params.content }), 'firstChild');
+        const { written } = await this.operations.insertLine(task.id, { line: formatTaskLine({ statusChar: ' ', content: params.content }) }, 'firstChild');
         if (!written) throw new TaskApiError(`Child task could not be written under: ${params.parentId}`);
         return { parentId: params.parentId };
     }
@@ -460,10 +478,13 @@ export class TaskApi {
 
     /**
      * Subscribe to task changes. Returns an unsubscribe function.
+     *
+     * The callback is told only that tasks changed, with no arguments: the
+     * index merges the changes of a frame into one telling, so no one task
+     * can be named. A caller reads again (`list`, `get`) to learn what changed.
      */
-    onChange(callback: (taskId?: string) => void): () => void {
-        // The ID given is the API's (`apiIdOf`), like every other it hands out.
-        return this.index.onChange(taskId => callback(taskId === undefined ? undefined : apiIdOf(taskId, this.lookup)));
+    onChange(callback: () => void): () => void {
+        return this.index.onChange(() => callback());
     }
 
     /**

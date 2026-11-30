@@ -1,0 +1,722 @@
+import { Notice } from 'obsidian';
+import { t } from '../../i18n';
+import type { Task, TaskViewerSettings } from '../../types';
+import { samePlace, type CreatePlace, type CreatePlaces, type PlaceFacts, type PlaceInNote } from '../../services/data/CreatePlaces';
+import type { NoteRead, PlaceAnswer, PlaceFound, PlaceRead } from '../../services/data/NotePlaces';
+import { RowDraft, type RowDraftRefusal } from '../../services/data/RowDraft';
+import { seedChange, withPlace, type DraftAt, type DraftSeed } from '../../services/data/TaskDraft';
+import { LineBreakInLine } from '../../services/persistence/FileLines';
+import { refusalNotice } from '../../services/core/RefusalClause';
+import { notWritten, refusalText, type WriteAnswer } from '../../services/operations/WriteAnswer';
+import { logError, logWarn } from '../../log/log';
+import type { CloseAnswer } from '../../views/sharedUI/CloseGate';
+import type { FormIssue, Tone } from '../form/FormIssue';
+import { DestinationText } from '../noteops/DestinationText';
+import type { ShownPlace } from '../place/PlaceShown';
+import type { TaskLookup } from '../../services/display/DisplayTaskConverter';
+import type { Written } from '../form/bindField';
+import { drawPlaced, type HubDraft, type HubForm, type HubPanel, type HubShut, type PanelHost } from './HubHost';
+import { DraftSource, draftRefusal } from './DraftSource';
+import type { RowSourceLink, SourceSeat } from './TaskHubSource';
+
+export interface DraftHostDeps {
+    /** What the place under a row is, the note a line there is in, the write there, and the place the place fields' answer names. */
+    places: Pick<CreatePlaces, 'facts' | 'noteOf' | 'create' | 'fromDestination'>;
+    /** What a place in a note is, read as the place fields read what they name, at the place's own spot (`NotePlaces.readPlaceAt`): read again after a write refused. */
+    readPlace: (place: PlaceInNote) => Promise<PlaceRead>;
+    /** The settings the draft's lines are read and written with, read as the hub opens, the notations of other plugins aside ({@link draftSettings}). */
+    settings: () => TaskViewerSettings;
+    /** One level of indentation (`ObsidianConfig.indentUnit`): the draft's property lines go a level under its line. Read as the hub opens. */
+    indentUnit: () => string;
+    /** The hub's source mode, told when the host holds the draft for its create; none, the hub has none. */
+    source?: RowSourceLink;
+}
+
+/**
+ * The host of a hub on a task not written yet, to be put in `place`, or in
+ * a place the user chooses in its place fields when it opens on none. The
+ * task is held as the lines a write would put in for it: a draft of a row
+ * no note holds yet (`RowDraft.blank`), the seed's values given it as a
+ * field's change is. What the fields hand on is written to those lines at
+ * once, as a write to a row already there writes it (`RowDraft.apply`), and
+ * read again: a date block or `^id` typed in the name reads as one, and a
+ * property line goes where a write would put it. Nothing is written to a
+ * note until a create is asked (`create`), which puts the lines in with one
+ * write.
+ *
+ * - The draft is read by itself, in no note, as Task Viewer's own notation
+ *   alone reads it ({@link draftSettings}): what is typed in the name is the
+ *   name, whatever another plugin's notation would read in it. Written, the
+ *   line is read as the vault's settings read it.
+ * - A change the lines refuse (a property line the reading finds wrong) is
+ *   not taken: why is said under the field it came from, which shows the
+ *   draft's value again (`'dropped'`). So is one the lines cannot hold, a
+ *   line break in a value.
+ * - The card and the fields show the draft where the place puts it
+ *   (`withPlace`): its note, and what a line there inherits. The card draws
+ *   the draft's own rows, children among them (`cardRows`).
+ * - The source mode shows the draft as text, on the draft's seat (`seat`,
+ *   `DraftSource`): what is typed there goes into the draft's lines, not a
+ *   note, and the task and the lines under it are written as the source
+ *   left them. While it is open, no field takes a change (`shut`), the place
+ *   fields among them: its drafts are taken in on the mark it opened on,
+ *   which a field's change would end. An answer of the place moves nothing
+ *   of the lines, so it is taken meanwhile. The create takes the source's
+ *   text in first, and is not asked when it does not take. The source does
+ *   not open while a create is under way (`RowSourceLink.hold`); a link
+ *   typed in it is spelt from the note the task goes to, or from none while
+ *   the fields name none.
+ * - What a place in a note is, and what a line there inherits, is what the
+ *   place fields answer: they open on it, and read it as they open, so the
+ *   hub reads nothing of it as it opens. Under a row, the place is asked of
+ *   the vault once the hub has opened. Either is asked again after a write
+ *   refused (the note may have changed under it), as the fields read it;
+ *   only the answer to the last asking is taken. Each answer puts the draft
+ *   in the place anew (`withPlace`): what it inherits changes, what it was
+ *   given stays. A create is not offered until the place has answered, nor
+ *   where the task cannot go.
+ * - The place fields tell each time they are read (`reading`) and then
+ *   the answer to what they hold now (`answered`), which comes without fail.
+ *   An answer naming a note is the place `fromDestination` makes of it by
+ *   the place the hub opened on, so an answer in that note is that note
+ *   still, a daily note made of its day's template, and what the answer
+ *   read of it is taken, of the place the draft is in already too: the
+ *   fields read it again as the note changes under them, and an asking of
+ *   the place still under way is not taken. An answer naming no note, or
+ *   saying the fields could not be read, leaves the draft in no place, says
+ *   why above the create, and offers no create. Moving takes back why a
+ *   create was refused: that was of the place left. A place moved to that
+ *   could not be read is said so, and keeps nothing of the place left; the
+ *   place asked again after a refusal that could not be read stays as it
+ *   was last read.
+ * - While the fields or the place are being read, the create looks as it
+ *   did, so it does not flicker at each key typed.
+ * - A create is under way from its press until it is written or found not
+ *   to be: the fields are shut (what was typed after the press would not be
+ *   written, and would be lost as the hub closes), the create reads as
+ *   creating, and a close asked meanwhile waits for its end. Asked while the
+ *   fields or the place are being read, it waits for them; once they have
+ *   answered, it is asked of the form again (`HubForm.write`), the fields
+ *   open, so the dates are seen under what the place gives now (a field
+ *   they break takes the focus, and nothing is written), and it ends
+ *   unwritten where the task cannot go or the place could not be read, why
+ *   said above the create.
+ * - Written, the hub closes; refused, why is said above the create once,
+ *   with no notice, and the place is asked again. A refusal that comes after
+ *   the hub closed otherwise is told by a notice.
+ * - A create ended unwritten is told to the form once (`notWritten`), the
+ *   fields open and nothing being read, a refused create's place asked
+ *   again first: the form puts the focus by whether a create may be asked
+ *   then. Not where the form found a field to fix (it focused it), nor once
+ *   the hub closed.
+ * - Whether anything was given is whether a write now would write other
+ *   lines than the draft had as it opened, or the place is another than it
+ *   opened on (`samePlace`), or the source holds a text the draft has not
+ *   taken in: a value given and taken back again is nothing.
+ * - Under a row, where the place cannot be changed, the note, the heading
+ *   and the parent the place last read names are shown with no field
+ *   (`shown`), drawn again as the form is.
+ * - There is no row whose lines could be opened (`openSource` null): the
+ *   draft's lines are on no disk.
+ */
+export class DraftHost implements PanelHost {
+    /** The task as the lines a write puts in for it: a row no note holds yet. */
+    private readonly row: RowDraft;
+    /** The draft's lines as it opened, the seed's values given: what {@link changed} compares with. */
+    private readonly opened: readonly string[];
+    /** One level of indentation the draft's lines are written with. */
+    private readonly unit: string;
+    /** The place now; null while the place fields name no note. */
+    private place: CreatePlace | null;
+    /** The place the hub opened on: what an answer is taken by (`fromDestination`), and what {@link changed} compares with. */
+    private readonly openedOn: CreatePlace | null;
+    private at: DraftAt;
+    /** What the place last read is, with the place it was read of: of the place left while the one moved to is read. */
+    private read: { of: CreatePlace; known: PlaceKnown } | null = null;
+    /** How many times the place was asked: an answer is taken only to the last. */
+    private asked = 0;
+    /** The asking last done with, answered or failed: one after it is still under way. */
+    private settled = 0;
+    /** The place fields are being read, and their answer is yet to come. */
+    private fieldsReading = false;
+    /** The create under way (`making`). */
+    private underWay: Making | null = null;
+    /**
+     * A create ended unwritten, and the form is yet to be told so
+     * (`HubForm.notWritten`): it is told once nothing is being read, so it
+     * puts the focus by the place as it is then, a refused create's place
+     * asked again first.
+     */
+    private unwritten = false;
+    private form: HubForm | null = null;
+    private panel: HubPanel | null = null;
+    /** Whether what was handed on is yet to be drawn in the card and the fields. */
+    private drawing = false;
+    /** The hub closed: a refusal that comes after is told by a notice. */
+    private closed = false;
+
+    readonly openSource = null;
+    /** The source's seat on the draft: its lines as text. */
+    private readonly source: DraftSource;
+    /**
+     * The task not written yet, as the form sees it: always held, its write
+     * the create. Throwing it away is closing the hub, which is nothing but it.
+     */
+    private readonly asDraft: HubDraft = {
+        label: t('modal.create'),
+        busyLabel: t('modal.newTask.creating'),
+        discardAsk: t('modal.newTask.discardAsk'),
+        canWrite: () => this.canCreate(),
+        writing: () => this.creating(),
+        write: () => this.create(),
+        discard: null,
+        changed: () => this.changed(),
+        keep: () => this.source.keep(),
+    };
+
+    constructor(place: CreatePlace | null, seed: DraftSeed, private readonly deps: DraftHostDeps) {
+        this.place = place;
+        this.openedOn = place;
+        this.at = { file: (place && deps.places.noteOf(place)) ?? '', inherits: {} };
+        this.unit = deps.indentUnit();
+        this.row = RowDraft.blank(draftSettings(deps.settings()), this.unit);
+        const refused = this.change(seedChange(seed));
+        if (refused !== null) logWarn(`[DraftHost] the seed's values were not taken: ${refused}`);
+        this.opened = this.row.subtree();
+        this.source = new DraftSource(this.row, {
+            sending: () => this.creating(),
+            // The draft is no row of a note: nothing outside changes it.
+            stale: () => false,
+            // Where the create writes the text: a link spelt from there resolves once it is written.
+            linkSource: () => this.at.file,
+            putTyped: () => this.form?.putTyped() ?? false,
+            refusal: (refused) => this.refusalOf(refused),
+            drafted: () => {
+                this.form?.sayPut(null);
+                this.form?.refresh();
+                this.panel?.redrawPreview();
+            },
+            changed: () => {
+                this.form?.showShut();
+                this.form?.showDraft();
+            },
+            submit: () => this.form?.write(),
+            edited: () => this.form?.edited(),
+        });
+    }
+
+    /**
+     * The create under way, from its press until it is written or found not
+     * to be: told whether it was written as it ends. It waits for the fields
+     * and the place while they are read, and writes once they are not. The
+     * source is held meanwhile: it does not open on a draft being written.
+     */
+    private get making(): Making | null {
+        return this.underWay;
+    }
+
+    private set making(making: Making | null) {
+        this.underWay = making;
+        this.deps.source?.hold(making !== null);
+    }
+
+    /** The source's seat: always the draft's. */
+    seat(): SourceSeat {
+        return this.source;
+    }
+
+    /** The draft as its lines read, where the place puts it. */
+    task(): Task {
+        return withPlace(this.row.task(), this.at);
+    }
+
+    /**
+     * The draft's rows as its lines read, by name, where the place puts
+     * them: the task, and the rows of its subtree, each inheriting as the
+     * task does there. The index holds none of them.
+     */
+    cardRows(): TaskLookup {
+        const rows = new Map([this.row.task(), ...this.row.descendants()].map(row => [row.id, withPlace(row, this.at)]));
+        return (id) => rows.get(id);
+    }
+
+    draft(): HubDraft {
+        return this.asDraft;
+    }
+
+    /** None: a task not written yet is made where it goes, and moves nothing. */
+    moveRows(): null {
+        return null;
+    }
+
+    chooseMove(): void { }
+
+    /**
+     * Write `updates` to the draft's lines, and draw it in the card and the
+     * fields once the field handing them on is done, as a row's echo comes
+     * after its write, or when asked before that ({@link drawNow}). Taken or
+     * refused at once, and answered so (`HubHost.put`): refused, why is said
+     * under the field (`sayPut`), and the field shows the draft's value
+     * again; taken, what was said is taken back. Nothing is taken while a
+     * create is under way, nor while the source is open: its drafts are
+     * taken in on the mark it opened on.
+     */
+    put(updates: Partial<Task> | null): Written {
+        if (this.making || this.source.isOpen()) return false;
+        if (!updates) return true;
+        const refused = this.change(updates);
+        if (refused !== null) {
+            this.form?.sayPut(refused);
+            return 'dropped';
+        }
+        this.form?.sayPut(null);
+        this.drawSoon();
+        return true;
+    }
+
+    /**
+     * Write `updates` to the draft's lines: null when taken, else why not,
+     * and the draft is as it was. A value holding a line break, which no
+     * line holds, is refused so.
+     */
+    private change(updates: Partial<Task>): string | null {
+        try {
+            const refused = this.row.apply(updates);
+            return refused && this.refusalOf(refused);
+        } catch (e) {
+            if (!(e instanceof LineBreakInLine)) throw e;
+            logWarn(`[DraftHost] a change was not taken: ${e.message}`);
+            return refusalText(null);
+        }
+    }
+
+    /** Why the draft did not take a change in, as the source's seat says it (`draftRefusal`), of the draft as it reads now. */
+    private refusalOf(refused: RowDraftRefusal): string {
+        return draftRefusal(this.row, refused, { subject: this.row.task().content, unit: this.unit });
+    }
+
+    private drawSoon(): void {
+        if (this.drawing) return;
+        this.drawing = true;
+        queueMicrotask(() => this.drawNow());
+    }
+
+    /** Draw what was put and is not drawn yet, at once: the draw put off for it then draws nothing. */
+    drawNow(): void {
+        if (!this.drawing) return;
+        this.drawing = false;
+        if (this.closed) return;
+        this.panel?.redrawPreview();
+        this.form?.refresh();
+    }
+
+    /**
+     * How far the fields take no edit: the whole form while a create is
+     * under way; every field while the source is open on the draft, the
+     * place's among them, the draft still asked of as the hub closes; none
+     * else.
+     */
+    shut(): HubShut | null {
+        if (this.making) return { reach: 'form', why: t('modal.newTask.formShut') };
+        if (this.source.isOpen()) return { reach: 'fields', why: t('modal.hub.source.fieldsShut') };
+        return null;
+    }
+
+    /** Whether a create may be asked: while the fields or the place are being read, as the place last read says. */
+    canCreate(): boolean {
+        return this.place !== null && this.read !== null && !placeIssues(this.read.known).some(issue => issue.tone === 'error')
+            && this.making === null && !this.closed;
+    }
+
+    /** Whether the place fields or the place are being read: a create asked now waits for them. */
+    private waiting(): boolean {
+        return this.fieldsReading || this.settled < this.asked;
+    }
+
+    /**
+     * Whether a create's write is under way. It is made once nothing is being
+     * read, so no asking of the place ends during it; what the fields tell
+     * then (read again as the write changes the note) is not taken.
+     */
+    private writing(): boolean {
+        return this.making?.writing === true;
+    }
+
+    creating(): boolean {
+        return this.making !== null;
+    }
+
+    /** Where the task goes as the place last read says, for a place shown with no field; null until it is read, and for a place it does not say. */
+    shown(): ShownPlace | null {
+        return this.read && shownOf(this.read.known);
+    }
+
+    changed(): boolean {
+        return !same(this.place, this.openedOn) || !sameLines(this.row.subtree(), this.opened) || this.source.pending();
+    }
+
+    /**
+     * Begin a create, as the draft's lines in the place, the source's text
+     * taken in first; nothing while a create may not be asked, nor on a text
+     * that does not take (why said under the editor, the focus in it). It is
+     * under way from now: written at once, or, while the fields or the place
+     * are being read, once they answer.
+     */
+    create(): void {
+        if (!this.canCreate()) return;
+        if (!this.source.take()) {
+            this.source.focusEditor();
+            return;
+        }
+        // This create ends as it ends: the one ended before is no longer to be told.
+        this.unwritten = false;
+        this.making = making();
+        this.form?.sayWrite(null);
+        this.form?.showShut();
+        this.form?.showDraft();
+        if (!this.waiting()) this.write(this.making);
+    }
+
+    /** Write the draft in the place: what the create under way waited for is read. */
+    private write(making: Making): void {
+        const place = this.place;
+        if (!place) return;
+        making.writing = true;
+        // A draft of a row no note holds is all new lines: never none.
+        const lines = this.row.replacement()!;
+        const children = lines.children.map(child => child.text);
+        void this.deps.places.create(place, children.length > 0 ? { line: lines.text, children } : { line: lines.text }, { tellRefusal: false })
+            .catch((e: unknown) => {
+                logError(`[DraftHost] create failed: ${e instanceof Error ? e.message : String(e)}`);
+                return notWritten();
+            })
+            .then(answer => this.made(answer, making));
+    }
+
+    /**
+     * The create's answer: written, the hub closes; refused, why is said, the
+     * fields open again, and the place is asked again, the form told the
+     * create ended once it has answered.
+     */
+    private made(answer: WriteAnswer, making: Making): void {
+        this.making = null;
+        making.end(answer.written);
+        if (this.closed) {
+            if (!answer.written && answer.refused) new Notice(refusalNotice(answer.refused));
+            return;
+        }
+        if (answer.written) {
+            this.panel?.close();
+            return;
+        }
+        this.unwritten = true;
+        this.form?.sayWrite(refusalText(answer.refused));
+        this.form?.showShut();
+        this.form?.showDraft();
+        // The note may have changed under the write: its headings, its sections.
+        void this.lookUp();
+    }
+
+    /**
+     * Nothing is being read any more. A create that waited for the fields
+     * and the place is asked of the form again, the fields open, where the
+     * task can go there (the form asks {@link create} once it finds nothing
+     * to fix, and this create ends as that one does); it ends unwritten
+     * otherwise, why said as the answer said it. Then a create ended
+     * unwritten is told to the form, but where the form found a field to
+     * fix: it put the focus there itself.
+     */
+    private readDone(): void {
+        if (this.closed || this.waiting()) return;
+        const waited = this.making;
+        if (waited) {
+            this.making = null;
+            this.form?.showShut();
+            const offered = this.canCreate();
+            if (offered) this.form?.write();
+            const again = this.making as Making | null;
+            if (again) {
+                void again.done.then(waited.end);
+                return;
+            }
+            waited.end(false);
+            this.form?.showDraft();
+            if (offered) return;
+            this.unwritten = true;
+        }
+        if (!this.unwritten) return;
+        this.unwritten = false;
+        this.form?.notWritten();
+    }
+
+    /** End the create waiting for a read unwritten, why said above it: the read failed. */
+    private dropWaiting(why: string): void {
+        const waited = this.making;
+        if (!waited) return;
+        this.making = null;
+        this.unwritten = true;
+        waited.end(false);
+        this.form?.sayWrite(why);
+        this.form?.showShut();
+        this.form?.showDraft();
+    }
+
+    /** A create under way is waited for: written, the hub closes; not written, it stays open with why above the create. */
+    closing(): CloseAnswer {
+        if (!this.making) return 'close';
+        return this.making.done.then(written => (written ? 'close' : 'stay'));
+    }
+
+    bind(form: HubForm): void {
+        this.form = form;
+    }
+
+    /**
+     * The hub has opened: under a row, the place is asked what it is; with
+     * none, the user is asked for a note. A place in a note is what the
+     * place fields opened on it answer.
+     */
+    attach(panel: HubPanel): void {
+        this.panel = panel;
+        if (this.place?.kind === 'childOf') void this.lookUp();
+        else if (!this.place) this.form?.sayPlace(noPlaceIssues(NO_NOTE));
+    }
+
+    /** The place fields are being read: their answer is waited for. Nothing is taken while a write is under way. */
+    reading(): void {
+        if (this.writing() || this.closed) return;
+        this.fieldsReading = true;
+    }
+
+    /**
+     * The place fields' answer to what they hold now: the draft is put in
+     * the place it names, as the answer read it, the place it is in already
+     * too (the note may have changed under it), or in no place. Nothing is
+     * taken while a write is under way (the fields are shut, but read again
+     * as the write changes the note: a write refused has the place read
+     * again), nor once the hub closed.
+     */
+    answered(answer: PlaceAnswer): void {
+        if (this.writing() || this.closed) return;
+        this.fieldsReading = false;
+        if (answer.kind !== 'to') {
+            this.moveToNone(answer);
+            this.readDone();
+            return;
+        }
+        const next = this.deps.places.fromDestination(answer.place.to, this.openedOn ?? undefined);
+        const moved = this.place === null || !samePlace(next, this.place);
+        this.place = next;
+        // Moving takes back why a create was refused: that was of the place left.
+        if (moved) this.form?.sayWrite(null);
+        // No asking still under way is taken: it is of the place left, or of this one, read before the fields read it.
+        this.settled = ++this.asked;
+        this.take(next, answer.place);
+    }
+
+    /** The place fields name no note, or could not be read: the draft is in no place, why is said, and no create is offered. */
+    private moveToNone(answer: Exclude<PlaceAnswer, { kind: 'to' }>): void {
+        this.place = null;
+        this.form?.sayWrite(null);
+        // No asking still under way is taken: it is of the place left.
+        this.settled = ++this.asked;
+        this.putNowhere(noPlaceIssues(answer));
+    }
+
+    /** The draft in no place known: it inherits nothing, its card names no note, and `issues` say why above the create. */
+    private putNowhere(issues: readonly FormIssue<never>[]): void {
+        this.read = null;
+        this.at = { file: '', inherits: {} };
+        this.form?.sayPlace(issues);
+        drawPlaced(this.form, this.panel);
+    }
+
+    /** The hub closed: no answer is taken any more, a create waiting for one ends unwritten (one being written ends with the write's answer), and a refusal that comes after is told by a notice. */
+    dispose(): void {
+        this.closed = true;
+        const waited = this.making;
+        if (!waited || waited.writing) return;
+        this.making = null;
+        waited.end(false);
+    }
+
+    /**
+     * Ask what the place is; the answer is taken only if no asking came
+     * after ({@link take}).
+     */
+    private async lookUp(): Promise<void> {
+        const place = this.place;
+        if (!place) return;
+        const seq = ++this.asked;
+        const known = await this.readOf(place);
+        if (known === null) {
+            if (this.closed || seq !== this.asked) return;
+            this.settled = seq;
+            if (same(this.read?.of ?? null, place)) {
+                // Asked again after a refusal: what was read of it stands, but not for a create that waited on this asking.
+                this.dropWaiting(t('modal.newTask.unread'));
+                this.readDone();
+                return;
+            }
+            // What was read of another place says nothing of this one.
+            this.putNowhere(UNREAD_ISSUES);
+            this.readDone();
+            return;
+        }
+        if (this.closed || seq !== this.asked) return;
+        this.settled = seq;
+        this.take(place, known);
+    }
+
+    /** What `place` is, as the vault holds it now: under a row, the row's place; in a note, as the place fields read it. Null where it could not be read. */
+    private async readOf(place: CreatePlace): Promise<PlaceKnown | null> {
+        try {
+            if (place.kind === 'childOf') return await this.deps.places.facts(place);
+            const read = await this.deps.readPlace(place);
+            if (read.kind !== 'unnamed' && read.kind !== 'ambiguous') return read;
+            logWarn(`[DraftHost] the place names no one note: ${read.kind}`);
+            return null;
+        } catch (e) {
+            logWarn(`[DraftHost] the place could not be read: ${String(e)}`);
+            return null;
+        }
+    }
+
+    /** The draft put in `place` as it was read (`known`), said where it goes, and drawn again. */
+    private take(place: CreatePlace, known: PlaceKnown): void {
+        this.read = { of: place, known };
+        const { inherits, inheritedFrom } = known;
+        this.at = { file: this.deps.places.noteOf(place) ?? this.at.file, inherits, ...(inheritedFrom && { inheritedFrom }) };
+        this.form?.sayPlace(placeIssues(known));
+        drawPlaced(this.form, this.panel);
+        this.readDone();
+    }
+}
+
+/** A create under way: whether it was written, told once as it ends, and whether its write is made (it waits for a read until then). */
+interface Making {
+    readonly done: Promise<boolean>;
+    end(written: boolean): void;
+    writing: boolean;
+}
+
+function making(): Making {
+    let end: (written: boolean) => void = () => { };
+    const done = new Promise<boolean>(resolve => { end = resolve; });
+    return { done, end, writing: false };
+}
+
+/** What is said above the create while what the place fields name, or the place moved to, could not be read. */
+const UNREAD_ISSUES: FormIssue<never>[] = [{ at: 'form', tone: 'error', text: t('modal.newTask.unread') }];
+
+/** The note field empty: no note named yet. */
+const NO_NOTE: Extract<NoteRead, { kind: 'unnamed' }> = { kind: 'unnamed', why: { ok: false, why: 'empty', at: 'name' } };
+
+/** Whether `a` and `b` are both no place, or the same place. */
+function same(a: CreatePlace | null, b: CreatePlace | null): boolean {
+    return a === null || b === null ? a === b : samePlace(a, b);
+}
+
+function sameLines(a: readonly string[], b: readonly string[]): boolean {
+    return a.length === b.length && a.every((line, i) => line === b[i]);
+}
+
+/**
+ * The settings a task not written yet is read with: the vault's, with the
+ * notations of other plugins (Day Planner's, Tasks') not read. What is
+ * typed in the name is a name to the hub that makes the task, and the
+ * fields and the source take it all as they do any row of Task Viewer's.
+ */
+export function draftSettings(settings: TaskViewerSettings): TaskViewerSettings {
+    return { ...settings, enableDayPlanner: false, enableTasksPlugin: false };
+}
+
+/**
+ * What a form making a task line says while its place fields name no note:
+ * the field empty asks for one, as the hub opened to choose it does; a name
+ * no note can have and more than one note by the name are errors, said as
+ * under the field, so they are seen from another tab too.
+ */
+export function noPlaceIssues(read: Exclude<PlaceAnswer, { kind: 'to' }>): FormIssue<never>[] {
+    if (read.kind === 'unread') return UNREAD_ISSUES;
+    if (read.kind === 'unnamed' && read.why.why === 'empty') return [{ at: 'form', tone: 'info', text: t('modal.newTask.noNote') }];
+    const text = read.kind === 'unnamed' ? DestinationText.unnamed(read) : DestinationText.ambiguous(read);
+    return [{ at: 'form', tone: 'error', text }];
+}
+
+/**
+ * What a place was read as: a note, where in it and what a line put there
+ * inherits, as the place fields read it (`PlaceFound`); or the row a line
+ * goes under, or that it is gone (`CreatePlaces.facts`).
+ */
+export type PlaceKnown = PlaceFound | PlaceFacts;
+
+/** Where a line put in the place read as `known` goes, as a place shown with no field says it: under a row only. */
+export function shownOf(known: PlaceKnown): ShownPlace | null {
+    return known.kind === 'childOf' ? { note: known.path, heading: known.under, parent: known.parent } : null;
+}
+
+/**
+ * What a form making a task line in a place says of the place read as
+ * `known`: where the line goes (an error when it cannot go there), and a
+ * warning when the note is one the views do not read.
+ */
+export function placeIssues(known: PlaceKnown): FormIssue<never>[] {
+    const issues: FormIssue<never>[] = [{ at: 'form', ...placeText(known) }];
+    if ((known.kind === 'existing' || known.kind === 'new') && known.ignored) {
+        issues.push({ at: 'form', tone: 'warning', text: t('modal.newTask.ignored', { note: known.path }) });
+    }
+    return issues;
+}
+
+/**
+ * Where a line put in the place read as `known` goes, in one sentence: an
+ * info, a warning when a note is made empty for it, or an error when it
+ * cannot go there (the heading names no one section, the row is gone).
+ */
+export function placeText(known: PlaceKnown): { text: string; tone: Tone } {
+    switch (known.kind) {
+        case 'gone':
+            return { text: t('modal.newTask.gone'), tone: 'error' };
+        case 'childOf':
+            return { text: t('modal.newTask.toChild', { parent: known.parent }), tone: 'info' };
+        case 'existing':
+        case 'new':
+            return { text: noteText(known), tone: noteTone(known) };
+    }
+}
+
+/**
+ * The tone of where a line put in a note goes: an error where the heading
+ * names no one section; a warning where a note is made empty for it, so a
+ * name mistyped in the place's fields is seen from the details' tab too;
+ * an info otherwise, a daily note made of its day's template among them.
+ */
+function noteTone(found: PlaceFound): Tone {
+    if (found.heading?.kind === 'many') return 'error';
+    if (found.kind === 'new' && found.seed === 'empty') return 'warning';
+    return 'info';
+}
+
+/**
+ * Where a line put in a note goes: at the end of the note, or in a section
+ * of it — at its head or its end, under a heading made, or nowhere when
+ * more than one heading goes by the name. A note made for the line is said
+ * so, as a daily note when it is made of the day's template.
+ */
+function noteText(found: PlaceFound): string {
+    const made = found.kind === 'new' ? found.seed : null;
+    const { spot } = found.to;
+    if (spot === 'end') {
+        const note = { note: found.path };
+        if (made === 'daily') return t('modal.newTask.toNewEnd', note);
+        if (made === 'empty') return t('modal.newTask.toNewNoteEnd', note);
+        return t('modal.newTask.toNoteEnd', note);
+    }
+    const vars = { note: found.path, heading: spot.heading };
+    if (found.heading?.kind === 'many') return t('modal.newTask.headings', { ...vars, count: String(found.heading.count) });
+    if (made === 'daily') return t('modal.newTask.toNew', vars);
+    if (made === 'empty') return t('modal.newTask.toNewNote', vars);
+    if (found.heading?.kind === 'none') return t('modal.newTask.toMade', vars);
+    return t(spot.side === 'end' ? 'modal.newTask.toEnd' : 'modal.newTask.toHead', vars);
+}

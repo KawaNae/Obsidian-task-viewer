@@ -5,29 +5,16 @@
  * replacing the InMemoryVault-based mock tests.
  *
  * Prerequisites:
- *   - Obsidian is running with the Dev vault (path in dev-paths.mjs) open
+ *   - Obsidian is running with the E2E vault (path in dev-paths.mjs) open
  *
  * Run:  npx vitest run tests/integration/scanning/task-scanner.test.ts
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import {
-    cliList, cliGet, isObsidianRunning, waitForTask,
-} from '../helpers/cli-helper';
-import {
-    createFixture, writeTestFile, deleteTestFile,
-    waitForFileIndexed, waitForFileDeindexed,
-} from '../helpers/test-file-manager';
+import { cliList, cliGet } from '../helpers/cli-helper';
+import { createFixture, writeTestFile, deleteTestFile, deleteTestFolder } from '../helpers/test-file-manager';
+import { waitForFileDeindexed, waitForFileIndexed, waitForTask } from '../helpers/waits';
 
 const OUTPUT_FIELDS = 'content,status,startDate,startTime,endDate,endTime,due,tags,childIds,parentId,parserId,color,file,line';
-
-beforeAll(() => {
-    if (!isObsidianRunning()) {
-        throw new Error(
-            'Obsidian is not running or CLI is unreachable. ' +
-            'Start Obsidian with the Dev vault before running E2E tests.',
-        );
-    }
-});
 
 // ────────────────────────────────────────────
 // 1. Basic inline task extraction (@notation)
@@ -116,7 +103,10 @@ describe('daily note date inheritance', () => {
     ].join('\n'));
 
     beforeAll(() => fixture.setup());
-    afterAll(() => fixture.teardown());
+    afterAll(async () => {
+        await fixture.teardown();
+        deleteTestFolder('DailyNotes');
+    });
 
     it('inherits date for time-only task on daily note', () => {
         // Inherited dates live on effective* (raw fields stay as written

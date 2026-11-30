@@ -1,6 +1,6 @@
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { editorRow } from '../../../src/services/persistence/FileLines';
-import { Notice } from 'obsidian';
+import { describe, it, expect, afterEach, vi } from 'vitest';
+import { keyedRow } from '../../../src/services/persistence/FileLines';
+import { Notice } from '../mocks/obsidian';
 import { contentKeyOf } from '../../../src/services/core/ContentKey';
 import { FlowExecutor } from '../../../src/services/flow/FlowExecutor';
 import { t } from '../../../src/i18n';
@@ -27,7 +27,6 @@ const NOTE = ['# note', 'Para', '- [ ] A ==> move([[#Done]])', '---', '## Done',
 const DONE = ['# note', 'Para', '- [x] A ==> move([[#Done]])', '---', '## Done', ''];
 
 let live: VaultSession | undefined;
-beforeEach(() => { Notice.messages.length = 0; });
 afterEach(() => { live?.dispose(); live = undefined; });
 
 async function open(note: string[] = NOTE) {
@@ -54,7 +53,7 @@ describe('a completion whose fire would disturb the note', () => {
 
     it('is written alone in one write, from the editor menu on a note no editor shows', async () => {
         const note = await open();
-        const at = editorRow(2, NOTE[2], contentKeyOf(NOTE));
+        const at = keyedRow(2, NOTE[2], contentKeyOf(NOTE));
         expect(await note.session.ops.writeLine(FILE, at, [{ kind: 'update', text: DONE[2] }])).toBe(true);
         await note.session.flowSettled(FILE);
         expect(note.contents.get(FILE)).toBe(DONE.join('\n'));

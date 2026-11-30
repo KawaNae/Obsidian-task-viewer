@@ -400,7 +400,7 @@ export class TimerRecorder {
      */
     private startLine(timer: TimerState, task: Task, rowId: string | undefined, place: 'firstChild' | 'afterCompletedRun'): Promise<boolean> {
         return this.writeFirstLine(timer, rowId, line =>
-            this.wrote(this.plugin.getOperations().insertLine(task.id, line, place, rowId), timer.file));
+            this.wrote(this.plugin.getOperations().insertLine(task.id, { line }, place, rowId), timer.file));
     }
 
     /**
@@ -427,7 +427,7 @@ export class TimerRecorder {
      */
     private async writeChildLine(timer: TimerState, line: string): Promise<string | null> {
         if (timer.subject.kind === 'daily') {
-            return this.plugin.getOperations().putInDailyNote(timer.subject.date, line).then(answer => answer.path ?? null);
+            return this.plugin.getOperations().putInDailyNote(timer.subject.date, { line }).then(answer => answer.path ?? null);
         }
         const target = await this.resolveTarget(timer);
         switch (target.kind) {
@@ -438,7 +438,7 @@ export class TimerRecorder {
                 this.noticeUnreadable(timer, 'writeChildLine (not written)');
                 return null;
         }
-        return this.wrote(this.plugin.getOperations().insertLine(target.task.id, line, 'firstChild'), timer.file);
+        return this.wrote(this.plugin.getOperations().insertLine(target.task.id, { line }, 'firstChild'), timer.file);
     }
 
     /**
@@ -474,11 +474,11 @@ export class TimerRecorder {
     /**
      * 行を引くノートを読めなかったことを伝える（`AnchoredRow` の `unreadable`）。
      * 行が無いとは言えないので、書かずに止める。書けなかったと答える呼び手の
-     * 通知の1回（名前の書き出し `TimerContentBinding` も使う）。
+     * 通知の1回。
      *
      * @returns 書けなかった（false）。
      */
-    noticeUnreadable(timer: TimerState, site: string): false {
+    private noticeUnreadable(timer: TimerState, site: string): false {
         logWarn(`[TimerRecorder] ${site}: ${timer.file} could not be read (${describeTimerAnchor(timer)})`);
         new Notice(t('notice.notReadable', { subject: timer.name }));
         return false;
@@ -487,20 +487,17 @@ export class TimerRecorder {
     /**
      * レコードが名乗る名前の素。**行を新しく作るときだけ**使う。
      *
-     * 行が既にあるなら content の正はその行で、widget の入力欄がその行を直接書き
-     * 換える（`TimerContentBinding`）。ここへ来るのは書く相手がまだ無い場合だけで、
-     * 未書き込みの下書き（`draft`）があればそれ、無ければ**対象タスクの名前を継ぐ**。
-     * セッションは同じ作業の分割であって別物ではないので、名前を落とすと後から
-     * 読めない。走行中の行（{@link buildSessionPlaceholder}）と予備の記録
-     * （{@link addRecord}）が同じ規則に乗る。
+     * 行が既にあるなら content の正はその行で、名前はその行のハブで直す
+     * （widget は名前を書かない）。task は**対象タスクの名前を継ぐ**。セッションは
+     * 同じ作業の分割であって別物ではないので、名前を落とすと後から読めない。
+     * 走行中の行（{@link buildSessionPlaceholder}）と予備の記録（{@link addRecord}）が
+     * 同じ規則に乗る。
      */
     private sessionName(timer: TimerState): string {
-        const drafted = timer.draft?.trim();
-        if (drafted) return drafted;
         if (timer.subject.kind === 'task') return timer.name.trim();
 
         // デイリーノートの `name` は日付で、作業名として継ぐと「2026-08-17 を
-        // 25 分やった」という読めない記録が残る。1 本目は空で始めて widget で
+        // 25 分やった」という読めない記録が残る。1 本目は空で始めてハブで
         // 付けさせ、2 本目以降は直前のレコードから継ぐ（兄弟レコードは同名）。
         const tail = this.tailInIndex(timer);
         return tail ? splitTimerIcon(tail.content).name : '';
@@ -592,7 +589,7 @@ export class TimerRecorder {
         const next = this.opening(timer, blockId, { puts: [blockId], takesOff });
         // 書けなければ、理由は書き込みの層が1回だけ通知済みで、尻尾は動かない。
         return this.writeOpening(timer, next, () => row
-            ? this.wrote(this.plugin.getOperations().insertLine(row.id, line, 'afterSubtree', takesOff ? null : undefined), timer.file)
+            ? this.wrote(this.plugin.getOperations().insertLine(row.id, { line }, 'afterSubtree', takesOff ? null : undefined), timer.file)
             : this.writeChildLine(timer, line));
     }
 

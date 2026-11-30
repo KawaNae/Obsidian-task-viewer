@@ -10,17 +10,18 @@
  * removed at the end.
  *
  * Prerequisites:
- *   - Obsidian is running with the Dev vault open, with the current build
- *     loaded (`npm run build`, then reload the plugin)
+ *   - Obsidian is running with the E2E vault open, with the current build
+ *     loaded (the preflight builds it into the vault)
  *
  * Run:  npx vitest run --config vitest.config.e2e.ts tests/integration/views/filter-period.test.ts
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { cliList, isObsidianRunning } from '../helpers/cli-helper';
-import { deleteTestFile, waitForFileDeindexed, writeIndexedTestFile, writeTestFile } from '../helpers/test-file-manager';
+import { cliList } from '../helpers/cli-helper';
+import { deleteTestFile, writeIndexedTestFile, writeTestFile } from '../helpers/test-file-manager';
 import {
     PRELUDE, SETTLE_MS, addDays, closeViews, ev, openView, readSettings, tr, visualDay, weekStart,
 } from '../helpers/view-helper';
+import { waitForFileDeindexed } from '../helpers/waits';
 
 const FILE = 'test-int-filter-period.md';
 const FILTER_FILE = 'test-int-filter-period.json';
@@ -100,12 +101,9 @@ function op(name: string, body: string, settleMs = SETTLE_MS): Reading {
 const TAGGED = { property: 'tag', operator: 'includes', value: [TAG] };
 
 beforeAll(async () => {
-    if (!isObsidianRunning()) {
-        throw new Error('Obsidian is not running or CLI is unreachable. Start Obsidian with the Dev vault before running integration tests.');
-    }
     const { startHour, weekStartDay } = readSettings(['startHour', 'weekStartDay']) as { startHour: number; weekStartDay: number };
     W = weekStart(addDays(visualDay(startHour), 21), weekStartDay);
-    expect(await writeIndexedTestFile(FILE, note())).toBe(true);
+    await writeIndexedTestFile(FILE, note());
 });
 
 afterAll(async () => {

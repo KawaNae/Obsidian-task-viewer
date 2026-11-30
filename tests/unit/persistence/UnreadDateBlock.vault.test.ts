@@ -1,5 +1,4 @@
 import { describe, it, expect, afterEach } from 'vitest';
-import { Notice } from 'obsidian';
 import { openVault, type VaultSession } from '../helpers/vaultSession';
 
 /**
@@ -16,7 +15,6 @@ let live: VaultSession | undefined;
 afterEach(() => {
     live?.dispose();
     live = undefined;
-    Notice.messages.length = 0;
 });
 
 async function open(lines: string[]) {
@@ -36,7 +34,7 @@ describe('a date block that does not read, through a write', () => {
         it(`keeps ${block} when the row is checked and renamed`, async () => {
             const { contents, session } = await open(['# note', `- [ ] A ${block}`, '']);
             const row = rowOf(session, 'A');
-            expect(row.startDate).toBe('');
+            expect(row.startDate).toBeUndefined();
             expect(row.validation?.rule).toBe('parse-error');
 
             expect((await session.ops.updateTask(row.id, { statusChar: 'x' })).written).toBe(true);

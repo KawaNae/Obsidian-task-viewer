@@ -15,6 +15,80 @@
     padding: 8px 0;
 }
 
+/* A hub with a form: the body a grid of why the source cannot open, the
+   card, the source, what the form says of itself, the row of the form's tabs and its
+   panes, each in an area of its own. The form and the panes' element give
+   no box, so their children are the grid's. An area with nothing in it
+   takes no height.
+
+   The General pane alone sets the panes' row, so the panel is as tall for
+   either tab. Off, it is not seen, and it is cut to the room the body has
+   left, so a shorter Details scrolls no further than it needs. The Details
+   pane lies over the row, out of the flow: taller than General, it runs
+   past the row's bottom and the body scrolls whole to show it, the card and
+   the tabs with it. The body's bottom padding, the keyboard's included, is
+   handed down to Details to end it, since a box out of the flow is not
+   followed by the body's own padding. Off, Details takes no box. */
+.tv-overlay__body.task-hub__body--tabs {
+    position: relative;
+    display: grid;
+    grid-template-areas: "shut" "card" "source" "says" "tabs" "panes";
+    grid-template-columns: minmax(0, 1fr);
+    align-content: start;
+}
+
+.task-hub__body--tabs > .task-hub__mode-shut {
+    grid-area: shut;
+}
+
+.task-hub__body--tabs > .task-hub__preview {
+    grid-area: card;
+}
+
+.task-hub__body--tabs > .task-hub__source-pane {
+    grid-area: source;
+}
+
+.task-hub__body--tabs > .task-hub__form,
+.task-hub__body--tabs > .task-hub__form > .tv-tabs__panes {
+    display: contents;
+    padding-bottom: inherit;
+}
+
+.task-hub__body--tabs > .task-hub__form > .tv-form__says--form {
+    grid-area: says;
+}
+
+.task-hub__body--tabs > .task-hub__form > .tv-tabs {
+    grid-area: tabs;
+}
+
+.task-hub__body--tabs > .task-hub__form > .tv-tabs__panes > .tv-tabs__pane {
+    grid-area: panes;
+    min-width: 0;
+    /* the form's sections, apart as the form without tabs sets them */
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.task-hub__body--tabs > .task-hub__form > .tv-tabs__panes > .task-hub__pane--basic.is-hidden {
+    visibility: hidden;
+    overflow: hidden;
+    min-height: 0;
+    max-height: 100%;
+}
+
+.task-hub__body--tabs > .task-hub__form > .tv-tabs__panes > .task-hub__pane--detail {
+    position: absolute;
+    inset: 0 0 auto 0;
+    padding-bottom: inherit;
+}
+
+.task-hub__body--tabs > .task-hub__form > .tv-tabs__panes > .task-hub__pane--detail.is-hidden {
+    display: none;
+}
+
 .task-hub__preview .task-card {
     position: relative;
     margin: 0;
@@ -26,12 +100,39 @@
     filter: none;
 }
 
-/* --- Preview / source switch (TaskHubSourceView) --- */
-.task-hub__mode-bar {
+/* --- Preview / source switch (TaskHubSourceView) ---
+ * The switch stands on the title's line, at its end: before the desktop's ×,
+ * whose room the head keeps at its end (_overlay.css), and alone after the
+ * title in the phone's sheet, which has no ×. The title and the switch are
+ * centred on one another, the title losing its own margin to the line's, so
+ * the line stays centred on the ×. Why the source cannot open is the body's
+ * first row, above the card, shown only while there is a reason. */
+.tv-overlay__panel--dialog .tv-overlay__head.task-hub__head {
     display: flex;
     align-items: center;
     gap: 8px;
-    padding-top: 4px;
+    margin-bottom: 12px;
+}
+
+.task-hub__head > .tv-form__title {
+    margin: 0;
+    min-width: 0;
+}
+
+.task-hub__head > .task-hub__mode-toggle {
+    flex: none;
+    margin-inline-start: auto;
+}
+
+.tv-ctrl .task-hub__mode-toggle > .task-hub__mode-button {
+    display: inline-flex;
+    align-items: center;
+    padding: 4px 8px;
+}
+
+.task-hub__mode-button .svg-icon {
+    width: 16px;
+    height: 16px;
 }
 
 .task-hub__mode-shut {
@@ -42,7 +143,7 @@
 /* --- Source (the row and its subtree as text) ---
  * Asked whether to throw the draft away, the editors read as
  * tv-source-drafts--asking (_source-editor.css) says, and the row of cancel
- * and apply asks as tv-form__buttons (_form.css) does. */
+ * and apply, in the overlay's foot, asks as tv-form__buttons (_form.css) does. */
 .task-hub__source-pane {
     display: flex;
     flex-direction: column;
@@ -90,7 +191,11 @@
     gap: 4px;
 }
 
+/* 札は行と同じ上の間隔を持つ。札があってもなくても、見出しから初めの
+   ものまでが行の上の間隔（6px）になる。札の列は flex の中にあり、
+   margin が見出しの側へ畳まれないため、ここで持つ */
 .task-hub__tag-pills {
+    margin-top: 6px;
     margin-left: calc(var(--tv-form-label-width, 7em) + 8px);
 }
 
@@ -98,10 +203,12 @@
     opacity: 0.75;
 }
 
+/* A tag inherited, as an inherited value's field: a dashed frame, faint
+ * text, its ground not filled (`_form.css`, tv-form__control--inherited) */
 .task-hub__tag-chip--cascade {
-    background: var(--tv-bg-secondary);
-    color: var(--tv-text-muted);
-    border: 1px dashed var(--tv-border);
+    background: transparent;
+    color: var(--tv-text-faint);
+    border: 1px dashed var(--tv-text-faint);
 }
 
 /* --- Status pill --- */
@@ -137,10 +244,6 @@
 }
 
 /* --- Style rows (color / linestyle / mask) & custom property rows --- */
-.task-hub__row--cascade .tv-ctrl__text-input {
-    color: var(--tv-text-muted);
-}
-
 /* A property a finding locks: its value is shown, and taken no edit */
 .task-hub__row--locked .tv-ctrl__text-input {
     color: var(--tv-text-muted);
@@ -156,18 +259,6 @@
     height: 16px;
     border-radius: 4px;
     pointer-events: none;
-}
-
-.task-hub__source {
-    flex: 0 0 auto;
-    font-size: 0.75em;
-    color: var(--tv-text-faint);
-    cursor: pointer;
-    text-decoration: underline dotted;
-}
-
-.task-hub__source:hover {
-    color: var(--tv-text-muted);
 }
 
 /* --- A custom property's list: an item a line, as the note writes it --- */
@@ -190,6 +281,8 @@
     border-radius: var(--tv-radius-s);
 }
 
+/* An item's text in its box with its ×, and the add field, take the room left */
+.task-hub__list-item > .task-hub__list-item-box,
 .task-hub__list-item > .tv-ctrl__text-input {
     flex: 1 1 0;
     min-width: 0;
@@ -227,35 +320,313 @@
     box-shadow: 0 2px 0 var(--tv-accent);
 }
 
+/* An item of a list inherited, as a tag inherited */
 .task-hub__list-chip--cascade {
-    background: var(--tv-bg-secondary);
-    color: var(--tv-text-muted);
-    border: 1px dashed var(--tv-border);
+    background: transparent;
+    color: var(--tv-text-faint);
+    border: 1px dashed var(--tv-text-faint);
 }
 
-.task-hub__make-own {
-    flex: 0 0 auto;
-    font-size: 0.75em;
+/* --- A custom property's row: the key, marked with its value's type's icon
+ * as a built-in's label is (`.tv-form__label--with-icon`), then the field,
+ * its menu button (…) over the field's end (`_form.css`). The key is cut
+ * short in what the icon leaves of the label. --- */
+.task-hub__prop-key {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
-/* Hide an inherited value: an icon beside the source, drawn as a row's × is */
-.tv-ctrl .task-hub__hide {
+/* The × in a list item's field is 28px wide on every device, as the
+ * field's text keeps clear of it and as wide as the menu button. Obsidian
+ * pads a button on a tablet 4px 20px (`.is-tablet button:not(.clickable-icon)`,
+ * (0,2,1)), which widens a 28px × to 40px over the end of the text; this
+ * takes it off at (0,3,1). The place fields' × are left as _form.css draws
+ * them. */
+.tv-ctrl .task-hub__props button.tv-form__clear-button {
+    padding: 0;
+}
+
+/* --- The line above the create (CreateLine): what the create does, why it
+ * cannot, why it was refused. It stands in the overlay's foot over the row of
+ * buttons, in the sheet and in the box alike, its sentences 4px apart and
+ * 8px above the row. The button that shows or hides it is the row's start
+ * (tv-form__lead): a square as tall and as round as cancel beside it, its
+ * icon quiet, or in the tone of the worst it hides. --- */
+.task-hub__create-line {
+    margin-bottom: 8px;
+}
+
+.task-hub__create-line[hidden] {
+    display: none;
+}
+
+.task-hub__create-says > :first-child {
+    margin-top: 0;
+}
+
+.tv-form__buttons .task-hub__create-toggle {
+    width: var(--input-height);
+    height: var(--input-height);
+    border-color: var(--tv-border);
+    border-radius: var(--button-radius);
+    margin-inline-end: auto;
+}
+
+.task-hub__create-toggle .svg-icon {
     width: 16px;
     height: 16px;
-    border: none;
-    border-radius: 50%;
 }
 
-.tv-ctrl .task-hub__hide:hover {
-    background-color: var(--tv-bg-primary);
+.tv-form__buttons .task-hub__create-toggle.is-error {
+    color: var(--tv-text-danger);
 }
 
-.task-hub__hide .svg-icon {
-    width: 10px;
-    height: 10px;
+.tv-form__buttons .task-hub__create-toggle.is-warning {
+    color: var(--tv-text-warning);
 }
 
-.task-hub__hide.is-hidden,
-.task-hub__prop-remove.is-hidden {
+/* The row that sets every key of a move at once, after the sentences, out
+ * of their box, 4px under them as they stand apart, none over it with no
+ * sentence: how many keys have a choice, then a radio button and its word
+ * for each side, all in the text's color, as small as the sentences. Too
+ * narrow for one line, the sides go to the next. */
+.task-hub__create-all {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 12px;
+    margin-top: 4px;
+    font-size: 0.85em;
+    color: var(--tv-text);
+}
+
+.task-hub__create-all[hidden] {
     display: none;
+}
+
+.task-hub__create-says:empty + .task-hub__create-all {
+    margin-top: 0;
+}
+
+/* The two sides wrap as one: under the count, side by side, where the row
+ * is not wide enough for all three. */
+.task-hub__create-all-sides {
+    display: flex;
+    align-items: center;
+    gap: 4px 12px;
+}
+
+.task-hub__create-all-side {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+/* phone: the row of every key as tall as a button, each side's box too,
+ * so its radio button is pressed anywhere along it; wrapped, each line
+ * as tall. Its radio buttons are the lines' under the fields
+ * (task-hub__move-radio), 18px on a phone and a tablet as theirs. */
+.is-phone .task-hub__create-all {
+    min-height: var(--input-height);
+    row-gap: 0;
+}
+
+.is-phone .task-hub__create-all-side {
+    min-height: var(--input-height);
+}
+
+/* --- What a move says of a key under its field (MoveRowsView), from where
+ * the field's control begins, as what the field says: the current side, an
+ * arrow, the destination's side, each side a radio button (none in a row
+ * that only says what happens), a word and a value. The side chosen reads
+ * in the text's color, the other and the arrow faint; the radio buttons are
+ * the theme's. Not wide enough for one line, each side's word stands over
+ * its value (--stacked); not wide enough for that, the sides stand one over
+ * the other, no arrow (--column); a value still too long ends in "…". The
+ * line is laid out each way in turn, as measured, by the view. The tags'
+ * sentences stand where the lines do, in the text's color. --- */
+.task-hub__move-row,
+.task-hub__move-note {
+    margin-inline-start: calc(var(--tv-form-label-width, 7em) + 8px);
+    margin-top: 4px;
+    font-size: 0.85em;
+}
+
+.task-hub__move-row {
+    display: flex;
+    align-items: center;
+    --tv-move-side-gap: 6px;
+    gap: 4px 12px;
+    min-width: 0;
+    color: var(--tv-text-faint);
+}
+
+.task-hub__move-note {
+    color: var(--tv-text);
+}
+
+.task-hub__move-side {
+    display: flex;
+    align-items: center;
+    gap: var(--tv-move-side-gap);
+    min-width: 0;
+}
+
+/* A line with no radio buttons (--fact) has its "current" word where a
+ * line with them has it: its current side begins past room for the radio
+ * button, as wide as one (the theme's checkbox size, the line's own on
+ * mobile), its margin after it and the gap of the side. Its destination
+ * side stands after the arrow as it is. */
+.task-hub__move-row--fact .task-hub__move-side--current {
+    padding-inline-start: calc(var(--tv-move-radio-size, var(--checkbox-size)) + var(--tv-move-radio-gap) + var(--tv-move-side-gap));
+}
+
+label.task-hub__move-side {
+    cursor: pointer;
+}
+
+.task-hub__move-side.is-chosen {
+    color: var(--tv-text);
+}
+
+/* The radio buttons of the lines and of the row of every key: the margin
+ * after one is Obsidian's for a radio button (6px), kept and named here,
+ * where a rule of the class alone would lose to Obsidian's
+ * input[type="radio"]. */
+.task-hub__move-row,
+.task-hub__create-all {
+    --tv-move-radio-gap: 6px;
+}
+
+.task-hub__move-radio {
+    flex: none;
+}
+
+input[type="radio"].task-hub__move-radio {
+    margin: 0;
+    margin-inline-end: var(--tv-move-radio-gap);
+}
+
+.task-hub__move-word,
+.task-hub__move-arrow {
+    flex: none;
+    white-space: nowrap;
+}
+
+.task-hub__move-value {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.task-hub__move-row--stacked .task-hub__move-side {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    column-gap: var(--tv-move-side-gap);
+}
+
+.task-hub__move-row--stacked.task-hub__move-row--fact .task-hub__move-side {
+    grid-template-columns: minmax(0, 1fr);
+}
+
+.task-hub__move-row--stacked .task-hub__move-radio {
+    grid-row: span 2;
+}
+
+.task-hub__move-row--stacked .task-hub__move-word,
+.task-hub__move-row--stacked .task-hub__move-value {
+    grid-column: -2;
+}
+
+.task-hub__move-row--column {
+    flex-direction: column;
+    align-items: stretch;
+}
+
+.task-hub__move-row--column .task-hub__move-arrow {
+    display: none;
+}
+
+/* mobile, a phone and a tablet alike: the radio buttons, under the fields
+ * and above [Move], 18px with a dot of 10px. The theme's 18.39px on mobile
+ * rounds the ring and the dot apart, the dot half a pixel off its centre.
+ * Their colours stay the theme's. */
+.is-mobile .task-hub__move-row,
+.is-mobile .task-hub__create-all {
+    --tv-move-radio-size: 18px;
+}
+
+.is-mobile .task-hub__move-radio {
+    --checkbox-size: var(--tv-move-radio-size, 18px);
+}
+
+.is-mobile .task-hub__move-radio:checked::after {
+    -webkit-mask-size: 10px;
+    mask-size: 10px;
+}
+
+/* phone: each line of a key as tall as a field (--input-height), the tags'
+ * sentences as tall as their text, each side's box
+ * the line's height, so its radio button is pressed anywhere along it; a
+ * side of a line laid out one over the other as tall on its own. */
+
+.is-phone .task-hub__move-row:not(.task-hub__move-note) {
+    min-height: var(--input-height);
+}
+
+.is-phone .task-hub__move-row:not(.task-hub__move-row--column) > .task-hub__move-side {
+    align-self: stretch;
+    align-content: center;
+}
+
+.is-phone .task-hub__move-row--column > .task-hub__move-side {
+    min-height: var(--input-height);
+}
+
+/* phone: a line under a field whose label stands beside it (the details)
+ * begins past the label's icon, the gap after it and one letter of the
+ * label, every line at that one place, its "current" radio buttons one
+ * over another; it runs on to the field's end. */
+.is-phone .task-hub__move-row,
+.is-phone .task-hub__move-note {
+    margin-inline-start: calc(var(--tv-form-label-icon-size, 14px) + var(--tv-form-label-icon-gap, 4px) + var(--font-ui-small));
+}
+
+/* phone: a line under the dates, whose label stands above them, has its
+ * radio buttons' centres under the centre of the calendar's icon in the
+ * field, the picker's button the field begins with. */
+.is-phone .tv-form__row--dates ~ .task-hub__move-row {
+    margin-inline-start: calc(var(--tv-form-picker-width, 36px) / 2 - var(--tv-move-radio-size, 18px) / 2);
+}
+
+/* --- A place shown with no field (PlaceShown): the rows' labels in the
+   place fields' column, each value whole in the text's color, wrapped
+   where it is long; why it cannot be changed under them */
+.task-hub__shown .tv-form__row {
+    align-items: flex-start;
+}
+
+.task-hub__shown-value {
+    flex: 1 1 auto;
+    min-width: 0;
+    color: var(--tv-text);
+    overflow-wrap: anywhere;
+}
+
+.task-hub__shown > .tv-form__says {
+    margin-top: 8px;
+}
+
+/* The button that begins a move, at the end of the note's row: as tall as
+   a line of the value, so the row keeps its height, the icon centred on
+   the line */
+.task-hub__shown .task-hub__move {
+    width: 24px;
+    height: 24px;
+    margin-block: calc((1lh - 24px) / 2);
 }

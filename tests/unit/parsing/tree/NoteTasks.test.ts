@@ -214,7 +214,7 @@ describe('NoteTasks', () => {
     });
 
     describe('値のない値と読めない値', () => {
-        it('タスクの値のない組み込みのキーは、節の値を隠す', () => {
+        it('タスクの値のない組み込みのキーは、節の値を隠す。節の値はタスクに届いたまま', () => {
             const tasks = extractTasks([
                 '## Section',
                 '- tv-color:: ff0000',
@@ -226,7 +226,7 @@ describe('NoteTasks', () => {
             ]);
             expect(tasks[0].color).toBeNull();
             expect(tasks[0].mask).toBeNull();
-            expect(tasks[0].cascadeContext?.color).toBeUndefined();
+            expect(tasks[0].cascadeContext?.color).toBe('ff0000');
             expect(getEffectiveColor(tasks[0])).toBeUndefined();
             expect(getEffectiveMask(tasks[0])).toBeUndefined();
             expect(getEffectiveLinestyle(tasks[0])).toBe('dashed');
@@ -726,7 +726,7 @@ describe('NoteTasks', () => {
             expect(tasks).toHaveLength(1);
             expect(tasks[0].parserId).toBe('tv-inline');
             expect(tasks[0].content).toBe('やりたいこと');
-            expect(tasks[0].startDate).toBe('');
+            expect(tasks[0].startDate).toBeUndefined();
             expect(tasks[0].endDate).toBeUndefined();
             expect(tasks[0].due).toBeUndefined();
             expect(tasks[0].parentId).toBeUndefined();
@@ -1031,5 +1031,19 @@ describe('NoteTasks の名前', () => {
         expect(tasks.map(t => t.reading)).toEqual(['r.1', 'r.1']);
         expect(tasks[0].childIds).toEqual(['tv-inline@1']);
         expect(tasks[1].parentId).toBe('tv-inline@0');
+    });
+});
+
+/**
+ * What the layers above give a row (`cascadeContext`): every value its
+ * section resolves to, whether the row says the same field itself or not;
+ * the row's own, a value or none, stands over it as the readers take it.
+ */
+describe('what a row is given of its section', () => {
+    it('is the section\'s values whatever the row says itself, and the row\'s own is what shows', () => {
+        const [row, bare] = extractTasks(['# h', '- tv-start:: 2031-02-01', '- tv-color:: red', '- tv-linestyle:: dashed', '- [ ] t @2031-03-01', '    - tv-color::', '- [ ] u']);
+        expect(row.cascadeContext).toEqual({ startDate: '2031-02-01', color: 'red', linestyle: 'dashed' });
+        expect(row.cascadeContext).toEqual(bare.cascadeContext);
+        expect([row.startDate, getEffectiveColor(row), getEffectiveLinestyle(row)]).toEqual(['2031-03-01', undefined, 'dashed']);
     });
 });

@@ -1,5 +1,5 @@
 /**
- * The hub's form and what it says, in the running Dev vault: each
+ * The hub's form and what it says, in the running E2E vault: each
  * field reads what is typed, shows it in the form the note writes once it
  * is committed, says what does not read under its row and saves none of
  * it, and one field's issue is not taken back by another's.
@@ -9,15 +9,18 @@
  * The note's bytes are read back from the disk.
  *
  * Prerequisites:
- *   - Obsidian is running with the Dev vault (path in dev-paths.mjs) open,
+ *   - Obsidian is running with the E2E vault (path in dev-paths.mjs) open,
  *     with a build that has IssueBoard and bindField
  *
  * Run:  npx vitest run --config vitest.config.e2e.ts tests/integration/hub/form-issues.test.ts
  */
-import { describe, it, expect, beforeAll, afterAll, afterEach, beforeEach } from 'vitest';
-import { isObsidianRunning, obsidianEval } from '../helpers/cli-helper';
-import { deleteTestFile, readTestFile, waitForFileDeindexed, writeIndexedTestFile } from '../helpers/test-file-manager';
+import { describe, it, expect, afterAll, afterEach, beforeEach } from 'vitest';
+import { obsidianEval } from '../helpers/cli-helper';
+import { deleteTestFile, readTestFile, writeIndexedTestFile } from '../helpers/test-file-manager';
 import { tr } from '../helpers/view-helper';
+import { UNTIL, waitForFileDeindexed } from '../helpers/waits';
+import { DIALOG_ROWS } from '../helpers/dialog-rows';
+import { MENUS } from '../helpers/menus';
 
 const TEST_FILE = 'test-int-hub-issues.md';
 
@@ -31,11 +34,16 @@ const NOTE = [
 const PRELUDE = `
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const plugin = app.plugins.plugins['obsidian-task-viewer'];
-const until = async (test, ms = 3000) => { const end = Date.now() + ms; while (Date.now() < end) { if (test()) return true; await sleep(50); } return false; };
+${UNTIL}
+${DIALOG_ROWS}
+${MENUS}
 const hub = () => document.querySelector('.tv-overlay:not(.is-closing) .task-hub');
 /** The form row whose label reads label. */
 const rowOf = label => [...hub().querySelectorAll('.tv-form__row')].find(r => r.querySelector('.tv-form__label')?.textContent === label);
 const dateInput = (label, which) => rowOf(label).querySelector('.tv-form__field--' + which + ' input.tv-ctrl__text-input');
+const dateMenu = (label, which) => rowOf(label).querySelector('.tv-form__field--' + which + ' button.tv-form__menu-button');
+/** The look of the date field \`input\`: its frame (inherited when dashed) and its border's style. */
+const frameOf = input => ({ inherited: input.closest('.tv-form__input-with-picker').classList.contains('tv-form__control--inherited'), border: getComputedStyle(input).borderTopStyle });
 const nameInput = () => hub().querySelector('.tv-form__name-section input');
 const keyInput = () => hub().querySelector('.task-hub__prop-add .tv-form__label input');
 /** What is said under the field's row (or under the name), a line each. */
@@ -45,7 +53,7 @@ const says = input => {
 };
 const invalid = input => input.classList.contains('tv-ctrl__text-input--invalid');
 /** Type text in a field as a person does: the text, then its input event. */
-const type = (input, text) => { input.focus(); input.value = text; input.dispatchEvent(new InputEvent('input', { bubbles: true })); };
+const type = (input, text) => { chooseTabOf(input).focus(); input.value = text; input.dispatchEvent(new InputEvent('input', { bubbles: true })); };
 /** Leave the field: its commit, then the time a write and its echo take. */
 const leave = async input => { input.dispatchEvent(new FocusEvent('blur')); await sleep(600); };
 `;
@@ -75,7 +83,7 @@ function closeHub(): void {
     run(`
         document.querySelectorAll('.tv-overlay:not(.is-closing) .tv-overlay__close').forEach(b => b.click());
         await sleep(100);
-        hub()?.querySelector('.task-hub__form .tv-form__discard')?.click();
+        formRow(hub())?.querySelector('.tv-form__discard')?.click();
         await until(() => !hub());
         return 'ok';
     `);
@@ -83,12 +91,6 @@ function closeHub(): void {
 
 const START = () => tr('modal.start');
 const ERROR = 'tv-form__error';
-
-beforeAll(() => {
-    if (!isObsidianRunning()) {
-        throw new Error('Obsidian is not running or CLI is unreachable. Start Obsidian with the Dev vault before running integration tests.');
-    }
-});
 
 beforeEach(async () => { await writeIndexedTestFile(TEST_FILE, NOTE); });
 afterEach(() => { closeHub(); });
@@ -99,7 +101,7 @@ afterAll(async () => {
 });
 
 describe('the hub\'s form', () => {
-    it('says a reserved key under the new property\'s row, keeps it while a date is fixed, and takes it back once the key is', async () => {
+    it('says a reserved key under the new property\'s row with the field to enter it in, keeps it while a date is fixed, and takes it back once the key is', async () => {
         openHub('親');
         const steps = run<Record<string, unknown>>(`
             const out = {};
@@ -124,7 +126,7 @@ describe('the hub\'s form', () => {
             await leave(keyInput());
             return JSON.stringify(out);
         `);
-        const reserved = `${ERROR}: ${tr('issue.reserved')}`;
+        const reserved = `${ERROR}: ${tr('issue.reservedField', { key: 'tv-start', field: START() })}`;
         expect(steps.reserved).toEqual({ says: [reserved], invalid: true });
         expect(steps.badDate).toEqual({ date: [`${ERROR}: ${tr('issue.noSuchDay')}`], key: [reserved] });
         expect(steps.fixedDate).toEqual({ date: [], key: [reserved], keyText: 'tv-start', keyInvalid: true });
@@ -168,6 +170,46 @@ describe('the hub\'s form', () => {
             '- [ ] 次',
             '',
         ].join('\n'));
+    });
+
+    it('writes a start of its time alone once its own date is emptied under a heading that gives a date, saying nothing, the heading\'s date shown faint', async () => {
+        const inherited = ['# 見出し', '- tv-start:: 2026-12-01', '- [ ] 親 @2026-11-26T10:00', '- [ ] 次', ''].join('\n');
+        await writeIndexedTestFile(TEST_FILE, inherited);
+        openHub('親');
+        const shown = run<Record<string, unknown>>(`
+            const date = dateInput(${JSON.stringify(START())}, 'date');
+            type(date, '');
+            await leave(date);
+            const time = dateInput(${JSON.stringify(START())}, 'time');
+            return JSON.stringify({ date: date.value, faint: date.placeholder, time: time.value, says: says(date) });
+        `);
+        expect(shown).toEqual({ date: '', faint: '2026-12-01', time: '10:00', says: [] });
+        expect(readTestFile(TEST_FILE)).toBe(['# 見出し', '- tv-start:: 2026-12-01', '- [ ] 親 @10:00', '- [ ] 次', ''].join('\n'));
+    });
+
+    it('takes a start\'s own date out by its menu under a heading that gives a date, the time kept, the heading\'s date shown faint in a dashed frame', async () => {
+        const inherited = ['# 見出し', '- tv-start:: 2026-12-01', '- [ ] 親 @2026-11-26T10:00', '- [ ] 次', ''].join('\n');
+        await writeIndexedTestFile(TEST_FILE, inherited);
+        openHub('親');
+        const shown = run<Record<string, unknown>>(`
+            const date = () => dateInput(${JSON.stringify(START())}, 'date');
+            const time = () => dateInput(${JSON.stringify(START())}, 'time');
+            const before = frameOf(date());
+            dateMenu(${JSON.stringify(START())}, 'date').click();
+            await until(() => menuTitles().length > 0, 3000, () => 'no menu');
+            const menu = menuTitles();
+            menuItem(i => i.titleEl?.textContent === ${JSON.stringify(tr('modal.hub.clearToInherited'))});
+            await sleep(600);
+            return JSON.stringify({ before, menu, date: date().value, faint: date().placeholder, frame: frameOf(date()), time: time().value, timeFrame: frameOf(time()), says: says(date()) });
+        `);
+        expect(shown).toEqual({
+            before: { inherited: false, border: 'solid' },
+            menu: [tr('modal.hub.fromSection'), tr('modal.hub.inheritedValue', { value: '2026-12-01' }), tr('modal.hub.inheritedOverridden'), tr('modal.hub.openInheritedLine'), tr('modal.hub.clearToInherited')],
+            date: '', faint: '2026-12-01', frame: { inherited: true, border: 'dashed' },
+            time: '10:00', timeFrame: { inherited: false, border: 'solid' },
+            says: [],
+        });
+        expect(readTestFile(TEST_FILE)).toBe(['# 見出し', '- tv-start:: 2026-12-01', '- [ ] 親 @10:00', '- [ ] 次', ''].join('\n'));
     });
 
     it('says why a line style does not read, under its row, and saves nothing', async () => {

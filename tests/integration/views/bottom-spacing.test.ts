@@ -1,5 +1,5 @@
 /**
- * The room at the bottom of a view, in the running Dev vault: each scroll
+ * The room at the bottom of a view, in the running E2E vault: each scroll
  * area that runs to a view's bottom scrolls its last content up by
  * Obsidian's `--view-bottom-spacing`, the height a phone's floating
  * navigation bar takes over the view, and by nothing where Obsidian sets no
@@ -13,18 +13,17 @@
  * what it shows and the bottom of its last child is read.
  *
  * Prerequisites:
- *   - Obsidian is running with the Dev vault open, with the current build
- *     loaded (`npm run build`, then reload the plugin)
+ *   - Obsidian is running with the E2E vault open, with the current build
+ *     loaded (the preflight builds it into the vault)
  *
  * Run:  npx vitest run --config vitest.config.e2e.ts tests/integration/views/bottom-spacing.test.ts
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { isObsidianRunning } from '../helpers/cli-helper';
 import { deleteNotesUnder } from '../helpers/markdown-frames';
 import { PRELUDE, SETTLE_MS, closeViews, ev, openView } from '../helpers/view-helper';
 
 /** Every file of the test is under this: nothing else is written to or deleted. */
-const PREFIX = 'SyncIgnore/test-int-bottom-spacing';
+const PREFIX = 'test-int-bottom-spacing';
 const FOLDER = `${PREFIX}-images`;
 
 /** The room a phone with the floating navigation bar asks for. */
@@ -111,9 +110,6 @@ function readAreas(value: string | null): Record<string, AreaReading> {
 }
 
 beforeAll(() => {
-    if (!isObsidianRunning()) {
-        throw new Error('Obsidian is not running or CLI is unreachable. Start Obsidian with the Dev vault before running integration tests.');
-    }
     deleteNotesUnder(PREFIX);
     openView('bs-timeline', 'timeline-view', { showSidebar: true, sidebar: [] });
     openView('bs-schedule', 'schedule-view');

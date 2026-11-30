@@ -1,7 +1,7 @@
 import { DEFAULT_SCOPE_KEYS } from '../../../src/types';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { contentKeyOf } from '../../../src/services/core/ContentKey';
-import { editorRow, editLines, replayEdits, type EditedLines } from '../../../src/services/persistence/FileLines';
+import { keyedRow, editLines, replayEdits, type EditedLines } from '../../../src/services/persistence/FileLines';
 import { Outline } from '../../../src/services/parsing/utils/Outline';
 import type { TaskOp } from '../../../src/services/persistence/TaskOps';
 import { openVault, type VaultSession } from '../helpers/vaultSession';
@@ -36,7 +36,7 @@ afterEach(() => { vi.restoreAllMocks(); });
 function together(session: VaultSession, lines: readonly string[], line: number, ops: readonly TaskOp[]): EditedLines {
     const host = session.ops.editorFireHost();
     return editLines(FILE, lines, '\n', (draft, _eol, s) =>
-        host.applyOps(draft, s, editorRow(line, lines[line], contentKeyOf(lines)), ops));
+        host.applyOps(draft, s, keyedRow(line, lines[line], contentKeyOf(lines)), ops));
 }
 
 /** The same ops, one attempt each, the row followed across each. */
@@ -81,7 +81,7 @@ describe('a write of several ops, read once while its lines are as handed', () =
         const note = ['# note', '- [ ] T', '\t- [ ] c', '- [ ] U', ''];
         const lines = await sameEitherWay(note, 1, () => [
             { kind: 'update', text: '- [ ] T ^tv-t-1' },
-            { kind: 'insert', place: 'firstChild', text: '- [x] rec' },
+            { kind: 'insert', place: 'firstChild', row: { line: '- [x] rec' } },
         ]);
         expect(lines).toEqual(['# note', '- [ ] T ^tv-t-1', '\t- [x] rec', '\t- [ ] c', '- [ ] U', '']);
     });
@@ -163,7 +163,7 @@ describe('a write of one op to a long note', () => {
 
     it('puts a first child under a row that has none', async () => {
         const readings = await readingsOf(async (session) => {
-            expect((await session.ops.insertLine(idOf(session, 'row 1600'), '- [ ] new', 'firstChild')).written).toBe(true);
+            expect((await session.ops.insertLine(idOf(session, 'row 1600'), { line: '- [ ] new' }, 'firstChild')).written).toBe(true);
         });
         expect(readings).toEqual({ handed: 1, all: 3 });
     });

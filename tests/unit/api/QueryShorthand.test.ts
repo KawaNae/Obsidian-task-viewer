@@ -1,13 +1,13 @@
 import { describe, it, expect } from 'vitest';
 import { shorthandConditions, refuseWindowOnToday } from '../../../src/api/QueryShorthand';
-import type { FilterCondition } from '../../../src/services/filter/FilterTypes';
+import type { ConditionOf, FilterCondition, FilterProperty } from '../../../src/services/filter/FilterTypes';
 import type { ListParams } from '../../../src/api/TaskApiTypes';
 import { TaskApiError } from '../../../src/api/TaskApiTypes';
 import { evaluateFilter } from '../helpers/filterContext';
 import { makeTask } from '../helpers/makeTask';
 
-function findCondition(conditions: FilterCondition[], property: string): FilterCondition | undefined {
-    return conditions.find(c => c.property === property);
+function findCondition<P extends FilterProperty>(conditions: FilterCondition[], property: P): ConditionOf<P> | undefined {
+    return conditions.find((c): c is ConditionOf<P> => c.property === property);
 }
 
 describe('shorthandConditions: the simple fields', () => {
@@ -23,6 +23,35 @@ describe('shorthandConditions: the simple fields', () => {
 
     it('status → status includes', () => {
         expect(findCondition(shorthandConditions({ status: 'x,-' }), 'status')!.value).toEqual(['x', '-']);
+    });
+
+    it('status takes a space, or none, as the status of a task not done', () => {
+        const statusOf = (status: string | string[]) => findCondition(shorthandConditions({ status }), 'status')?.value;
+        expect(statusOf(' ')).toEqual([' ']);
+        expect(statusOf([' '])).toEqual([' ']);
+        expect(statusOf([' ', 'x'])).toEqual([' ', 'x']);
+        expect(statusOf(' ,x')).toEqual([' ', 'x']);
+        expect(statusOf('none')).toEqual([' ']);
+        expect(statusOf('none,x')).toEqual([' ', 'x']);
+        expect(statusOf(['none', 'x'])).toEqual([' ', 'x']);
+        expect(statusOf('x, none')).toEqual(['x', ' ']);
+    });
+
+    it('status trims a piece longer than one character, and drops one left empty', () => {
+        const statusOf = (status: string | string[]) => findCondition(shorthandConditions({ status }), 'status')?.value;
+        expect(statusOf('x, -')).toEqual(['x', '-']);
+        expect(statusOf(', x')).toEqual(['x']);
+        expect(statusOf('x,,-')).toEqual(['x', '-']);
+        expect(statusOf('  ')).toBeUndefined();
+        expect(statusOf([''])).toBeUndefined();
+        expect(statusOf('')).toBeUndefined();
+    });
+
+    it('status=none matches a task not done and no other', () => {
+        const matches = (statusChar: string) =>
+            evaluateFilter(makeTask({ statusChar }), { logic: 'and', filters: shorthandConditions({ status: 'none' }) });
+        expect(matches(' ')).toBe(true);
+        expect(matches('x')).toBe(false);
     });
 
     it('tag → tag includes (strips #)', () => {

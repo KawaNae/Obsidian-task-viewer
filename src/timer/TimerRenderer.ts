@@ -15,43 +15,40 @@
 
 import { instantText } from '../utils/DayWindow';
 import { type App, setIcon } from 'obsidian';
-import type { DisplayTask } from '../types';
+import type { DisplayTask, Task } from '../types';
 import type { PluginContext } from '../PluginContext';
-import type { IntervalGroup } from './IntervalMath';
 import { createControlButton } from './TimerControlButton';
 import type { TimerLifecycle } from './TimerLifecycle';
 import type { TimerBoard, IdleBoard } from './TimerBoard';
-import type { TimerRuntime } from './TimerRuntime';
 import { finished, type TimerState } from './TimerState';
 import { readSeconds } from './TimerClock';
 import { progressOf, type Measure } from './TimerProgress';
 import { getDisplayFileName, getTaskDisplayName } from '../services/display/TaskContent';
 import { TaskStyling } from '../views/sharedUI/TaskStyling';
 import { TimerProgressUI, type RingOptions, type RingState } from './TimerProgressUI';
-import { TimerSettingsMenu } from './TimerSettingsMenu';
-import { OFFSET_PRESET_MINUTES, canOffsetStart, rememberedStart, startLabel } from './TimerStartOffset';
-import { TimerStartOffsetModal } from '../modals/TimerStartOffsetModal';
-import { onFormEnter } from '../modals/form/formEnter';
+import { canOffsetStart } from './TimerStartOffset';
+import { addStartOffsetItems, buildTimerMenu } from './TimerWidgetMenu';
+import type { MenuAnchor } from '../interaction/menu/MenuPresenter';
 import { TimeFormatter } from '../utils/TimeFormatter';
 import { t } from '../i18n';
 import { getEffectiveColor } from '../services/data/EffectiveProperties';
 import { NextTaskSuggester, suggestionKey } from './NextTaskSuggester';
-import type { TimerContentBinding } from './TimerContentBinding';
-import { autoGrowTextarea } from '../utils/TextareaAutoGrow';
+import { TimerTitle } from './TimerTitle';
 
-/** 提案が出た直後の ✕ と ▶ を捨てる間（直前のタイマーの ✕ の2度押しの誤打）。 */
+/**
+ * 提案が出た直後の ✕ と ▶ を捨てる間。直前のタイマーを閉じた ■ や閉じる項目を
+ * 続けて押したとき、2打目が提案に当たらないため（▶ は ■ のあった操作の列に、
+ * ✕ は見出しの右端に出る）。
+ */
 const IDLE_GUARD_MS = 500;
-/** ✕ の確認を見せる間と、確認が下りるときのフェード。 */
-const CLOSE_CONFIRM_MS = 2000;
-const CLOSE_FADE_MS = 500;
 
 export interface RendererDeps {
     app: App;
     plugin: PluginContext;
     board: TimerBoard;
-    runtime: TimerRuntime;
     lifecycle: TimerLifecycle;
-    contentBinding: TimerContentBinding;
+    /** The timer's tail row as the index last read it, whose name the header shows (`TimerRecorder.tailInIndex`). */
+    tailRow(timer: TimerState): Task | undefined;
     container: {
         ensureContainer(): HTMLElement;
         destroyContainer(): void;
@@ -65,11 +62,15 @@ export interface RendererDeps {
 
 export class TimerRenderer {
     private suggester: NextTaskSuggester;
-    /** {@link growTitleInputs} の次フレーム再適用ぶんの未発火 rAF。destroy で取り消す。 */
-    private titleGrowFrame: { win: Window; id: number } | null = null;
+    private title: TimerTitle;
 
     constructor(private deps: RendererDeps) {
         this.suggester = new NextTaskSuggester(deps.plugin);
+        this.title = new TimerTitle({
+            app: deps.app,
+            tailRow: (timer) => deps.tailRow(timer),
+            openTaskHub: (taskId, options) => deps.plugin.openTaskHub(taskId, options),
+        });
     }
 
     // ─── Render ──────────────────────────────────────────────
@@ -79,6 +80,7 @@ export class TimerRenderer {
         const { board, container: host } = this.deps;
         const timers = board.values();
         const idle = board.idle;
+        this.title.clear();
         if (timers.length === 0 && !idle) {
             host.destroyContainer();
             return;
@@ -93,9 +95,6 @@ export class TimerRenderer {
             itemEl.dataset.idle = 'true';
             this.fillIdleItem(itemEl, idle, now);
         }
-        // 全 item が出揃った後（loop の外）でオートグロー — item 構築中に掛けると
-        // 兄弟がまだ無い未沈静化のレイアウトで scrollHeight を測ってしまう。
-        this.growTitleInputs(container);
     }
 
     /**
@@ -124,10 +123,10 @@ export class TimerRenderer {
     }
 
     /**
-     * 索引が変わったときに、各 widget の名前欄、名前と色、ファイル名を索引の
-     * 読みから合わせ直す（{@link syncFromIndex}）。tick は時間の表示しか進めない
+     * 索引が変わったときに、各 widget の名前とそのボタン、名前と色の写し、ファイル名を
+     * 索引の読みから合わせ直す（{@link syncFromIndex}）。tick は時間の表示しか進めない
      * ので、読みの変化はここから届く — 復元の描画は最初のスキャンの前に走り、
-     * そのときの名前欄は空になる。
+     * そのときの名前は押せないただの文字になる。
      */
     refreshFromIndex(): void {
         const timers = this.deps.board.values();
@@ -142,10 +141,7 @@ export class TimerRenderer {
     // ─── Destroy ─────────────────────────────────────────────
 
     destroy(): void {
-        if (this.titleGrowFrame) {
-            this.titleGrowFrame.win.cancelAnimationFrame(this.titleGrowFrame.id);
-            this.titleGrowFrame = null;
-        }
+        this.title.clear();
         this.deps.container.destroyContainer();
     }
 
@@ -168,24 +164,9 @@ export class TimerRenderer {
         const header = itemEl.createDiv('timer-widget__header');
         const titleContainer = header.createDiv('timer-widget__title');
 
-        // 走っている行（尻尾）の content をその場で編集する。self も含めて
-        // 同じ扱いで、self の編集は対象タスク行そのものの改名になる。
-        // textarea: 記法は 1 行のままだが、長い名前は表示だけ複数行に
-        // 折り返す（オートグローで高さを追従、Enter は改行させず確定）。
-        const labelInput = titleContainer.createEl('textarea', {
-            cls: 'timer-widget__title-input',
-            // 名前の無い行（空の `- [ ]` など）でも、何を
-            // 計っているのかは見えている必要がある。
-            placeholder: timer.name || '—',
-            attr: { rows: '1', wrap: 'soft' },
-        });
-        // textarea に value 属性は無いので明示代入。オートグローは
-        // ここではまだ掛けない — 兄弟がまだ出揃っていない（render 全体
-        // の組み立て完了後に growTitleInputs でまとめて掛ける）。
-        labelInput.value = this.deps.contentBinding.displayValue(timer);
-        this.bindTitleInputConfirmKey(labelInput);
-        this.deps.contentBinding.bind(timer, labelInput);
-
+        // The name of the row the timer runs on (its tail), a button to that row's hub.
+        // A self timer's tail is its subject's own row.
+        this.title.mount(titleContainer, timer);
         this.syncFileName(titleContainer, timer);
 
         if (timer.session.kind === 'pending') {
@@ -207,24 +188,21 @@ export class TimerRenderer {
             }
         }
 
-        // ウィジェットの interval はポモドーロだけ。
-        if (timer.measure.type === 'interval') {
-            const settingsBtn = header.createEl('button', { cls: 'tv-icon-btn timer-widget__settings-btn' });
-            setIcon(settingsBtn, 'settings');
-            settingsBtn.onclick = (e) => {
-                e.stopPropagation();
-                this.showSettingsMenu(e, timer);
-            };
-        }
-
         const toggleBtn = header.createEl('button', { cls: 'tv-icon-btn timer-widget__toggle-btn' });
         setIcon(toggleBtn, timer.expanded ? 'chevron-down' : 'chevron-right');
         toggleBtn.onclick = () => this.deps.board.dispatch(timer, { type: 'toggled' });
 
-        const closeBtn = header.createEl('button', { cls: 'tv-icon-btn timer-widget__close-btn' });
-        setIcon(closeBtn, 'x');
-        closeBtn.toggleClass('timer-widget__close-btn--confirming', this.deps.runtime.closeConfirm.has(timer.id));
-        closeBtn.onclick = () => this.onClose(timer);
+        // The gear is the last button of every started timer's header, and its
+        // menu holds the close item: closing takes the gear and then the item.
+        const menuBtn = header.createEl('button', {
+            cls: 'tv-icon-btn timer-widget__settings-btn',
+            attr: { 'aria-label': t('timer.menu') },
+        });
+        setIcon(menuBtn, 'settings');
+        menuBtn.onclick = (e) => {
+            e.stopPropagation();
+            this.showTimerMenu(timer, menuAnchor(e, menuBtn));
+        };
 
         if (timer.expanded) {
             const content = itemEl.createDiv('timer-widget__content');
@@ -238,43 +216,7 @@ export class TimerRenderer {
     }
 
     /**
-     * ✕。確認を要るかは lifecycle が答え（{@link TimerLifecycle.close}）、ここは
-     * 確認の見た目だけを持つ。確認の予定は `TimerRuntime.closeConfirm` に置き、
-     * 組み直しをまたいでも確認の2打目が通る。
-     */
-    private onClose(timer: TimerState): void {
-        const { lifecycle, runtime } = this.deps;
-        const verdict = lifecycle.close(timer, runtime.closeConfirm.has(timer.id));
-        if (verdict === 'closing') {
-            this.clearCloseConfirm(timer.id);
-            return;
-        }
-        this.closeButtonOf(timer.id)?.addClass('timer-widget__close-btn--confirming');
-        runtime.closeConfirm.set(timer.id, window.setTimeout(() => {
-            runtime.closeConfirm.delete(timer.id);
-            const closeBtn = this.closeButtonOf(timer.id);
-            if (!closeBtn) return;
-            closeBtn.removeClass('timer-widget__close-btn--confirming');
-            closeBtn.addClass('timer-widget__close-btn--fading');
-            window.setTimeout(() => closeBtn.removeClass('timer-widget__close-btn--fading'), CLOSE_FADE_MS);
-        }, CLOSE_CONFIRM_MS));
-    }
-
-    /** 今の DOM の ✕ ボタン（確認の間に組み直されていれば、新しい方）。 */
-    private closeButtonOf(timerId: string): HTMLElement | null {
-        const container = this.deps.container.ensureContainer();
-        return this.itemOf(container, timerId)?.querySelector('.timer-widget__close-btn') as HTMLElement | null ?? null;
-    }
-
-    private clearCloseConfirm(timerId: string): void {
-        const id = this.deps.runtime.closeConfirm.get(timerId);
-        if (id === undefined) return;
-        window.clearTimeout(id);
-        this.deps.runtime.closeConfirm.delete(timerId);
-    }
-
-    /**
-     * 操作。種類を問わず同じ状態機械に乗る（✕ はヘッダ）。
+     * 操作。種類を問わず同じ状態機械に乗る（閉じる項目はヘッダのギアのメニュー）。
      *
      *   走行中   … [⏸ 中断][■ 終了]
      *   記録待ち … [⏸ 中断][■ 終了]（固定した記録を書き直す。押した方が行き先。
@@ -325,7 +267,10 @@ export class TimerRenderer {
     // ─── 索引への追随 ────────────────────────────────────────
 
     /**
-     * 索引の読みに widget の見出しを合わせる: 入力欄、名前と色、ファイル名。
+     * 索引の読みに widget の見出しを合わせる: 名前とそのボタン、名前と色の写し、ファイル名。
+     *
+     * 見出しの名前は尻尾の行から描き、行を引ける間だけボタンにする（`TimerTitle`）。
+     * 行が無い間に出す対象の名前の写しを先に合わせてから描く。
      *
      * 名前と色は対象の行（`subject.anchor` の行）から取り直し、変わっていれば
      * 表示の写しを当てる（`synced`）。デイリーノートは対象の行を持たないが、
@@ -337,11 +282,6 @@ export class TimerRenderer {
      * ファイル名もここで追随する。
      */
     private syncFromIndex(itemEl: HTMLElement, timer: TimerState): void {
-        // 入力欄は索引の読み（尻尾の行）に追随する（打鍵中と未書き込みの入力が
-        // あるときは binding が見送る）。デイリーノートでも尻尾があれば同じ扱い。
-        const inputEl = itemEl.querySelector('.timer-widget__title-input') as HTMLTextAreaElement | null;
-        if (inputEl) this.deps.contentBinding.syncFromFile(timer, inputEl);
-
         if (timer.subject.kind === 'task') {
             const task = this.deps.plugin.getIndex().getTaskByAnchor(timer.file, timer.subject.anchor);
             if (task) {
@@ -351,12 +291,13 @@ export class TimerRenderer {
                 if (name !== timer.name || color !== timer.color) {
                     this.deps.board.dispatch(timer, { type: 'synced', name, color });
                 }
-                if (inputEl) inputEl.placeholder = timer.name || '—';
             }
         }
 
         const titleEl = itemEl.querySelector('.timer-widget__title') as HTMLElement | null;
-        if (titleEl) this.syncFileName(titleEl, timer);
+        if (!titleEl) return;
+        this.title.sync(titleEl, timer);
+        this.syncFileName(titleEl, timer);
     }
 
     /**
@@ -441,107 +382,69 @@ export class TimerRenderer {
     // ─── 開始をずらす ────────────────────────────────────────
 
     /**
-     * 経過時間の表示を、開始をずらすメニューの入口にする（countup と countdown）。
-     * 押せる見た目は走っている区間だけに付け（{@link syncStartOffset}）、押した
+     * 経過時間の表示を、開始をずらすメニューを開くボタンにする（countup と countdown）。
+     * ボタンになるのは走っている区間だけで（{@link syncStartOffset}）、押した
      * ときにも確かめる — 表示の要素は状態が変わっても組み直されないことがある。
+     *
+     * 表示の要素は輪の部品（`TimerProgressUI`）が描き、tick もその要素を書き直すので、
+     * 要素は替えずに役割を付け外しする。`button` にして押せない間を disabled にすると、
+     * 押せないボタンとして読み上げられ、表示の上から始めるウィジェットのドラッグも
+     * 要素の側で止まりうる。
+     *
+     * キーで開いたメニューは表示の下に出す（押した点が無い）。
      */
     private bindStartOffset(container: HTMLElement, timer: TimerState): void {
         if (timer.measure.type !== 'countup' && timer.measure.type !== 'countdown') return;
         const display = container.querySelector('.timer-widget__time-display') as HTMLElement | null;
         if (!display) return;
-        display.setAttribute('aria-label', t('timer.offsetStart'));
         display.addEventListener('click', (e) => {
             e.stopPropagation();
-            this.showStartOffsetMenu(e, timer);
+            this.showStartOffsetMenu(timer, { kind: 'mouseEvent', event: e });
+        });
+        display.addEventListener('keydown', (e) => {
+            if (e.key !== 'Enter' && e.key !== ' ') return;
+            e.preventDefault();
+            e.stopPropagation();
+            this.showStartOffsetMenu(timer, { kind: 'belowRect', rect: display.getBoundingClientRect() });
         });
         this.syncStartOffset(container, timer);
     }
 
+    /**
+     * 押せる間だけ、経過時間の表示をボタンにする: 役割、Tab で止まること、名前。
+     * 押せない間はただの数字に戻す。tick からも呼ぶ。
+     */
     private syncStartOffset(el: HTMLElement, timer: TimerState): void {
         const display = el.querySelector('.timer-widget__time-display') as HTMLElement | null;
-        display?.toggleClass('timer-widget__time-display--offsettable', canOffsetStart(timer));
+        if (!display) return;
+        const offsettable = canOffsetStart(timer);
+        display.toggleClass('timer-widget__time-display--offsettable', offsettable);
+        if (!offsettable) {
+            display.removeAttribute('role');
+            display.removeAttribute('tabindex');
+            display.removeAttribute('aria-label');
+            return;
+        }
+        display.setAttribute('role', 'button');
+        display.setAttribute('tabindex', '0');
+        display.setAttribute('aria-label', t('timer.offsetStart'));
     }
 
     /**
-     * 開始をずらすメニュー: 「N 分前から」、覚えた時刻（あれば）、「ずらす量を指定…」。
-     * 「N 分前」は選んだ時点の今から数える。書き込みと状態の移し方は
-     * {@link TimerLifecycle.offsetStart} が持つ。
+     * 経過時間から開く、開始をずらすメニュー。節はギアのメニューと同じ関数で組む
+     * （{@link addStartOffsetItems}）。
      */
-    private showStartOffsetMenu(e: MouseEvent, timer: TimerState): void {
-        const { board, lifecycle, plugin } = this.deps;
-        if (!board.has(timer) || !canOffsetStart(timer)) return;
-        const offset = (startMs: number): void => void lifecycle.offsetStart(timer, startMs);
-        const now = Date.now();
-        const remembered = rememberedStart(timer, now, plugin.settings.startHour);
-
-        plugin.menuPresenter.present((menu) => {
-            for (const minutes of OFFSET_PRESET_MINUTES) {
-                menu.addItem((item) => {
-                    item.setTitle(t('timer.offsetMinutesAgo', { minutes }))
-                        .onClick(() => offset(Date.now() - minutes * 60_000));
-                });
-            }
-            if (remembered !== null) {
-                menu.addItem((item) => {
-                    item.setTitle(t('timer.offsetFromTime', { time: startLabel(remembered, now) }))
-                        .onClick(() => offset(remembered));
-                });
-            }
-            menu.addSeparator();
-            menu.addItem((item) => {
-                item.setTitle(t('timer.offsetCustom'))
-                    // The dialog waits for the write and says a refusal inside it.
-                    .onClick(() => new TimerStartOffsetModal(this.deps.app, (startMs) => lifecycle.offsetStart(timer, startMs, { tellRefusal: false })).open());
-            });
-        }, { kind: 'mouseEvent', event: e });
+    private showStartOffsetMenu(timer: TimerState, anchor: MenuAnchor): void {
+        if (!this.deps.board.has(timer) || !canOffsetStart(timer)) return;
+        this.deps.plugin.menuPresenter.present((menu) => addStartOffsetItems(menu, timer, this.deps), anchor);
     }
 
-    // ─── ポモドーロの設定 ────────────────────────────────────
+    // ─── ギアのメニュー ──────────────────────────────────────
 
-    /**
-     * ポモドーロの設定メニュー。設定の分を書き換え、走っているタイマーの区間の長さと
-     * 自動の繰り返しも替える（`retimed`）。メニューの組み立ては `TimerSettingsMenu` が
-     * 持ち、ここは行き先だけを渡す。区間の並びはポモドーロの形（work、break の
-     * 1 組。`pomodoroGroups`）。
-     */
-    private showSettingsMenu(e: MouseEvent, timer: TimerState): void {
-        const { board, plugin } = this.deps;
-        if (!board.has(timer) || timer.measure.type !== 'interval') return;
-
-        /** 1 組目を `change` で替えた区間の並び。 */
-        const retime = (change: (group: IntervalGroup) => IntervalGroup): void => {
-            if (timer.measure.type !== 'interval') return;
-            const groups = timer.measure.groups.map((group, i) => i === 0 ? change(group) : group);
-            board.dispatch(timer, { type: 'retimed', groups });
-        };
-        const applyMinutes = async (
-            key: 'pomodoroWorkMinutes' | 'pomodoroBreakMinutes',
-            segmentIndex: number,
-            minutes: number,
-        ): Promise<void> => {
-            plugin.settings[key] = minutes;
-            retime(group => ({
-                ...group,
-                segments: group.segments.map((segment, i) =>
-                    i === segmentIndex ? { ...segment, durationSeconds: minutes * 60 } : segment),
-            }));
-            await plugin.saveSettings();
-        };
-        const firstGroup = (): IntervalGroup | undefined =>
-            timer.measure.type === 'interval' ? timer.measure.groups[0] : undefined;
-
-        plugin.menuPresenter.present((menu) => {
-            TimerSettingsMenu.addPomodoroFields(menu, this.deps.app, {
-                getWorkMinutes: () => plugin.settings.pomodoroWorkMinutes,
-                setWorkMinutes: (minutes) => applyMinutes('pomodoroWorkMinutes', 0, minutes),
-                getBreakMinutes: () => plugin.settings.pomodoroBreakMinutes,
-                setBreakMinutes: (minutes) => applyMinutes('pomodoroBreakMinutes', 1, minutes),
-                autoRepeat: {
-                    isOn: () => firstGroup()?.repeatCount === 0,
-                    toggle: () => retime(group => ({ ...group, repeatCount: group.repeatCount === 0 ? 1 : 0 })),
-                },
-            });
-        }, { kind: 'mouseEvent', event: e });
+    /** The gear's menu of a started timer ({@link buildTimerMenu}). */
+    private showTimerMenu(timer: TimerState, anchor: MenuAnchor): void {
+        if (!this.deps.board.has(timer)) return;
+        this.deps.plugin.menuPresenter.present((menu) => buildTimerMenu(menu, timer, this.deps), anchor);
     }
 
     // ─── Pin badge ───────────────────────────────────────────
@@ -573,49 +476,6 @@ export class TimerRenderer {
             state === 'pinned' ? t('timer.pinPinned') : t('timer.pinPending'),
         );
     }
-
-    // ─── 名前の入力欄 ────────────────────────────────────────
-
-    /**
-     * フォームの Enter（`onFormEnter`）で改行せず確定させる。IME の確定の
-     * Enter は確定だけで、次の Enter が確定させる。改行はスペースに畳んで
-     * 記録するので textarea に残っても実害は無いが、Enter 経由では最初から
-     * 入れさせない。
-     */
-    private bindTitleInputConfirmKey(el: HTMLTextAreaElement): void {
-        onFormEnter(el, () => el.blur());
-    }
-
-    /**
-     * container 内の全 title textarea にオートグローを掛け直す。**呼び出し側
-     * は DOM の組み立てが完全に終わってから呼ぶこと** — item 構築の途中（兄弟
-     * がまだ append されていない）で呼ぶと、沈静化前のレイアウトで測った小さい
-     * scrollHeight が inline style に焼き付く（実測: 200 字で render 前 152px
-     * → render 後 114px。scrollHeight 自体は 152 のまま — ヘルパは正しく、呼ぶ
-     * 時点が早すぎるのが原因）。
-     *
-     * 同期 1 回だけでは足りないケースがあるため、Timeline のスクロール復元と
-     * 同じ「sync + 次フレーム再適用」で収束させる。window は popout を考慮し
-     * container 自身から解決する（`HostWindow.ts` と同じ理由）。
-     */
-    private growTitleInputs(container: HTMLElement): void {
-        const grow = (): void => {
-            container.querySelectorAll('.timer-widget__title-input')
-                .forEach((el) => autoGrowTextarea(el as HTMLTextAreaElement));
-        };
-        grow();
-
-        if (this.titleGrowFrame) {
-            this.titleGrowFrame.win.cancelAnimationFrame(this.titleGrowFrame.id);
-            this.titleGrowFrame = null;
-        }
-        const win = container.ownerDocument.defaultView ?? window;
-        const id = win.requestAnimationFrame(() => {
-            this.titleGrowFrame = null;
-            grow();
-        });
-        this.titleGrowFrame = { win, id };
-    }
 }
 
 /**
@@ -643,6 +503,16 @@ export function headerTimeText(measure: Measure, ring: RingState): string {
 function idleRing(idle: IdleBoard, now: number): RingState {
     const seconds = readSeconds({ kind: 'running', startMs: idle.sinceMs }, now);
     return { ...progressOf({ type: 'countup' }, seconds), tone: 'plain' };
+}
+
+/**
+ * Where a button's menu opens: at the pointer for a press, and below the button
+ * for a click from the keyboard, which has no pointer (`detail` is 0).
+ */
+function menuAnchor(e: MouseEvent, button: HTMLElement): MenuAnchor {
+    return e.detail === 0
+        ? { kind: 'belowRect', rect: button.getBoundingClientRect() }
+        : { kind: 'mouseEvent', event: e };
 }
 
 /** 提案が出た直後か（{@link IDLE_GUARD_MS}）。 */

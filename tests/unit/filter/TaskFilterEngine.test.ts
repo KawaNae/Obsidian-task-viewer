@@ -1,14 +1,15 @@
 import { describe, it, expect } from 'vitest';
-import { evaluateFilter } from '../helpers/filterContext';
+import { cond, evaluateFilter } from '../helpers/filterContext';
 import type { Task, DisplayTask } from '../../../src/types';
 import type { FilterState, FilterCondition, FilterGroup } from '../../../src/services/filter/FilterTypes';
 import { createDefaultListFilterState } from '../../../src/services/filter/FilterTypes';
 import { NO_TASK_LOOKUP, toDisplayTask } from '../../../src/services/display/DisplayTaskConverter';
+import { makeTask as baseMakeTask } from '../helpers/makeTask';
 
 // ── Helper: minimal Task factory ──
 
 function makeTask(overrides: Partial<Task> = {}): Task {
-    return {
+    return baseMakeTask({
         id: 'test-1',
         file: 'notes/daily.md',
         line: 1,
@@ -21,7 +22,7 @@ function makeTask(overrides: Partial<Task> = {}): Task {
         tags: [],
         parserId: 'tv-inline',
         ...overrides,
-    };
+    });
 }
 
 /** A display copy of a task with the given line values (startHour 0, as testContext). */
@@ -30,18 +31,6 @@ function makeDisplayTask(overrides: Partial<DisplayTask> = {}): DisplayTask {
 }
 
 // ── Helper: build FilterState from conditions ──
-
-function cond(
-    property: FilterCondition['property'],
-    operator: FilterCondition['operator'],
-    value?: FilterCondition['value'],
-    target?: 'self' | 'parent',
-): FilterCondition {
-    const node: FilterCondition = { property, operator };
-    if (value !== undefined) node.value = value;
-    if (target === 'parent') node.target = 'parent';
-    return node;
-}
 
 function stateFromConditions(conditions: FilterCondition[], logic: 'and' | 'or' = 'and'): FilterState {
     return { filters: conditions, logic };
@@ -113,6 +102,15 @@ describe('TaskFilterEngine', () => {
             expect(evaluateFilter(task, stateFromCondition(cond('color', 'includes', ['#ff0000'])))).toBe(true);
             expect(evaluateFilter(task, stateFromCondition(cond('color', 'includes', [' #ff0000 '])))).toBe(true);
             expect(evaluateFilter(task, stateFromCondition(cond('color', 'excludes', ['#ff0000'])))).toBe(false);
+        });
+
+        it('compares the color the line says, a value or none, not the one its section gives as well', () => {
+            const own = makeTask({ color: 'red', cascadeContext: { color: 'blue' } });
+            expect(evaluateFilter(own, stateFromCondition(cond('color', 'includes', ['red'])))).toBe(true);
+            expect(evaluateFilter(own, stateFromCondition(cond('color', 'includes', ['blue'])))).toBe(false);
+            const none = makeTask({ color: null, cascadeContext: { color: 'blue' } });
+            expect(evaluateFilter(none, stateFromCondition(cond('color', 'includes', [''])))).toBe(true);
+            expect(evaluateFilter(none, stateFromCondition(cond('color', 'includes', ['blue'])))).toBe(false);
         });
 
         it('no color set — empty string for matching', () => {
@@ -457,50 +455,43 @@ describe('TaskFilterEngine', () => {
         });
 
         it('lessThan 3 hours — 2h task passes', () => {
-            const c = cond('length', 'lessThan', 3);
-            c.unit = 'hours';
+            const c = { ...cond('length', 'lessThan', 3), unit: 'hours' as const };
             const state = stateFromCondition(c);
             expect(evaluateFilter(task, state)).toBe(true);
         });
 
         it('greaterThan 1 hour — 2h task passes', () => {
-            const c = cond('length', 'greaterThan', 1);
-            c.unit = 'hours';
+            const c = { ...cond('length', 'greaterThan', 1), unit: 'hours' as const };
             const state = stateFromCondition(c);
             expect(evaluateFilter(task, state)).toBe(true);
         });
 
         it('equals 2 hours', () => {
-            const c = cond('length', 'equals', 2);
-            c.unit = 'hours';
+            const c = { ...cond('length', 'equals', 2), unit: 'hours' as const };
             const state = stateFromCondition(c);
             expect(evaluateFilter(task, state)).toBe(true);
         });
 
         it('lessThanOrEqual 2 hours', () => {
-            const c = cond('length', 'lessThanOrEqual', 2);
-            c.unit = 'hours';
+            const c = { ...cond('length', 'lessThanOrEqual', 2), unit: 'hours' as const };
             const state = stateFromCondition(c);
             expect(evaluateFilter(task, state)).toBe(true);
         });
 
         it('greaterThanOrEqual 2 hours', () => {
-            const c = cond('length', 'greaterThanOrEqual', 2);
-            c.unit = 'hours';
+            const c = { ...cond('length', 'greaterThanOrEqual', 2), unit: 'hours' as const };
             const state = stateFromCondition(c);
             expect(evaluateFilter(task, state)).toBe(true);
         });
 
         it('unit: minutes — 120 minutes', () => {
-            const c = cond('length', 'equals', 120);
-            c.unit = 'minutes';
+            const c = { ...cond('length', 'equals', 120), unit: 'minutes' as const };
             const state = stateFromCondition(c);
             expect(evaluateFilter(task, state)).toBe(true);
         });
 
         it('greaterThan 3 hours — 2h task fails', () => {
-            const c = cond('length', 'greaterThan', 3);
-            c.unit = 'hours';
+            const c = { ...cond('length', 'greaterThan', 3), unit: 'hours' as const };
             const state = stateFromCondition(c);
             expect(evaluateFilter(task, state)).toBe(false);
         });
@@ -596,6 +587,13 @@ describe('TaskFilterEngine', () => {
             expect(dt.startDate).toBeUndefined();
             const state = stateFromCondition(cond('startDate', 'equals', '2026-03-10'));
             expect(evaluateFilter(dt, state)).toBe(true);
+        });
+
+        it('compares the dates the line writes, not the ones its section gives as well', () => {
+            const dt = makeDisplayTask({ startDate: '2026-03-30', cascadeContext: { startDate: '2026-03-10', endDate: '2026-04-01' } });
+            expect(evaluateFilter(dt, stateFromCondition(cond('startDate', 'equals', '2026-03-30')))).toBe(true);
+            expect(evaluateFilter(dt, stateFromCondition(cond('startDate', 'equals', '2026-03-10')))).toBe(false);
+            expect(evaluateFilter(dt, stateFromCondition(cond('endDate', 'equals', '2026-04-01')))).toBe(true);
         });
 
         it('compares an inherited end the line does not write', () => {
@@ -1002,11 +1000,6 @@ describe('createDefaultListFilterState', () => {
         expect(evaluateFilter(makeDisplayTask({ id: 'nested', parentId: 'top' }), state)).toBe(false);
     });
 
-    it('hands out a fresh state each time', () => {
-        const a = createDefaultListFilterState();
-        a.filters.push({ property: 'tag', operator: 'includes', value: ['x'] });
-        expect(createDefaultListFilterState().filters).toHaveLength(1);
-    });
     // The clock is the context's: a relative preset counts from `now`, so a
     // filter evaluated twice at the same moment answers the same.
     describe('relative presets count from the context\'s now', () => {

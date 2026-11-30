@@ -27,11 +27,11 @@ import { CalendarCodec, type CalendarConfig, type CalendarTransient } from './Ca
 import { HandleManager } from '../sharedUI/handles/HandleManager';
 import { SelectionController } from '../../interaction/selection/SelectionController';
 import { parseSegmentId } from '../../services/display/SegmentIds';
-import { SidebarManager } from '../sidebar/SidebarManager';
-import { SidebarFrames } from '../sidebar/SidebarFrames';
-import { CardReconciler } from '../sharedUI/CardReconciler';
+import { ViewSidebar } from '../sidebar/ViewSidebar';
+import type { CardReconciler } from '../sharedUI/CardReconciler';
 import { PixelScrollRestorer } from '../sharedUI/PixelScrollRestorer';
 import { drawDateGridLane } from '../sharedUI/DateGridLane';
+import { bindDaySpace } from '../sharedUI/DaySpace';
 import { TaskViewerView } from '../base/TaskViewerView';
 import { viewedDay } from '../base/ViewedDay';
 
@@ -57,22 +57,14 @@ export class CalendarView extends TaskViewerView<CalendarConfig, CalendarTransie
     private dragHandler: DragHandler | null = null;
     private handleManager: HandleManager | null = null;
     private selectionController: SelectionController | null = null;
-    private sidebarManager: SidebarManager;
-    /** The sidebar's frames; they draw themselves, and outlive the view's draws. */
-    private readonly sidebarFrames: SidebarFrames;
+    /** The sidebar, built by the base as the view opens; its frames draw themselves. */
+    private readonly viewSidebar: ViewSidebar;
     private readonly toolbar: CalendarToolbar;
     private container: HTMLElement;
-    private unsubscribe: (() => void) | null = null;
     private unsubscribeDelete: (() => void) | null = null;
     private readonly scrollRestorer = new PixelScrollRestorer(
         () => this.container?.querySelector('.cal-grid__body') as HTMLElement | null,
     );
-    /**
-     * At narrow width the sidebar starts closed whatever the state says, and
-     * only the toggle button opens it. `showSidebar` states the desktop-width
-     * position; applying a config never marks the sidebar as user-opened.
-     */
-    private sidebarOpenedThisSession = false;
     private readonly hoverParent = new TaskViewHoverParent();
 
     getViewType(): string {
@@ -97,33 +89,22 @@ export class CalendarView extends TaskViewerView<CalendarConfig, CalendarTransie
         this.menuHandler = cards.menuHandler;
         this.addChild(this.taskRenderer);
         this.linkInteractionManager = new TaskLinkInteractionManager(this.app, () => this.plugin.settings);
-        this.sidebarManager = new SidebarManager({
-            mobileBreakpointPx: MOBILE_BREAKPOINT_PX,
-            onPersist: () => this.app.workspace.requestSaveLayout(),
-            onSyncToggleButton: () => this.toolbar?.syncSidebarToggleState(),
-            onRequestClose: () => this.setSidebarOpen(false),
-            getIsOpen: () => this.isSidebarOpen(),
-        });
-
         this.toolbar = new CalendarToolbar({
-            host: this.toolbarHost(),
+            context: this.toolbarContext(),
             commands: {
                 navigateWeeks: (n) => this.navigateWeeks(n),
                 today: () => this.update(gridFollowingToday()),
                 goTo: (date) => this.update(gridAt(date)),
                 viewedDay: () => viewedDay(this.state.date, this.visualToday()),
                 referenceMonth: () => referenceMonth(this.gridRange().start),
-                isSidebarOpen: () => this.isSidebarOpen(),
-                toggleSidebar: (open) => {
-                    if (open) this.sidebarOpenedThisSession = true;
-                    this.setSidebarOpen(open);
-                },
+                isSidebarOpen: () => this.viewSidebar.isOpen(),
+                toggleSidebar: (open) => this.viewSidebar.toggle(open),
             },
             linkInteractionManager: this.linkInteractionManager,
             hoverParent: this.hoverParent,
         });
 
-        this.sidebarFrames = new SidebarFrames({
+        this.viewSidebar = new ViewSidebar({
             plugin: this.plugin,
             readService: this.readService,
             index: this.index,
@@ -134,6 +115,9 @@ export class CalendarView extends TaskViewerView<CalendarConfig, CalendarTransie
             state: () => this.state,
             subscribe: (listener) => this.store.subscribe(listener),
             write: (patch) => this.update(patch, { draw: false }),
+        }, {
+            mobileBreakpointPx: MOBILE_BREAKPOINT_PX,
+            syncToggleButton: () => this.toolbar?.syncSidebarToggleState(),
         });
     }
 
@@ -147,27 +131,22 @@ export class CalendarView extends TaskViewerView<CalendarConfig, CalendarTransie
         this.update(gridShifted(this.state, this.visualToday(), weeks));
     }
 
-    /** Whether the sidebar shows: closed at narrow width until the toggle opens it this session. */
-    private isSidebarOpen(): boolean {
-        if (this.sidebarManager.isNarrow() && !this.sidebarOpenedThisSession) return false;
-        return this.state.showSidebar ?? true;
+    protected frameToolbar(): CalendarToolbar {
+        return this.toolbar;
     }
 
-    /** Open or close the sidebar, sliding; the draw does not rebuild it. */
-    private setSidebarOpen(open: boolean): void {
-        this.update({ showSidebar: open }, { draw: false });
-        this.sidebarManager.applyOpen(open, { animate: true });
+    protected override frameSidebar(): ViewSidebar {
+        return this.viewSidebar;
+    }
+
+    protected cardRenderer(): TaskCardRenderer {
+        return this.taskRenderer;
     }
 
     protected openView(): void {
         this.container = this.contentEl;
-        this.container.empty();
         this.container.addClass('calendar-view');
-        this.sidebarManager.attach(this.container, (el, ev, handler) =>
-            this.registerDomEvent(el, ev, handler),
-        );
 
-        this.sidebarFrames.open();
         this.handleManager = new HandleManager(this.container, {
             getTask: (id) => this.index.getTask(id),
             getStartHour: () => this.plugin.settings.startHour,
@@ -193,26 +172,15 @@ export class CalendarView extends TaskViewerView<CalendarConfig, CalendarTransie
 
         // Clear selection when the selected task is deleted via the UI.
         this.unsubscribeDelete = this.selectionController.attachDeleteListener(this.index);
-
-        this.unsubscribe = this.index.onChange((taskId, changes) => {
-            this.renderScheduler.handleChange(taskId, changes);
-        });
     }
 
     protected closeView(): void {
         this.hoverParent.dispose();
-        this.toolbar.close();
-        this.sidebarManager.detach();
-        this.sidebarFrames.close();
 
         this.dragHandler?.destroy();
         this.dragHandler = null;
         this.handleManager = null;
 
-        if (this.unsubscribe) {
-            this.unsubscribe();
-            this.unsubscribe = null;
-        }
         if (this.unsubscribeDelete) {
             this.unsubscribeDelete();
             this.unsubscribeDelete = null;
@@ -220,43 +188,17 @@ export class CalendarView extends TaskViewerView<CalendarConfig, CalendarTransie
         this.scrollRestorer.dispose();
     }
 
-    /** Settings were saved: the grid is drawn anew, and the sidebar's frames read their notes anew. */
-    override redraw(): void {
-        this.sidebarFrames.settingsSaved();
-        super.redraw();
-    }
-
-    /** Draw the grid, keeping the scroll. */
-    protected draw(): void {
+    /** Keep the scroll across the draw. */
+    protected override beforeEmpty(): void {
         this.scrollRestorer.save();
-        this.performRender();
     }
 
-    private performRender(): void {
-        this.sidebarManager.syncPresentation(this.isSidebarOpen(), { animate: false });
-
-        this.toolbar.detach();
-        // The sidebar's frames come out before the grid's cards are gathered,
-        // so their cards are neither taken for the grid's nor lost; they go
-        // back into the sidebar built below.
-        this.sidebarFrames.lift();
-
-        // Keyed reconciliation: lift surviving cards into a key→element map
-        // before tearing down the month grid. Survivors are re-parented and
-        // re-decorated when their key turns up in the new render;
-        // unmatched ones are disposed at the end. Cards keep their inner DOM
-        // (markdown, focus, expand state) intact across renders.
-        const reconciler = new CardReconciler();
-        reconciler.detach(this.container);
-
-        this.container.empty();
-
-        const toolbarHost = this.container.createDiv('calendar-view__toolbar-host');
-        this.toolbar.mount(toolbarHost);
-        const { main, sidebarBody } = this.sidebarManager.buildLayout(this.container);
-
-        this.sidebarFrames.mount(sidebarBody);
-
+    /**
+     * Draw the grid into the sidebar's main area. The cards gathered from it
+     * are re-parented and re-decorated when their key turns up in the new
+     * render, and keep their inner DOM (markdown, focus, expand state).
+     */
+    protected draw(main: HTMLElement, reconciler: CardReconciler): void {
         const calendarHost = main.createDiv('cal-grid');
 
         const { start: rangeStartStr, end: rangeEndStr } = this.gridRange();
@@ -290,7 +232,13 @@ export class CalendarView extends TaskViewerView<CalendarConfig, CalendarTransie
                 const cellDate = new Date(cursor);
                 const dateKey = DateUtils.getLocalDateString(cellDate);
                 weekDates.push(dateKey);
-                this.renderDateHeader(weekRow, cellDate, i + 1, month, today);
+                const space = this.renderDaySpace(weekRow, dateKey, i + 1);
+                const moon = this.renderDateHeader(weekRow, cellDate, i + 1, month, today);
+                // A right click or a long press on the day's empty space, or on
+                // its moon phase, which keeps its tooltip, offers the two ways
+                // to create a task on the day, starting on the day alone; the
+                // timers on the day are Timeline's.
+                bindDaySpace(space, this.plugin, { date: dateKey, timers: false, covers: moon ? [moon] : [] });
                 cursor.setDate(cursor.getDate() + 1);
             }
 
@@ -312,11 +260,6 @@ export class CalendarView extends TaskViewerView<CalendarConfig, CalendarTransie
 
             this.renderWeekTasks(weekRow, weekDates, allVisibleTasks, reconciler);
         }
-
-        // Dispose any cards that did not turn up in the new render (filter
-        // dropped, segments collapsed, etc). Their elements are already
-        // detached from the DOM by reconciler.detach().
-        reconciler.forEachStale(card => this.taskRenderer.dispose(card));
 
         const toolbarRootEl = this.toolbar.getRootEl();
         if (toolbarRootEl) {
@@ -362,13 +305,28 @@ export class CalendarView extends TaskViewerView<CalendarConfig, CalendarTransie
         }
     }
 
+    /**
+     * The day's empty space: the day's column over every track of the row,
+     * drawn under the day's header and the cards, so that a press on the
+     * column where neither is lands on it. The header lets a press through
+     * but on its link and its moon phase (CSS), and the row always has a track under it
+     * for the space to reach the row's bottom (`renderWeekTasks`).
+     */
+    private renderDaySpace(weekRow: HTMLElement, dateKey: string, colIndex: number): HTMLElement {
+        const space = weekRow.createDiv('cal-day-space');
+        space.dataset.date = dateKey;
+        space.style.gridColumn = `${getGridColumnForDay(colIndex, this.shouldShowWeekNumbers())}`;
+        return space;
+    }
+
+    /** The day's header in the row's first track, and its moon phase where it is shown. */
     private renderDateHeader(
         weekRow: HTMLElement,
         date: Date,
         colIndex: number,
         referenceMonth: { year: number; month: number },
         todayKey: string,
-    ): void {
+    ): HTMLElement | null {
         const cell = weekRow.createDiv('cal-day-cell');
         const dateKey = DateUtils.getLocalDateString(date);
         const isFirstOfMonth = date.getDate() === 1;
@@ -391,12 +349,13 @@ export class CalendarView extends TaskViewerView<CalendarConfig, CalendarTransie
             this.state.astronomyDisplay,
             this.plugin.settings.astronomy,
         );
-        if (astronomyDisplay.moonPhase) {
-            attachMoonPhase(headerRow, dateKey, { size: 14, modifier: 'moon-phase-inline--cal' });
-        }
+        const moon = astronomyDisplay.moonPhase
+            ? attachMoonPhase(headerRow, dateKey, { size: 14, modifier: 'moon-phase-inline--cal' })
+            : null;
 
         periodicNoteLink(headerRow, this.periodicLinks(), dailyNotes(this.app), dateKey)
             .createSpan({ cls: 'cal-day-cell__date-label', text: dateLabel });
+        return moon;
     }
 
     /** What the grid's links to the daily and weekly notes open and preview with. */
@@ -409,7 +368,13 @@ export class CalendarView extends TaskViewerView<CalendarConfig, CalendarTransie
         };
     }
 
-    /** The week's tasks on the row, under the day headers: the lane Timeline's all-day row draws too. */
+    /**
+     * The week's tasks on the row, under the day headers: the lane Timeline's
+     * all-day row draws too. The row's tracks are the headers' and one per
+     * track of cards, and one with no cards on a week with none: the auto
+     * track fills the row's height under the headers, where the days' empty
+     * spaces (spanning every track) reach.
+     */
     private renderWeekTasks(weekRow: HTMLElement, weekDates: string[], allTasks: DisplayTask[], reconciler: CardReconciler): void {
         const tracks = drawDateGridLane(weekRow, allTasks, {
             dates: weekDates,
@@ -418,9 +383,7 @@ export class CalendarView extends TaskViewerView<CalendarConfig, CalendarTransie
             scope: 'lane',
             timeOnSingleDay: true,
         }, { taskRenderer: this.taskRenderer, settings: this.plugin.settings, reconciler });
-        if (tracks > 0) {
-            weekRow.style.gridTemplateRows = `var(--calendar-header-height) repeat(${tracks}, minmax(var(--calendar-track-height), auto))`;
-        }
+        weekRow.style.gridTemplateRows = `var(--calendar-header-height) repeat(${Math.max(tracks, 1)}, minmax(var(--calendar-track-height), auto))`;
     }
 
     private getVisibleTasksInRange(rangeStart: string, rangeEnd: string): DisplayTask[] {

@@ -24,7 +24,7 @@ class StandInShell implements AskShell {
     open(opts: OverlayOpenOpts): void {
         this.opts = opts;
         this.gate.reset();
-        opts.build({} as HTMLElement);
+        opts.build({} as HTMLElement, { head: {} as HTMLElement, foot: {} as HTMLElement });
     }
 
     close(): void {
@@ -54,7 +54,7 @@ function setUp(beforeClose?: () => CloseAnswer) {
     const answers: string[] = [];
     const answered = ask<'yes' | 'no'>(shell, {
         keymap: {} as OverlayOpenOpts['keymap'],
-        draw: (_el, given) => {
+        draw: (_el, _frame, given) => {
             hands = given;
             return { focus: null, beforeClose };
         },

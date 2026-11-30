@@ -1,6 +1,6 @@
 /**
  * A card's own checkbox shows the status a click writes from the click on, in
- * the running Dev vault: the box's list item is marked `data-task="x"` before
+ * the running E2E vault: the box's list item is marked `data-task="x"` before
  * the card is drawn again from the file, so the stylesheet's rule for `x`
  * colors the box with the task's color at once, as it does after the draw.
  * With the tick alone, Obsidian's rule for a checked box would draw it in the
@@ -8,16 +8,21 @@
  *
  * The box's color is read with the global styles on (`applyGlobalStyles`),
  * which hold the per-status rules, and the note's `tv-color` red.
+ * The views open on today, the day of the test's task, with the window not
+ * pulled back to the oldest overdue (`startFromOldestOverdue` off): an
+ * unchecked row of an earlier day, in any note, would start it before today
+ * and leave the task out.
  *
  * Prerequisites:
- *   - Obsidian is running with the Dev vault (path in dev-paths.mjs) open
+ *   - Obsidian is running with the E2E vault (path in dev-paths.mjs) open
  *
  * Run:  npx vitest run --config vitest.config.e2e.ts tests/integration/views/card-checkbox.test.ts
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { isObsidianRunning } from '../helpers/cli-helper';
-import { deleteTestFile, readTestFile, waitForFileDeindexed, writeIndexedTestFile } from '../helpers/test-file-manager';
-import { ev, PRELUDE, openView, closeViews, overrideSettings, ymd, type HeldSettings } from '../helpers/view-helper';
+import { createTeardown } from '../helpers/teardown';
+import { deleteTestFile, readTestFile, writeIndexedTestFile } from '../helpers/test-file-manager';
+import { ev, PRELUDE, openView, closeViews, overrideSettings, ymd } from '../helpers/view-helper';
+import { waitForFileDeindexed } from '../helpers/waits';
 
 const FILE = 'test-int-card-checkbox.md';
 const TITLE = '箱の色の親';
@@ -68,26 +73,21 @@ function clickBox(name: string): Click {
 }
 
 describe('a card\'s own checkbox', () => {
-    let held: HeldSettings<'applyGlobalStyles'>;
+    const teardown = createTeardown();
 
     beforeAll(async () => {
-        if (!isObsidianRunning()) {
-            throw new Error('Obsidian is not running or CLI is unreachable. Start Obsidian with the Dev vault before running integration tests.');
-        }
-        held = overrideSettings({ applyGlobalStyles: true });
-        expect(await writeIndexedTestFile(FILE, note())).toBe(true);
+        const held = overrideSettings({ applyGlobalStyles: true, startFromOldestOverdue: false });
+        teardown.add('put the settings back', () => held.restore());
+        teardown.add('delete the note', async () => { deleteTestFile(FILE); await waitForFileDeindexed(FILE); });
+        teardown.add('close the views', closeViews);
+        await writeIndexedTestFile(FILE, note());
     });
 
-    afterAll(async () => {
-        await closeViews();
-        held?.restore();
-        deleteTestFile(FILE);
-        await waitForFileDeindexed(FILE);
-    });
+    afterAll(() => teardown.run());
 
     for (const [type, name] of [['timeline-view', 'checkbox-timeline'], ['calendar-view', 'checkbox-calendar']] as const) {
         it(`${type}: shows the status it writes, in the task's color, before the card is drawn again`, async () => {
-            expect(await writeIndexedTestFile(FILE, note())).toBe(true);
+            await writeIndexedTestFile(FILE, note());
             openView(name, type);
 
             const tick = clickBox(name);

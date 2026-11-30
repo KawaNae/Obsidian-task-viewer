@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { contentKeyOf } from '../../../../src/services/core/ContentKey';
 import type { FrameCard } from '../../../../src/services/data/MarkdownFrames';
 import type { FrameRead } from '../../../../src/views/sidebar/MarkdownFrameReader';
 import type { MarkdownFrameViewHost } from '../../../../src/views/sidebar/MarkdownFrameView';
@@ -137,12 +138,25 @@ afterEach(() => {
 
 const PATH = 'Habits.md';
 
-/** A card of the markdown `markdown`, opened by `heading`, with no style and no mask unless `more` gives one. */
-const card = (heading: string | null, markdown: string, more: Partial<FrameCard> = {}): FrameCard =>
+/** A card read of the markdown `markdown`, opened by `heading`, with no style and no mask unless `more` gives one; where its lines are, `noteOf` says. */
+type ReadCard = Omit<FrameCard, 'rows'>;
+const card = (heading: string | null, markdown: string, more: Partial<ReadCard> = {}): ReadCard =>
     ({ heading, markdown, color: null, linestyle: null, mask: null, ...more });
 
-/** What a frame read of the whole note at `path`: `cards`. */
-const noteOf = (cards: FrameCard[], path = PATH): FrameRead => ({ reading: { kind: 'note', cards }, title: 'Habits', path });
+/**
+ * What a frame read of the whole note at `path`, whose lines are `above` and
+ * then the cards' markdown, one card after another: `cards`, each on its own
+ * lines of the note, and the key of the note's lines.
+ */
+const noteOf = (cards: ReadCard[], path = PATH, above: string[] = []): FrameRead => {
+    const lines = [...above];
+    const read = cards.map((c): FrameCard => {
+        const from = lines.length;
+        if (c.markdown !== '') lines.push(...c.markdown.split('\n'));
+        return { ...c, rows: { from, to: lines.length, lines: Array.from({ length: lines.length - from }, (_, k) => from + k) } };
+    });
+    return { reading: { kind: 'note', cards: read }, title: 'Habits', path, key: contentKeyOf(lines) };
+};
 
 async function frameView(options: { collapsed?: boolean; placed?: boolean; masked?: boolean } = {}) {
     const { MarkdownFrameView } = await import('../../../../src/views/sidebar/MarkdownFrameView');
@@ -226,6 +240,25 @@ describe('the cards of a markdown frame', () => {
         expect([f.contents()[0], f.contents()[2]]).toEqual([contents[0], contents[2]]);
         expect(f.contents()[1]).not.toBe(contents[1]);
         expect(f.texts()).toEqual(['## A\na', '## B\nb, more', '## C\nc']);
+    });
+
+    it('renders no card again when only where its lines are in the note changed, and hands each the key and the lines read last', async () => {
+        const f = await frameView();
+        const cards = [card(null, 'intro'), card('## A', '## A\na'), card('## B', '## B\nb')];
+        f.view.show(noteOf(cards));
+        const contents = f.contents();
+        renders.length = 0;
+
+        // A line put above them all: the note's key and every card's lines change, none of the markdown.
+        f.view.show(noteOf(cards, PATH, ['- [ ] added above']));
+        const key = contentKeyOf(['- [ ] added above', 'intro', '## A', 'a', '## B', 'b']);
+        expect(renders).toEqual([]);
+        expect(f.contents()).toEqual(contents);
+        expect(f.view['cards'].map(c => c.content)).toEqual([
+            { kind: 'body', markdown: 'intro', path: PATH, key, lines: [1] },
+            { kind: 'body', markdown: '## A\na', path: PATH, key, lines: [2, 3] },
+            { kind: 'body', markdown: '## B\nb', path: PATH, key, lines: [4, 5] },
+        ]);
     });
 
     it('renders only the card added, and moves no other card', async () => {
@@ -416,12 +449,22 @@ describe('a markdown frame whose note or section is not there', () => {
         expect(f.cards()[0].all('markdown-frame__missing-relink')).toHaveLength(1);
         expect(f.cards()[0].all('markdown-frame__missing-remove')).toHaveLength(1);
 
-        f.view.show({ reading: { kind: 'no-heading' }, title: 'Habits', path: PATH });
+        f.view.show({ reading: { kind: 'no-heading' }, title: 'Habits', path: PATH, key: contentKeyOf(['# Other']) });
         expect(f.cards()).toHaveLength(1);
 
         f.view.show(noteOf([card('## A', '## A'), card('## B', '## B')]));
         expect(f.root.classes.has('markdown-frame--missing')).toBe(false);
         expect(f.texts()).toEqual(['## A', '## B']);
         expect(f.cards().flatMap(el => el.all('markdown-frame__missing'))).toEqual([]);
+    });
+});
+
+describe('whether a card shows what it is to show already', () => {
+    it('does not ask where a body\'s lines are in the note, only its markdown and its path', async () => {
+        const { sameContent } = await import('../../../../src/views/sidebar/MarkdownFrameCard');
+        const body = { kind: 'body', markdown: '- [ ] a', path: PATH, key: contentKeyOf(['- [ ] a']), lines: [0] } as const;
+        expect(sameContent(body, { ...body, key: contentKeyOf(['x', '- [ ] a']), lines: [1] })).toBe(true);
+        expect(sameContent(body, { ...body, markdown: '- [x] a' })).toBe(false);
+        expect(sameContent(body, { ...body, path: 'Moved/Habits.md' })).toBe(false);
     });
 });

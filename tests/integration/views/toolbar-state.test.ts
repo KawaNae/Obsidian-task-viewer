@@ -1,7 +1,7 @@
 /**
  * The toolbars write their view's state through the store, and the view
  * answers each change (draw, save, the toolbar mending itself), in the
- * running Dev vault. Each control is clicked as the user clicks it; what the
+ * running E2E vault. Each control is clicked as the user clicks it; what the
  * view shows is read from its DOM and what it saves from `getState`.
  *
  * Copy URI is read by standing in for the clipboard while the menu item
@@ -11,8 +11,8 @@
  * put back after them.
  *
  * Prerequisites:
- *   - Obsidian is running with the Dev vault open, with the current build
- *     loaded (`npm run build`, then reload the plugin)
+ *   - Obsidian is running with the E2E vault open, with the current build
+ *     loaded (the preflight builds it into the vault)
  *
  * The fold of the action zone into ⋮ is read by narrowing the view's own
  * content to a width (its leaf is the test's, so no pane of the vault is
@@ -21,26 +21,29 @@
  * Run:  npx vitest run --config vitest.config.e2e.ts tests/integration/views/toolbar-state.test.ts
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { isObsidianRunning } from '../helpers/cli-helper';
+import { createTeardown } from '../helpers/teardown';
+import { deleteTestFile } from '../helpers/test-file-manager';
 import {
-    act, closeViews, copyUri, ev, openView, overrideSettings, PRELUDE, readView, restartView, type HeldSettings,
+    act, closeViews, copyUri, drawAgainByIndex, ev, openView, overrideSettings, PRELUDE, readView, restartView, tr,
 } from '../helpers/view-helper';
+import { waitForFileDeindexed } from '../helpers/waits';
 
-let held: HeldSettings<'viewTemplateFolder'>;
+/** The note written to have a view draw again (`drawAgainByIndex`). */
+const TOUCH = 'test-int-toolbar-state-touch.md';
+
+const teardown = createTeardown();
 
 beforeAll(() => {
-    if (!isObsidianRunning()) {
-        throw new Error('Obsidian is not running or CLI is unreachable. Start Obsidian with the Dev vault before running integration tests.');
-    }
-    const live = ev<boolean>(`(() => typeof app.plugins.plugins['obsidian-task-viewer'].viewEvents?.rollIfChanged === 'function')()`);
-    if (!live) throw new Error('The Dev vault runs an older build: run `npm run build` and reload the plugin.');
-    held = overrideSettings({ viewTemplateFolder: '' });
+    const held = overrideSettings({ viewTemplateFolder: '' });
+    teardown.add('put the settings back', () => held.restore());
+    teardown.add('delete the touch note', async () => {
+        deleteTestFile(TOUCH);
+        await waitForFileDeindexed(TOUCH);
+    });
+    teardown.add('close the views', closeViews);
 });
 
-afterAll(async () => {
-    await closeViews();
-    held?.restore();
-});
+afterAll(() => teardown.run());
 
 /** The toolbar's controls of a Timeline, as it shows them. */
 interface TimelineControls {
@@ -174,7 +177,7 @@ function fitAt(name: string, width: number | null, opts: { hidden?: boolean } = 
 
 describe('The toolbar folds its actions into ⋮ when its row does not fit', () => {
     afterAll(() => {
-        for (const name of ['tl-fold', 'cal-fold', 'sch-fold']) {
+        for (const name of ['tl-fold', 'cal-fold', 'sch-fold', 'tl-fold-draw', 'cal-fold-draw', 'sch-fold-draw']) {
             try { fitAt(name, null); } catch { /* not opened */ }
         }
     });
@@ -250,6 +253,24 @@ describe('The toolbar folds its actions into ⋮ when its row does not fit', () 
             expect(fitAt(name, needed - 10).compact).toBe(true);
         }
     });
+
+    // A draw of the view, with no change of the toolbar's width or content,
+    // leaves the fold the width calls for.
+    for (const [name, type] of [['tl-fold-draw', 'timeline-view'], ['cal-fold-draw', 'calendar-view'], ['sch-fold-draw', 'schedule-view']]) {
+        it(`${type}'s stays folded, or open, through a draw the index sets off`, async () => {
+            openView(name, type);
+            const needed = Math.ceil(fitAt(name, 700).needed);
+            for (const [width, compact] of [[needed + 10, false], [needed - 10, true]] as const) {
+                const before = fitAt(name, width);
+                expectFits(before, width);
+                expect(before.compact).toBe(compact);
+                await drawAgainByIndex(name, TOUCH);
+                const after = fitAt(name, width);
+                expectFits(after, width);
+                expect(after.compact).toBe(compact);
+            }
+        });
+    }
 });
 
 describe('Kanban', () => {
@@ -267,10 +288,28 @@ describe('Kanban', () => {
     });
 });
 
+/** Timer's mode button, as its toolbar shows it: the mode's name and whether it can be clicked. */
+interface TimerModeButton {
+    label: string | null;
+    disabled: boolean | null;
+}
+
+function timerModeButton(name: string): TimerModeButton {
+    return ev<TimerModeButton>(`(() => {
+        ${PRELUDE}
+        const b = V(${JSON.stringify(name)}).contentEl.querySelector('.view-toolbar__btn--dropdown');
+        return JSON.stringify({
+            label: b?.querySelector('.view-toolbar__btn-label')?.textContent ?? null,
+            disabled: b ? b.disabled : null,
+        });
+    })()`);
+}
+
 describe('Timer', () => {
     it('opens in pomodoro, changes mode from its menu, keeps it on restart and copies it as timerViewMode', () => {
         const r = openView('tm', 'timer-view');
         expect(r.state.timerViewMode).toBe('pomodoro');
+        expect(timerModeButton('tm')).toEqual({ label: tr('timer.pomodoro'), disabled: false });
 
         const changed = act('tm', `
             click('tm', '.view-toolbar__btn--dropdown');
@@ -279,13 +318,30 @@ describe('Timer', () => {
             menuItem((_, i) => i === 0);
         `);
         expect(changed.state.timerViewMode).toBe('countup');
+        expect(timerModeButton('tm').label).toBe(tr('timer.countup'));
 
         const restarted = restartView('tm', 'tm-2');
         expect(restarted.state.timerViewMode).toBe('countup');
+        expect(timerModeButton('tm-2').label).toBe(tr('timer.countup'));
 
         const uri = copyUri('tm');
         expect(uri).toMatch(/^obsidian:\/\/task-viewer\?view=timer/);
         expect(uri).toContain('timerViewMode=countup');
         expect(uri).not.toMatch(/[?&]mode=/);
+    });
+
+    it('holds the mode button while a timer runs or is paused, and frees it once the timer is stopped', () => {
+        openView('tm', 'timer-view', { timerViewMode: 'countup' });
+        expect(timerModeButton('tm')).toEqual({ label: tr('timer.countup'), disabled: false });
+
+        act('tm', `click('tm', '.timer-view__btn--primary');`);
+        expect(timerModeButton('tm').disabled).toBe(true);
+        act('tm', `click('tm', '.timer-view__btn--secondary');`);
+        expect(timerModeButton('tm').disabled).toBe(true);
+        act('tm', `click('tm', '.timer-view__btn--primary');`);
+        expect(timerModeButton('tm').disabled).toBe(true);
+
+        act('tm', `click('tm', '.timer-view__btn--danger');`);
+        expect(timerModeButton('tm')).toEqual({ label: tr('timer.countup'), disabled: false });
     });
 });

@@ -11,7 +11,8 @@ Obsidian CLI から本プラグインのタスクデータにアクセスでき�
 - `vault` は Obsidian フレームワークが管理するフラグです（本プラグインでは管理しません）
 - ブーリアンフラグ（`leaf`, `root`）: フラグ名のみで有効化（例: `leaf` または `leaf=true`）
 - 未知のフラグはエラーになります（近いフラグ名の候補を提示します）。ブーリアンフラグに値を付けた場合（`leaf=1` 等）もエラーです
-- 値を空にしたフラグ（`limit=`、`due=` など）は、どのコマンドでも `limit must not be empty` のエラーです。既定の値を使うときはフラグごと省きます
+- export-image だけは、フラグの扱いが違います。未知のフラグのエラーは候補を出さず、受けるフラグを全部並べます。`keep-open` は名前だけか `keep-open=true` で有効になり、ほかの値（`keep-open=1` など）はエラーにならず、付けないときと同じになります
+- 値を空にしたフラグ（`limit=`、`due=` など）は、どのコマンドでも `<フラグ> must not be empty`（例: `limit must not be empty`）のエラーです。既定の値を使うときはフラグごと省きます
 - 語彙の規則: 問い合わせのフラグは、どれも FilterState の条件を1つ足す略記で、全て「かつ」で重なります。`date` は `period overlaps <date>`、`from`/`to` は `period overlaps { from, to }` です。`start`/`end`/`due` は作成と更新ではタスク自身のフィールドで、問い合わせの `due` は `due equals <date>` です
 - 値の検査（必須か、整数か、実在する日か）は Public API が1回だけ行います。CLI はフラグを API の型に直して渡すだけなので、文も API と同じです。ただしフラグの名前は CLI の綴りで出ます（`Missing required parameter: parent-id`）
 
@@ -27,14 +28,16 @@ Obsidian CLI から本プラグインのタスクデータにアクセスでき�
 
 - 日付は `YYYY-MM-DD` で、実在する日でなければなりません（`2026-02-30` はエラー）。日時は `YYYY-MM-DD HH:mm` か `YYYY-MM-DDTHH:mm`、時刻は `HH:mm` です。`9:40` は `09:40` と読みます
 - 全角の数字と記号は半角として読みます。日付の中のハイフンに似た字（`ー`、`−` など）は `-` と読みます。値の前後の空白は落とします
-- 整数のフラグ（`limit`、`count`、`day-offset`、export-image の `width`、`wait` など）は数字だけです。`3days` や `1.5` はエラーです（以前は先頭の数字だけを読んでいました）
+- 整数のフラグ（`limit`、`count`、`day-offset`、export-image の `width`、`wait` など）は数字だけです。`3days` や `1.5` はエラーです
 
 ## 共通フラグ
 
-| フラグ | 説明 | デフォルト |
-|-------|------|-----------|
-| `format` | 出力形式: `json`, `tsv`, `jsonl` | `json` |
-| `output-fields` | 出力フィールド（カンマ区切り。[出力フィールド](#出力フィールド)） | `id` |
+| フラグ | 説明 | デフォルト | 受けるコマンド |
+|-------|------|-----------|---------------|
+| `format` | 出力形式: `json`, `tsv`, `jsonl` | `json` | `list`、`today`、`get`、`tasks-for-date-range` |
+| `output-fields` | 出力フィールド（カンマ区切り。[出力フィールド](#出力フィールド)） | `id` | `list`、`today`、`get`、`tasks-for-date-range`、`create`、`update` |
+
+`create` と `update` は書いたタスクを `{ "task": { … } }` の JSON で返すので、`format` を受けません。表に無いコマンドに渡したフラグは、ほかの知らないフラグと同じくエラーになります。
 
 ## タスク ID
 
@@ -44,7 +47,6 @@ Obsidian CLI から本プラグインのタスクデータにアクセスでき�
 - それ以外の行は読みの名前で、ファイルがプラグインの外で変わるか、プラグインが読み込み直されるまでしか使えません。内容が元に戻っても使えるようにはなりません。保存して後で使わず、使う前に `list` などで取り直してください
 - ID を長く保ちたいタスクには、行末に `^id` を付けてください
 - `update` は書いたあとのタスクを返します。読みの名前の行では、返った `id` が次に使う ID です
-- ID の形は v0.57.0 で変わりました。以前の版の ID は使えません
 
 ## コマンド一覧
 
@@ -61,8 +63,8 @@ obsidian obsidian-task-viewer:list tag=work format=json output-fields=content,st
 | フラグ | 説明 | 例 |
 |-------|------|-----|
 | `file` | ファイルパスで絞り込み（`.md` は自動補完） | `file=DailyNotes/2026-03-15` |
-| `status` | ステータス文字（カンマ区切り） | `status=x,-` |
-| `tag` | タグ名（カンマ区切り、`#` は自動除去） | `tag=work,reading` |
+| `status` | ステータス文字（カンマ区切り）。未完了は `none` か空白1文字 | `status=x,-`、`status=none`、`status=" "` |
+| `tag` | タグ名（カンマ区切り、`#` は自動除去。下位のタグも含む） | `tag=work,reading` |
 | `content` | コンテンツの部分一致 | `content=会議` |
 | `date` | 期間がこの日と重なるタスク（`period overlaps`） | `date=today` |
 | `from` | 窓の始めの日。期間がこの日以降と重なるタスク | `from=2026-03-01` |
@@ -106,8 +108,8 @@ obsidian obsidian-task-viewer:today tag=work
 | フラグ | 説明 |
 |-------|------|
 | `file` | ファイルパスで絞り込み |
-| `status` | ステータス文字（カンマ区切り） |
-| `tag` | タグ名（カンマ区切り） |
+| `status` | ステータス文字（カンマ区切り）。未完了は `none` か空白1文字 |
+| `tag` | タグ名（カンマ区切り。下位のタグも含む） |
 | `content` | コンテンツの部分一致 |
 | `due` | 締切日 = 指定値 |
 | `leaf` | 子タスクを持たないタスクのみ |
@@ -124,7 +126,7 @@ obsidian obsidian-task-viewer:today tag=work
 ### get — 単一タスク取得
 
 ```bash
-obsidian obsidian-task-viewer:get id=abc123 output-fields=content,status,startDate,due
+obsidian obsidian-task-viewer:get id="DailyNotes/2026-03-15.md#^review" output-fields=content,status,startDate,due
 ```
 
 | フラグ | 必須 | 説明 |
@@ -147,16 +149,18 @@ obsidian obsidian-task-viewer:create file=DailyNotes/2026-03-15.md content="Meet
 | `start` | | 開始日時 | `start=2026-03-15T14:00` |
 | `end` | | 終了日時 | `end=15:00` |
 | `due` | | 締切（時刻は日付の後にだけ付けられる） | `due=2026-03-20T17:00` |
-| `status` | | ステータス文字（デフォルト: ` `） | `status=!` |
+| `status` | | ステータス文字（デフォルト: ` `。`none` で未完了） | `status=!` |
 | `heading` | | 挿入先の見出し（探し方と置き場所は [API の create](api.md#create) と同じ） | `heading=Tasks` |
 
 **日時の形式:** `YYYY-MM-DD`, `YYYY-MM-DDTHH:mm`, `YYYY-MM-DD HH:mm`, `HH:mm`（[値の書き方](#値の書き方)）。`due=17:00` のような時刻だけの締切は `due must include a date` のエラーです
 
+**戻り値:** `{ "task": { "id": "DailyNotes/2026-03-15.md#^review", ... } }`（`output-fields` で選んだフィールド）
+
 ### update — タスク更新
 
 ```bash
-obsidian obsidian-task-viewer:update id=abc123 status=x
-obsidian obsidian-task-viewer:update id=abc123 start=none  # フィールドをクリア
+obsidian obsidian-task-viewer:update id="DailyNotes/2026-03-15.md#^review" status=x
+obsidian obsidian-task-viewer:update id="DailyNotes/2026-03-15.md#^review" start=none  # フィールドをクリア
 ```
 
 **日時の形式:** create と同じです。
@@ -170,17 +174,19 @@ obsidian obsidian-task-viewer:update id=abc123 start=none  # フィールドを�
 | `due` | | 新しい締切（時刻は日付の後にだけ付けられる。`none` でクリア） |
 | `status` | | 新しいステータス（`none` で未完了に戻す） |
 
+**戻り値:** create と同じです。
+
 ### delete — タスク削除
 
 ```bash
-obsidian obsidian-task-viewer:delete id=abc123
+obsidian obsidian-task-viewer:delete id="DailyNotes/2026-03-15.md#^review"
 ```
 
 | フラグ | 必須 | 説明 |
 |-------|------|------|
 | `id` | ○ | タスクID |
 
-**戻り値:** `{ "deleted": "abc123" }`
+**戻り値:** `{ "deleted": "DailyNotes/2026-03-15.md#^review" }`
 
 ### duplicate — タスク複製
 
@@ -188,13 +194,13 @@ obsidian obsidian-task-viewer:delete id=abc123
 
 ```bash
 # 元の続きに1つ。元が 10:00>11:30 なら複写は 11:30>13:00
-obsidian obsidian-task-viewer:duplicate id=abc123
+obsidian obsidian-task-viewer:duplicate id="DailyNotes/2026-03-15.md#^review"
 
 # 元の続きに3つ、時刻を連ねる
-obsidian obsidian-task-viewer:duplicate id=abc123 count=3
+obsidian obsidian-task-viewer:duplicate id="DailyNotes/2026-03-15.md#^review" count=3
 
 # 日付を1日ずらして3つ（元の直前、新しい日付が上）
-obsidian obsidian-task-viewer:duplicate id=abc123 day-offset=1 count=3
+obsidian obsidian-task-viewer:duplicate id="DailyNotes/2026-03-15.md#^review" day-offset=1 count=3
 ```
 
 `day-offset` を指定しない複写は、元タスクの続きに置かれます。**実効 end から始まり、長さを保ちます**。end を書いていないタスクの実効 end は開始の1時間後です。複写は元タスクとその子行の後ろに入り、`count` が2以上ならその長さぶんずつ連なります。
@@ -209,7 +215,7 @@ obsidian obsidian-task-viewer:duplicate id=abc123 day-offset=1 count=3
 | `day-offset` | | 日付をシフトする日数（整数。デフォルト: 0。0 なら時刻の軸で連ねる。それ以外は最初の複写をその日数ずらし、次からは1日ずつ後へ。負なら前の日へ） |
 | `count` | | コピー数（1 以上の整数。デフォルト: 1） |
 
-**戻り値:** `{ "duplicated": "abc123" }`
+**戻り値:** `{ "duplicated": "DailyNotes/2026-03-15.md#^review" }`
 
 ### tasks-for-date-range — 日付範囲のタスク取得
 
@@ -227,8 +233,8 @@ obsidian obsidian-task-viewer:tasks-for-date-range from=2026-03-01 to=2026-03-31
 | `from` | ○ | 窓の始めの日（list の `from` と同じ） |
 | `to` | ○ | 窓の終わりの日（list の `to` と同じ） |
 | `file` | | ファイルパスで絞り込み（`.md` は自動補完） |
-| `status` | | ステータス文字（カンマ区切り） |
-| `tag` | | タグ名（カンマ区切り、`#` は自動除去） |
+| `status` | | ステータス文字（カンマ区切り）。未完了は `none` か空白1文字 |
+| `tag` | | タグ名（カンマ区切り、`#` は自動除去。下位のタグも含む） |
 | `content` | | コンテンツの部分一致 |
 | `due` | | 締切日 = 指定値 |
 | `leaf` | | 子タスクを持たないタスクのみ |
@@ -255,8 +261,8 @@ obsidian obsidian-task-viewer:categorized-tasks-for-date-range from=2026-03-01 t
 | `from` | ○ | 窓の始めの日（list の `from` と同じ） |
 | `to` | ○ | 窓の終わりの日（list の `to` と同じ） |
 | `file` | | ファイルパスで絞り込み（`.md` は自動補完） |
-| `status` | | ステータス文字（カンマ区切り） |
-| `tag` | | タグ名（カンマ区切り、`#` は自動除去） |
+| `status` | | ステータス文字（カンマ区切り）。未完了は `none` か空白1文字 |
+| `tag` | | タグ名（カンマ区切り、`#` は自動除去。下位のタグも含む） |
 | `content` | | コンテンツの部分一致 |
 | `due` | | 締切日 = 指定値 |
 | `leaf` | | 子タスクを持たないタスクのみ |
@@ -291,13 +297,15 @@ obsidian obsidian-task-viewer:export-image template="My Timeline"
 | `template` | ※ | 保存済みビューテンプレート名（ビュー種別を推論。`view=` 未指定なら必須） |
 | `name` | | 書き出したビューの表示名 |
 | `anchor-date` | | ビューが見る日（`YYYY-MM-DD`）。今日の代わりにその日を見て開く。Timeline はその前に過去の表示日数を置き、Schedule はその日を描き、Calendar はその日の月の格子を描く（ツールバーの「日付へ移動」と同じ画面）。ビューごとのスキーマの日付フィールド（Timeline、Schedule、Calendar とも `date`）に解決される。Calendar の週送り（`weekOffset`）は 0 になる。テンプレートや開いているビューに残る旧い鍵 `startDate`、`currentDate`、`windowStart` は読まない |
-| `width` | | 描画幅（px、1 以上の整数。デフォルト: 1200） |
+| `width` | | 一時ビューの描画幅（px、1 以上の整数。デフォルト: 1200） |
 | `output-folder` | | 出力先フォルダ（vault 相対か絶対パス。デフォルト: 設定の書き出し先、未設定なら `task-viewer-export`） |
-| `filename` | | 出力ファイル名（デフォルト: `{ビュー種別}_{日付}.png`） |
-| `wait` | | 描画後の待機時間（ms、0 以上の整数。デフォルト: 500） |
+| `filename` | | 出力ファイル名（デフォルト: `{name か template かビュー種別}_{書き出した日}.png`）。`\ / : * ? " < > \|` は使えない |
+| `wait` | | 一時ビューの描画後の待機時間（ms、0 以上の整数。デフォルト: 500） |
 | `keep-open` | | 書き出し後も一時ウィンドウを開いたままにする |
 
-対象ビュー自身の設定フラグもそのまま渡せます（例: timeline の `days-to-show`、1以上30以下の整数。calendar の `week-offset` は `anchor-date` の月の格子から送る週の数）。これを1つでも渡すと一時ビューでの書き出しになります。
+`width`、`wait`、`keep-open` は一時ビューにだけ効きます。開いているビューの書き出しは、ビューの今の幅で写します。既定のファイル名は書き出した日で決まるので、同じ日に同じビューを書き出すと、前のファイルを上書きします。
+
+対象ビュー自身の設定フラグもそのまま渡せます（例: timeline の `days-to-show`、1以上30以下の整数。calendar の `week-offset` は `anchor-date` の月の格子から送る週の数）。これを1つでも渡すと一時ビューでの書き出しになります。値が JSON の設定フラグ（`sidebar`、Kanban の `grid`、`astronomy-display`、`filter-state`）は、UTF-8 の JSON を base64 にして渡します。素の JSON を渡すと、`filter-state` はエラーになり、ほかのフラグは黙って無視されます。
 
 vault 相対のフォルダは vault を通して書くので、ファイルシステムでない vault でも書けます。絶対パスのフォルダはデスクトップ版でだけ書けます。テンプレートやフラグのフィルタに読めない条件があると、書き出さずにエラーを返します。
 
@@ -309,14 +317,16 @@ vault 相対のフォルダは vault を通して書くので、ファイルシ�
 
 **戻り値:** `{ "path": "...", "width": 1200, "height": 2096, "captureDurationMs": 771, "totalDurationMs": 1527, "resolvedAnchor": "2026-03-01", "renderedRange": { "from": "2026-02-26", "to": "2026-03-02" } }`（上の2つめの例で、過去の表示日数が3のとき）
 
+`width` と `height` は、写した中身の CSS の px です。PNG の画素はその 2 倍です。PNG の幅か高さが 16384 px を超えると、比を保って縮め、`"clamped": true` と、縮めた後の PNG の画素の `actualWidth`、`actualHeight` が付きます。
+
 `resolvedAnchor` はビューが見た日（追従していれば今日）、`renderedRange` は描いた範囲です。どちらも、書き出したビューが自分で報告できる場合だけ含まれます（Timeline/Calendar/Schedule。Kanban には日付レンジの概念が無いため含まれません）。値は実際に描画された範囲そのものです。Calendar の `renderedRange` は暦月ではなく、実際のグリッドが描く週開始揃えの42日ぶんです。`anchor-date` 等を渡さず既に開いているビューをそのまま書き出す場合も、開いているビューが実際に表示している範囲がそのまま返ります。
 
 ### insert-child-task — 子タスク挿入
 
-親タスクの下に子タスクを挿入します。
+親タスクの最初の子として `- [ ] <content>` を挿入します。
 
 ```bash
-obsidian obsidian-task-viewer:insert-child-task parent-id=abc123 content="サブタスク"
+obsidian obsidian-task-viewer:insert-child-task parent-id="DailyNotes/2026-03-15.md#^review" content="サブタスク"
 ```
 
 | フラグ | 必須 | 説明 |
@@ -324,7 +334,7 @@ obsidian obsidian-task-viewer:insert-child-task parent-id=abc123 content="サブ
 | `parent-id` | ○ | 親タスクID |
 | `content` | ○ | 子タスクの内容 |
 
-**戻り値:** `{ "parentId": "abc123" }`
+**戻り値:** `{ "parentId": "DailyNotes/2026-03-15.md#^review" }`
 
 ### get-start-hour — startHour設定値取得
 
@@ -398,7 +408,7 @@ obsidian obsidian-task-viewer:help
 { "total": 2, "truncated": false, "limit": 100, "count": 2, "tasks": [{ "id": "abc", "content": "Meeting", ... }] }
 ```
 
-`total` は `limit` を当てる前の件数、`limit` は当てた件数（`limit=all` なら `null`）です。`get`、`create`、`update` は1件のタスクを `{ "id": "abc", ... }` で返します。
+`total` は `limit` を当てる前の件数、`limit` は当てた件数（`limit=all` なら `null`）です。`get` は1件のタスクを `{ "id": "abc", ... }` で返し、`create` と `update` は `{ "task": { "id": "abc", ... } }` で返します。
 
 **tsv**:
 ```
@@ -416,3 +426,5 @@ json、jsonl、tsv のどれでも、JSON の数で書けない `properties` の
 {"id":"abc","content":"Meeting","status":" ","startDate":"2026-03-15"}
 {"id":"def","content":"Review","status":"x","startDate":"2026-03-14"}
 ```
+
+tsv と jsonl で、`limit` に当たって件数を切ったときは、末尾に1行を足します。tsv では `# truncated: showing 2 of 5`、jsonl では `{"_truncated":true,"showing":2,"total":5}` です。

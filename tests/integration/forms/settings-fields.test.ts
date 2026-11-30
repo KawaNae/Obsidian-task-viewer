@@ -1,34 +1,39 @@
 /**
- * The settings' fields and the load, in the running Dev vault: a
+ * The settings' fields and the load, in the running E2E vault: a
  * settings field reads what is typed and commits once (a blur, the form's
  * Enter), saving only a value that reads and saying under its description
  * why one does not; a scope key typed again tells nothing and reads the
  * notes again once, on its commit; the load fills a key missing from a
  * group with its default. The filter's N and the interval template's
  * numbers say what does not read under their row, and keep it as typed.
+ * The button of the tab chosen stays in sight of a row of tabs narrower
+ * than the tabs, as an arrow goes round its end and as the settings open
+ * again on it.
  *
  * The settings are opened as a person opens them; fields are typed in as
  * a person types (the text, then its `input` event). Every test leaves
  * `data.json` as it found it, which is checked on the disk.
  *
  * Prerequisites:
- *   - Obsidian is running with the Dev vault (path in dev-paths.mjs) open,
+ *   - Obsidian is running with the E2E vault (path in dev-paths.mjs) open,
  *     with a current build
  *
  * Run:  npx vitest run --config vitest.config.e2e.ts tests/integration/forms/settings-fields.test.ts
  */
 import { describe, it, expect, beforeAll, afterEach } from 'vitest';
 import { execFileSync } from 'child_process';
-import { isObsidianRunning, obsidianEval } from '../helpers/cli-helper';
+import { obsidianEval } from '../helpers/cli-helper';
 import { readTestFile } from '../helpers/test-file-manager';
+import { createTeardown } from '../helpers/teardown';
 import { closeViews, openView, overrideSettings, tr } from '../helpers/view-helper';
+import { UNTIL } from '../helpers/waits';
 
 const DATA_JSON = '.obsidian/plugins/obsidian-task-viewer/data.json';
 
 const PRELUDE = `
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const plugin = app.plugins.plugins['obsidian-task-viewer'];
-const until = async (test, ms = 3000) => { const end = Date.now() + ms; while (Date.now() < end) { if (test()) return true; await sleep(50); } return false; };
+${UNTIL}
 const key = (el, init) => el.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init }));
 const enter = el => key(el, { key: 'Enter', code: 'Enter', keyCode: 13 });
 /** Type text in a field as a person does: the text, then its input event. */
@@ -40,14 +45,14 @@ const settingsTab = () => app.setting.activeTab?.id === 'obsidian-task-viewer' ?
 const openSettings = async (tabId) => {
     app.setting.open();
     app.setting.openTabById('obsidian-task-viewer');
-    await until(() => settingsTab()?.isConnected && settingsTab().querySelector('.tv-settings__nav-btn'));
-    settingsTab().querySelector('.tv-settings__nav-btn[data-tab-id="' + tabId + '"]').click();
+    await until(() => settingsTab()?.isConnected && settingsTab().querySelector('[role="tab"]'));
+    settingsTab().querySelector('[role="tab"][data-tab="' + tabId + '"]').click();
     await sleep(100);
 };
 const closeSettings = async () => { app.setting.close(); await sleep(300); };
 /** The setting named \`name\` in the tab shown: its text field, and what it says under its description. */
 const settingOf = name => {
-    const panel = [...settingsTab().querySelectorAll('.tv-settings__panel')].find(p => p.style.display !== 'none');
+    const panel = settingsTab().querySelector('[role="tabpanel"]:not([inert])');
     const item = [...panel.querySelectorAll('.setting-item')].find(el => el.querySelector('.setting-item-name')?.textContent === name);
     if (!item) throw new Error('no setting ' + name);
     return {
@@ -85,23 +90,31 @@ function storedSettings(): Record<string, unknown> {
 }
 
 beforeAll(() => {
-    if (!isObsidianRunning()) {
-        throw new Error('Obsidian is not running or CLI is unreachable. Start Obsidian with the Dev vault before running integration tests.');
-    }
     // Focus moves need the window to have the focus.
     if (process.platform === 'darwin') execFileSync('open', ['-a', 'Obsidian']);
+    // The plugin writes data.json on its first save, not on its load: in a
+    // vault it has not saved in yet there is none to compare against.
+    run(`await plugin.saveSettings(); return 'ok';`);
 });
 
-afterEach(() => {
+/** Close the settings and the plugin's overlays a test left open. */
+function closeSettingsAndOverlays(): void {
     run(`
         if (app.setting.activeTab) app.setting.close();
         document.querySelectorAll('.tv-overlay:not(.is-closing) .tv-overlay__close').forEach(b => b.click());
         await sleep(250);
         return 'ok';
     `);
+}
+
+afterEach(() => {
+    closeSettingsAndOverlays();
 });
 
 describe('the settings\' fields', () => {
+    const teardown = createTeardown();
+    afterEach(() => teardown.run());
+
     it('does not save an emptied start of the day: it says why under the description, and the setting keeps its hour', () => {
         const before = storedSettings();
         const result = run<Record<string, unknown>>(`
@@ -172,19 +185,30 @@ describe('the settings\' fields', () => {
         expect(storedSettings()).toEqual(before);
     });
 
-    it('commits what is typed as the settings close', () => {
+    it('commits what is typed as the settings close', async () => {
         const before = storedSettings();
+        const held = overrideSettings({}, ['pastDaysToShow']);
+        teardown.add('put pastDaysToShow back', () => held.restore());
+        // Closed first, so that a value left typed in is not committed over the one put back.
+        teardown.add('close the settings', closeSettingsAndOverlays);
         const result = run<Record<string, unknown>>(`
             const days = plugin.settings.pastDaysToShow;
-            await openSettings('viewDetails');
-            const field = settingOf(${JSON.stringify(tr('settings.views.pastDaysToShow'))});
-            type(field.input, String(days + 2));
-            await closeSettings();
-            const closed = plugin.settings.pastDaysToShow;
-            plugin.settings.pastDaysToShow = days;
-            await plugin.saveSettings();
-            return JSON.stringify({ moved: closed - days });
+            // Put back here too: a call the CLI gave up on runs on, and its
+            // close would commit the value after the teardown had put it back.
+            try {
+                await openSettings('viewDetails');
+                const field = settingOf(${JSON.stringify(tr('settings.views.pastDaysToShow'))});
+                type(field.input, String(days + 2));
+                await closeSettings();
+                return JSON.stringify({ moved: plugin.settings.pastDaysToShow - days });
+            } finally {
+                if (app.setting.activeTab) await closeSettings();
+                plugin.settings.pastDaysToShow = days;
+                await plugin.saveSettings();
+            }
         `);
+        // Put back before the disk is read.
+        await teardown.run();
         expect(result).toEqual({ moved: 2 });
         expect(storedSettings()).toEqual(before);
     });
@@ -296,6 +320,58 @@ describe('the interval template\'s numbers', () => {
         expect(result).toEqual({
             typed: { text: '60', says: tr('issue.rangeBetween', { min: 0, max: 59 }), marked: 'true' },
             saved: { open: true, text: '60', says: tr('issue.rangeBetween', { min: 0, max: 59 }), files: 0 },
+        });
+    });
+});
+
+describe('the settings\' tabs', () => {
+    it('keep the button of the tab chosen in sight of a row narrower than its tabs, as an arrow goes round its end and as the settings open again on it', () => {
+        const result = run<Record<string, unknown>>(`
+            // The tab's box made as narrow as a phone's, for the nine tabs to go past the row's edges.
+            const narrow = on => { const el = settingsTab(); el.style.width = on ? '360px' : ''; el.style.maxWidth = on ? '360px' : ''; };
+            const row = () => settingsTab().querySelector('[role="tablist"]');
+            const shown = () => {
+                const list = row();
+                const chosen = list.querySelector('[role="tab"][aria-selected="true"]');
+                const b = chosen.getBoundingClientRect();
+                const r = list.getBoundingClientRect();
+                return {
+                    chosen: chosen.dataset.tab,
+                    focused: chosen.ownerDocument.activeElement === chosen,
+                    inSight: b.left >= r.left - 0.5 && b.right <= r.right + 0.5,
+                    goesPast: list.scrollWidth > list.clientWidth,
+                };
+            };
+            try {
+                await openSettings('basic');
+                narrow(true);
+                await sleep(100);
+                const basic = row().querySelector('[role="tab"][data-tab="basic"]');
+                basic.focus();
+                key(basic, { key: 'ArrowLeft', code: 'ArrowLeft' });
+                await sleep(100);
+                const out = { arrow: shown() };
+                await closeSettings();
+                app.setting.open();
+                app.setting.openTabById('obsidian-task-viewer');
+                await until(() => settingsTab()?.isConnected && settingsTab().querySelector('[role="tab"]'));
+                await sleep(100);
+                const { focused: _f, ...reopened } = shown();
+                out.reopened = reopened;
+                key(row().querySelector('[role="tab"][data-tab="about"]'), { key: 'Home', code: 'Home' });
+                await sleep(100);
+                out.home = shown();
+                return JSON.stringify(out);
+            } finally {
+                if (settingsTab()) narrow(false);
+                if (app.setting.activeTab) app.setting.close();
+                await sleep(300);
+            }
+        `);
+        expect(result).toEqual({
+            arrow: { chosen: 'about', focused: true, inSight: true, goesPast: true },
+            reopened: { chosen: 'about', inSight: true, goesPast: true },
+            home: { chosen: 'basic', focused: true, inSight: true, goesPast: true },
         });
     });
 });

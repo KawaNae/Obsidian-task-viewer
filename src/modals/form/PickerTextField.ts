@@ -1,6 +1,7 @@
 import { DateUtils } from '../../utils/DateUtils';
 import { setIcon } from 'obsidian';
 import { t } from '../../i18n';
+import { ClearButton } from './ClearButton';
 import { createNativePicker } from '../../views/sharedUI/NativePicker';
 
 export type PickerType = 'date' | 'time' | 'color';
@@ -45,7 +46,7 @@ export class PickerTextField {
     /** The native picker. Its value is kept in step with the text by whoever owns the field. */
     readonly picker: HTMLInputElement;
     private readonly pickerButton: HTMLButtonElement;
-    private readonly clearButton: HTMLButtonElement | null;
+    private readonly clear: ClearButton | null;
     /** The picker's value from the text, as the owner reads it; set by {@link createPickerTextField}. */
     syncPicker: (() => void) | null = null;
 
@@ -72,21 +73,18 @@ export class PickerTextField {
         if (opts.placeholder !== undefined) this.input.placeholder = opts.placeholder;
         this.input.value = opts.initialValue;
 
-        if (opts.clearable) {
-            // × はタブの順に入れない（テキストは選んで消せる）。欄のタブの止まり
-            // 位置は、ピッカーのボタンとテキストの2つのまま
-            const clear = this.el.createEl('button', { cls: 'tv-form__clear-button', attr: { type: 'button' } });
-            clear.tabIndex = -1;
-            clear.setAttribute('aria-label', t('modal.clear'));
-            setIcon(clear.createSpan(), 'x');
-            clear.addEventListener('click', () => {
-                this.setText('');
-                opts.onClear?.();
-            });
-            this.clearButton = clear;
-        } else {
-            this.clearButton = null;
-        }
+        // × はタブの順に入れない（テキストは選んで消せる）。欄のタブの止まり
+        // 位置は、ピッカーのボタンとテキストの2つのまま。押してもフォーカスを
+        // 欄へ移さない
+        this.clear = opts.clearable
+            ? new ClearButton(this.el, this.input, {
+                clear: () => {
+                    this.setText('');
+                    opts.onClear?.();
+                },
+                focusesField: false,
+            })
+            : null;
         this.input.addEventListener('input', () => this.syncText());
         this.syncText();
     }
@@ -99,7 +97,7 @@ export class PickerTextField {
 
     /** What follows the text: the clear button shown while it holds a value. The owner keeps the picker (`syncPicker`). */
     private syncText(): void {
-        if (this.clearButton) this.clearButton.style.display = this.input.value.trim() ? '' : 'none';
+        this.clear?.sync();
         this.syncPicker?.();
     }
 
@@ -108,13 +106,13 @@ export class PickerTextField {
         this.input.disabled = !enabled;
         this.picker.disabled = !enabled;
         this.pickerButton.disabled = !enabled;
-        if (this.clearButton) this.clearButton.disabled = !enabled;
+        this.clear?.sync();
     }
 }
 
 /**
  * 日付、時刻の欄。テキストは YYYY-MM-DD、HH:mm の自由入力で、ピッカーで選んだ値は
- * テキストに入る。CreateModal と TaskHubForm が DateFieldGroup を通して使う。
+ * テキストに入る。ハブの日付の欄（DateFieldGroup）、タイマーの開始の欄、フィルタの条件の欄が使う。
  */
 export function createPickerTextField(
     container: HTMLElement,
@@ -126,6 +124,8 @@ export function createPickerTextField(
         onPick?: (value: string) => void;
         /** The clear button emptied the text. */
         onClear?: () => void;
+        /** Whether the field has a clear button; it has one unless told. The hub's fields have none: their … takes the value out. */
+        clearable?: boolean;
     } = {},
 ): PickerTextField {
     const field = new PickerTextField(container, {
@@ -134,7 +134,7 @@ export function createPickerTextField(
         pickerLabel: pickerType === 'date' ? t('modal.openDatePicker') : t('modal.openTimePicker'),
         placeholder,
         initialValue,
-        clearable: true,
+        clearable: hooks.clearable ?? true,
         onClear: hooks.onClear,
     });
     const { input, picker } = field;

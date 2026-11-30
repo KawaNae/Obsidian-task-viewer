@@ -4,7 +4,10 @@ import type { IndexReads } from './services/core/TaskIndex';
 import type { TaskReadService } from './services/data/TaskReadService';
 import type { Operations } from './services/operations/Operations';
 import type { NoteOps } from './services/data/NoteOps';
-import type { CreatePlaces } from './services/data/CreatePlaces';
+import type { NotePlaces } from './services/data/NotePlaces';
+import type { CreatePlace, CreatePlaces } from './services/data/CreatePlaces';
+import type { DraftSeed } from './services/data/TaskDraft';
+import type { RowHubOptions } from './modals/hub/TaskHubPanel';
 import type { MenuPresenter } from './interaction/menu/MenuPresenter';
 import type { LogManager } from './log/log-manager';
 
@@ -68,11 +71,27 @@ export interface PluginContext {
     getTaskReadService(): TaskReadService;
     /** The operations on the notes: the one way to write (`Operations`). */
     getOperations(): Operations;
+    /** What the note and heading a destination's fields name are, read off the vault alone (`NotePlaces`): a send's and a task's to create. */
+    getNotePlaces(): NotePlaces;
     /** The operations on notes: sending rows to a note (`NoteOps`). */
     getNoteOps(): NoteOps;
     /** The places a new task line is made in: what one is, and the write there (`CreatePlaces`). */
     getCreatePlaces(): CreatePlaces;
     getLogManager(): LogManager | null;
+
+    /**
+     * Open the hub on the row `taskId`, from outside the views: no selection
+     * to clear and no mask. Nothing opens when the index no longer has it.
+     */
+    openTaskHub(taskId: string, options?: RowHubOptions): void;
+
+    /**
+     * Open the hub on a task not written yet, to be put in `place`, holding
+     * `seed`'s values: nothing is written until it is created there. Null
+     * for a note the user chooses in the hub's note field. The one way in for
+     * every place a task is made from, a view's or the editor's.
+     */
+    openDraftHub(place: CreatePlace | null, seed: DraftSeed): void;
 
     /** Tell the editor's inline task menu that its settings moved. */
     notifyEditorMenuSettingsChanged(): void;

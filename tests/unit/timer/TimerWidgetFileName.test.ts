@@ -1,5 +1,6 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { openLiveVault, makeFile, type VaultSession } from '../helpers/vaultSession';
+import { NotePlaces } from '../../../src/services/data/NotePlaces';
 import { NoteOps } from '../../../src/services/data/NoteOps';
 import { TimerWidget } from '../../../src/timer/TimerWidget';
 import type { TimerState } from '../../../src/timer/TimerState';
@@ -77,7 +78,9 @@ async function open(files: Record<string, string[]>) {
     widget.render = () => { };
     widget.ensureContainer = () => container as unknown as HTMLElement;
     widget.activate();
-    const ops = new NoteOps(session.app, session.ops, () => ({ ...DEFAULT_SETTINGS }), {
+    const getSettings = () => ({ ...DEFAULT_SETTINGS });
+    const ops = new NoteOps(session.app, session.ops, getSettings, {
+        places: new NotePlaces(session.app, getSettings),
         getTask: (id) => session.index.getTask(id),
         timers: () => widget,
     });
@@ -125,7 +128,7 @@ describe('the file name a timer\'s header shows follows its file', () => {
         const timer = await note.start('計る');
         expect(note.shown(timer)).toBe('a');
 
-        const sent = await note.ops.send({ rows: [note.row('計る')], to: { note: { kind: 'new', path: 'X.md' }, section: SECTION }, values: [] });
+        const sent = await note.ops.send({ rows: [note.row('計る')], to: { note: { kind: 'new', path: 'X.md' }, spot: SECTION }, values: [] });
         await note.settle();
 
         expect(sent.kind).toBe('done');
@@ -149,7 +152,7 @@ describe('the file name a timer\'s header shows follows its file', () => {
         const timer = await note.start('X');
         expect(note.shown(timer)).toBe('a');
 
-        await note.ops.send({ rows: [note.row('X')], to: { note: { kind: 'new', path: 'X.md' }, section: SECTION }, values: [] });
+        await note.ops.send({ rows: [note.row('X')], to: { note: { kind: 'new', path: 'X.md' }, spot: SECTION }, values: [] });
         await note.settle();
 
         expect(timer.file).toBe('X.md');

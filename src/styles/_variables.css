@@ -18,11 +18,21 @@
     --task-card-border-radius: 4px;
     /* Content overflow extension (see _task-card.css section 8): when a
        card is too short to fit its content, the content moves into a box
-       of this height, offset this far to the right, overlaid on the card.
+       of this height, overlaid on the card and inset this far from its
+       left edge, so the card's own body shows left of the box and still
+       reads as the task's length.
        The @container condition that decides "too short" can't reference
        var(), so 22px is duplicated there as a literal — keep both in sync. */
     --task-card-floor-height: 22px;
-    --task-card-overflow-ext-offset: 14px;
+    --task-card-overflow-ext-offset: 24px;
+    /* Outline halo (see _task-card.css section 2): how far the background
+       colour traced around a card in front of another reaches past its
+       outline, on the left and right sides and on the top and bottom.
+       The layout reads the left and right reach from here and puts cards
+       side by side this far apart, so the halo of one reaches the edge of
+       the card beside it and not over it. */
+    --task-card-halo-inline: 4px;
+    --task-card-halo-block: 3px;
 
     --task-card-accent-solid-width: 4px;
     
@@ -89,9 +99,12 @@
            < view drawer 260 (sidebar panel)
            Lane cards: a card's z-index is its rank in its lane, `--lane-z`,
            capped at --z-task-card-max (`.task-card` in _task-card.css). The
-           script writes only the rank (Timeline's time lanes: overlap
-           stacking); a lane of one rank sets it here (--z-allday-card). A
-           card without a rank stands at the floor, --z-task-card.
+           script writes only the rank: in Timeline's time lanes, the card's
+           place among its day's cards, 1 to their number (TaskLayout: the
+           card shifted right of one it overlaps in time is in front of it,
+           and of two that do not overlap the earlier is in front); a lane of
+           one rank sets it here (--z-allday-card). A card without a rank
+           stands at the floor, --z-task-card.
            Grid band (Calendar's week rows, Timeline's all-day row): cells
            (0) < cards (1, all-day 10) / due arrow (5) < grid ghost (10).
            Schedule has no selection and no lane rank: its cards stand at
@@ -245,8 +258,6 @@ body {
     --tv-bg-timer-end: var(--tv-bg-secondary);
 
     --tv-bg-schedule-main: var(--tv-bg-primary);
-
-    --tv-bg-settings-active: var(--tv-bg-secondary);
 
     --tv-shadow-rgb: var(--mono-rgb-100);
     --tv-shadow-a-card: 0.25;

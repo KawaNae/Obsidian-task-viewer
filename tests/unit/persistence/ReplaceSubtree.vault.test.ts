@@ -1,5 +1,5 @@
-import { describe, it, expect, afterEach, beforeEach } from 'vitest';
-import { Notice } from 'obsidian';
+import { describe, it, expect, afterEach } from 'vitest';
+import { Notice } from '../mocks/obsidian';
 import { t } from '../../../src/i18n';
 import { openLiveVault, type VaultSession } from '../helpers/vaultSession';
 import { freezeDate } from '../helpers/fakeDate';
@@ -17,7 +17,6 @@ freezeDate(new Date(2026, 8, 25, 12, 0, 0));
 const FILE = 'note.md';
 
 let live: VaultSession | undefined;
-beforeEach(() => { Notice.messages.length = 0; });
 afterEach(() => { live?.dispose(); live = undefined; });
 
 type Child = [text: string, was: number | null];
@@ -176,7 +175,7 @@ describe('a replacement refused', () => {
         const id = note.idOf('P');
         const base = note.session.index.getTask(id)!.subtreeLines!;
         // A child line written since the draft was opened, by the form.
-        await note.session.ops.insertLine(id, '- [ ] b', 'firstChild');
+        await note.session.ops.insertLine(id, { line: '- [ ] b' }, 'firstChild');
         await note.session.flowSettled(FILE);
         const before = note.lines();
 
@@ -192,7 +191,7 @@ describe('a replacement refused', () => {
         const note = await open(['- [ ] P', '    - [ ] a', '']);
         const id = note.idOf('P');
         const base = note.session.index.getTask(id)!.subtreeLines!;
-        await note.session.ops.insertLine(id, '- [ ] b', 'firstChild');
+        await note.session.ops.insertLine(id, { line: '- [ ] b' }, 'firstChild');
         await note.session.flowSettled(FILE);
         const index = note.session.index as unknown as { learnFrom: (refusal: unknown) => Promise<void> };
         const learnt: unknown[] = [];

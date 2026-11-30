@@ -11,17 +11,18 @@
  * test's own, removed at the end.
  *
  * Prerequisites:
- *   - Obsidian is running with the Dev vault open, with the current build
- *     loaded (`npm run build`, then reload the plugin)
+ *   - Obsidian is running with the E2E vault open, with the current build
+ *     loaded (the preflight builds it into the vault)
  *
  * Run:  npx vitest run --config vitest.config.e2e.ts tests/integration/views/query-shorthand.test.ts
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import {
-    cliCategorizedTasksForDateRange, cliGet, cliList, cliTasksForDateRange, cliToday, isObsidianRunning, obsidianEval,
+    cliCategorizedTasksForDateRange, cliGet, cliList, cliTasksForDateRange, cliToday, obsidianEval,
 } from '../helpers/cli-helper';
-import { deleteTestFile, waitForFileDeindexed, writeIndexedTestFile, writeTestFile } from '../helpers/test-file-manager';
+import { deleteTestFile, writeIndexedTestFile, writeTestFile } from '../helpers/test-file-manager';
 import { PRELUDE, addDays, closeViews, ev, openView, readSettings, visualDay, weekStart } from '../helpers/view-helper';
+import { waitForFileDeindexed } from '../helpers/waits';
 
 const FILE = 'test-int-query-shorthand.md';
 const FILTER_FILE = 'test-int-query-shorthand.json';
@@ -73,13 +74,10 @@ function idOf(name: string): string {
 }
 
 beforeAll(async () => {
-    if (!isObsidianRunning()) {
-        throw new Error('Obsidian is not running or CLI is unreachable. Start Obsidian with the Dev vault before running integration tests.');
-    }
     const { startHour, weekStartDay } = readSettings(['startHour', 'weekStartDay']) as { startHour: number; weekStartDay: number };
     D = visualDay(startHour);
     W = weekStart(addDays(D, 21), weekStartDay);
-    expect(await writeIndexedTestFile(FILE, note())).toBe(true);
+    await writeIndexedTestFile(FILE, note());
 });
 
 afterAll(async () => {

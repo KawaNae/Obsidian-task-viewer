@@ -1,22 +1,42 @@
 import type { FieldCodec, Issue, Read } from '../../utils/values/Read';
 import { composingIn, onFormEnter } from './formEnter';
+import { ownCommit } from '../../views/sharedUI/PressCommit';
+
+/**
+ * What the write a commit waits for came to: taken (`true`); refused with
+ * the text kept as typed, as one not yet committed, where the same text
+ * committed again may be taken (`false`: the note was read again since);
+ * or refused for what the value holds, which the same text does not get
+ * past (`'dropped'`): the field shows its value again.
+ */
+export type Written = boolean | 'dropped';
+
+/**
+ * Run `then` with what `answer` came to: at once when it is decided already
+ * (a host that takes a value as it is handed on, a move's draft), once the
+ * write answers when it is a promise.
+ */
+export function onWritten(answer: Written | Promise<Written>, then: (written: Written) => void): void {
+    if (answer instanceof Promise) void answer.then(then);
+    else then(answer);
+}
 
 /** A text field bound to a value (`bindField`). */
 export interface BoundField<T> {
     /**
      * What the field holds that is not its value: the reading of the text
-     * typed, when it is not the value shown, or when it is the value typed
-     * again over a field that makes it the row's own (`takesSame`); null
-     * when the field shows its value. What a close asks of a form: saved
+     * typed, when it is not the value shown; null when the field shows its
+     * value. What a close asks of a form: saved
      * when it reads, asked about when it does not.
      */
     pending(): Read<T> | null;
     /**
      * Put a value from outside in the field (the index's echo of a write, an
      * edit made elsewhere), with no event. Text typed and not yet committed
-     * is kept, and so is text committed while its write is under way; nothing
-     * is put while the IME is composing: the value reaches the field once its
-     * text is the value's again.
+     * is kept, and so is text committed while the write it waits for is
+     * under way (its echo comes after it); nothing is put while the IME is
+     * composing: the value reaches the field once its text is the value's
+     * again.
      */
     set(value: T): void;
     /**
@@ -24,8 +44,12 @@ export interface BoundField<T> {
      * for a value put in by a control beside the text (a picker, a clear
      * button, a list's item), and for a form that saves what is typed as it
      * closes.
+     *
+     * @returns false when the text stays as typed, refused at once: it does
+     *   not read, or the form does not take it (`BindFieldOptions.commit`);
+     *   true when it is handed on, or the field shows its value
      */
-    commit(): void;
+    commit(): boolean;
     /** Throw away what is typed: the field shows its value again, and says nothing. */
     discard(): void;
 }
@@ -36,30 +60,35 @@ export interface BindFieldOptions<T> {
     current(): T;
     /**
      * Called once a commit reads a value that is not the current one, with
-     * that value. False when the form does not take it (a rule across its
-     * fields refuses it, said by the form): the text stays as typed, as one
-     * not yet committed. A promise when a write decides it: answered false
-     * (the write refused), the text stays as typed, as one not yet committed,
-     * and a value from outside does not take its place.
+     * that value: what it came to ({@link Written}), decided at once, or a
+     * promise of the write that decides it, which the field waits for. False
+     * at once when the form does not take it (a rule across its fields
+     * refuses it, said by the form): the text stays as typed, as one not yet
+     * committed. Answered false by the write, the text stays as typed, as one
+     * not yet committed, and a value from outside does not take its place
+     * while it is waited for; answered `'dropped'`, the field shows its
+     * value, unless something was typed or came in meanwhile. Taken (true or
+     * none), the field keeps the text committed: a value from outside comes
+     * in by `set` once nothing is waited for.
      */
-    commit(value: T): boolean | void | Promise<boolean>;
+    commit(value: T): Written | void | Promise<Written>;
     /** What the field's text reads as wrong now, or null when nothing is. */
     issues(issue: Issue | null): void;
     /** Whether a list open on the field takes an Enter (`onFormEnter`). */
     takesEnter?: () => boolean;
-    /**
-     * Whether a commit of a text typed over the field is handed on even when
-     * it reads as the current value: a field that shows a value the row
-     * inherits, where typing it again makes it the row's own. A field left
-     * as it was shown (focused and left, nothing typed) commits nothing.
-     */
-    takesSame?: () => boolean;
     /**
      * How a text is put in the field: the field's own way when it shows the
      * text elsewhere too (`PickerTextField.setText` keeps its clear button
      * and its picker in step). By default, the input's value.
      */
     put?(text: string): void;
+    /**
+     * Takes the field's listeners off once it aborts: a field whose row is
+     * being built anew. Taking out an input that holds the focus sends it a
+     * blur at once, and that blur then commits nothing. The field is let go
+     * of as one that commits (`ownCommit`) then too.
+     */
+    signal?: AbortSignal;
 }
 
 /**
@@ -76,68 +105,90 @@ export interface BindFieldOptions<T> {
  * - A value from outside comes in by {@link BoundField.set}, which fires no
  *   event: what the field holds is told apart by its text, not by where an
  *   event came from.
+ * - The field is one that commits (`ownCommit`): a press on a button
+ *   elsewhere commits it as its Enter does, before the button acts.
  */
 export function bindField<T>(input: HTMLInputElement, opts: BindFieldOptions<T>): BoundField<T> {
     const { codec } = opts;
     const put = (text: string) => (opts.put ? opts.put(text) : (input.value = text));
     /** The text the field was last given (from outside, or by a commit): what it holds when nothing is typed over it. */
     let given = input.value;
-    /** The write a commit is waiting for: what it decides, the field holds as typed till then. */
-    let writing: Promise<boolean> | null = null;
-    /** Whether anything was typed since the field was last given its text (`takesSame`). */
-    let typedOver = false;
+    /** The write a commit is waiting for: what it decides, the field holds as typed till then. None for an answer decided at once. */
+    let writing: Promise<Written> | null = null;
     // The field's composition is followed from now on.
     composingIn(input);
 
     const shownValue = () => codec.show(opts.current());
-    /** The value typed again over a field that makes it the row's own (`takesSame`): a commit hands it on. */
-    const typedSame = () => typedOver && (opts.takesSame?.() ?? false);
-    const pending = (): Read<T> | null => (input.value === shownValue() && !typedSame() ? null : codec.read(input.value));
+    const pending = (): Read<T> | null => (input.value === shownValue() ? null : codec.read(input.value));
 
     const check = () => {
         const read = pending();
         opts.issues(read && !read.ok ? read.issue : null);
     };
 
-    const commit = () => {
-        const same = typedSame();
+    const commit = (): boolean => {
         const read = pending();
-        typedOver = false;
         if (read === null) {
             // The field shows its value: nothing typed over it.
             given = input.value;
-            return opts.issues(null);
+            opts.issues(null);
+            return true;
         }
-        if (!read.ok) return opts.issues(read.issue);
+        if (!read.ok) {
+            opts.issues(read.issue);
+            return false;
+        }
         opts.issues(null);
         const text = codec.show(read.value);
         if (input.value !== text) put(text);
-        if (text === shownValue() && !same) {
+        if (text === shownValue()) {
             given = text;
-            return;
+            return true;
         }
         const taken = opts.commit(read.value);
-        if (taken === false) return;
+        if (taken === false) return false;
         const before = given;
         given = text;
-        if (taken instanceof Promise) {
-            writing = taken;
-            void taken.then((written) => {
-                if (writing !== taken) return;
-                writing = null;
-                // Refused: the text is typed again, unless something came in meanwhile.
-                if (!written && given === text) given = before;
-            });
-        }
+        const answer = taken ?? true;
+        // Waited for only while a write is under way; an answer decided at once is taken as it comes.
+        const waited = answer instanceof Promise ? answer : null;
+        writing = waited;
+        onWritten(answer, (written) => {
+            if (writing !== waited) return;
+            writing = null;
+            if (given !== text) return;
+            // Refused: the text is typed again, unless something came in meanwhile.
+            if (written === false) given = before;
+            // Refused for what the value holds: the field shows the value, unless typed over since.
+            else if (written === 'dropped' && input.value === text) {
+                const shown = shownValue();
+                if (shown !== text) put(shown);
+                given = shown;
+            }
+        });
+        return true;
     };
 
+    const { signal } = opts;
     input.addEventListener('input', (e) => {
-        typedOver = true;
         if (!(e as InputEvent).isComposing) check();
-    });
-    input.addEventListener('compositionend', check);
-    input.addEventListener('blur', commit);
-    onFormEnter(input, commit, { takesEnter: opts.takesEnter });
+    }, { signal });
+    input.addEventListener('compositionend', check, { signal });
+    input.addEventListener('blur', commit, { signal });
+    onFormEnter(input, commit, { takesEnter: opts.takesEnter, signal });
+    const discard = (): void => {
+        writing = null;
+        const text = shownValue();
+        if (input.value !== text) put(text);
+        given = text;
+        opts.issues(null);
+    };
+    ownCommit(input, {
+        typed: () => pending() !== null,
+        commit,
+        // Typed over what it was last given: a text not handed on.
+        drop: () => { if (input.value !== given) discard(); },
+    }, signal);
 
     return {
         pending,
@@ -147,17 +198,9 @@ export function bindField<T>(input: HTMLInputElement, opts: BindFieldOptions<T>)
             const text = codec.show(value);
             if (input.value !== text) put(text);
             given = text;
-            typedOver = false;
             opts.issues(null);
         },
         commit,
-        discard(): void {
-            writing = null;
-            typedOver = false;
-            const text = shownValue();
-            if (input.value !== text) put(text);
-            given = text;
-            opts.issues(null);
-        },
+        discard,
     };
 }

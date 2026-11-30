@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { editorRow } from '../../../../src/services/persistence/FileLines';
+import { keyedRow } from '../../../../src/services/persistence/FileLines';
 import { Operations } from '../../../../src/services/operations/Operations';
 import { vaultSession, makeFile as sessionFile } from '../../helpers/vaultSession';
 import { freezeDate } from '../../helpers/fakeDate';
@@ -22,7 +22,7 @@ freezeDate(new Date(2026, 8, 25, 12, 0, 0));
 const FILE = 'note.md';
 const proto = Operations.prototype as never as Record<string, (...args: unknown[]) => unknown>;
 
-function buildHost(overrides: Record<string, unknown> = {}) {
+function buildHost<T extends object>(overrides: T) {
     return {
         disposed: false,
         ...overrides,
@@ -149,8 +149,8 @@ describe('writes after dispose', () => {
         expect((await proto.updateTask.call(host(), 'id', {})).written).toBe(false);
         expect(await proto.deleteTask.call(host(), 'id')).toBe(false);
         expect(await proto.duplicateTask.call(host(), 'id')).toBe(false);
-        expect(await proto.createTask.call(host(), FILE, '- [ ] x')).toBe(null);
-        expect((await proto.insertLine.call(host(), 'id', '- [ ] x', 'afterSubtree')).written).toBe(false);
+        expect((await proto.putInNote.call(host(), FILE, 'end', { line: '- [ ] x' })).written).toBe(false);
+        expect((await proto.insertLine.call(host(), 'id', { line: '- [ ] x' }, 'afterSubtree')).written).toBe(false);
         expect(await proto.updateByAnchor.call(host(), FILE, 'a', {})).toEqual({ kind: 'not-written', refused: null });
     });
 
@@ -179,8 +179,8 @@ describe('writes after dispose', () => {
             repository: { write: vi.fn() },
         });
 
-        await proto.writeLine.call(closed, FILE, editorRow(0, '- [ ] x', ''), [{ kind: 'update', text: '- [x] x' }]);
-        await proto.insertLine.call(closed, 'id', '- [ ] x', 'firstChild');
+        await proto.writeLine.call(closed, FILE, keyedRow(0, '- [ ] x', ''), [{ kind: 'update', text: '- [x] x' }]);
+        await proto.insertLine.call(closed, 'id', { line: '- [ ] x' }, 'firstChild');
 
         expect(closed.repository.write).not.toHaveBeenCalled();
     });

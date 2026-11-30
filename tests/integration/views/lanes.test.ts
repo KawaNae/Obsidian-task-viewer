@@ -1,5 +1,5 @@
 /**
- * The lanes of dated cards, in the running Dev vault: Calendar's week rows
+ * The lanes of dated cards, in the running E2E vault: Calendar's week rows
  * and Timeline's all-day row. A task of several days is drawn as a bar in
  * the columns of its days, cut at each edge of a row (a week, the window)
  * with the cut marked on the side it continues; a bar is moved by its move
@@ -18,17 +18,17 @@
  * days.
  *
  * Prerequisites:
- *   - Obsidian is running with the Dev vault open, with the current build
- *     loaded (`npm run build`, then reload the plugin)
+ *   - Obsidian is running with the E2E vault open, with the current build
+ *     loaded (the preflight builds it into the vault)
  *
  * Run:  npx vitest run --config vitest.config.e2e.ts tests/integration/views/lanes.test.ts
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { isObsidianRunning } from '../helpers/cli-helper';
-import { deleteTestFile, readTestFile, waitForFileDeindexed, writeIndexedTestFile } from '../helpers/test-file-manager';
+import { deleteTestFile, readTestFile, writeIndexedTestFile } from '../helpers/test-file-manager';
 import {
     PRELUDE, addDays, closeViews, ev, gridDays, monthGridStart, openView, readSettings,
 } from '../helpers/view-helper';
+import { waitForFileDeindexed } from '../helpers/waits';
 
 const FILE = 'test-int-lanes.md';
 
@@ -215,15 +215,10 @@ let weekStartDay: number;
 let past: number;
 
 beforeAll(async () => {
-    if (!isObsidianRunning()) {
-        throw new Error('Obsidian is not running or CLI is unreachable. Start Obsidian with the Dev vault before running integration tests.');
-    }
-    const live = ev<boolean>(`(() => typeof app.plugins.plugins['obsidian-task-viewer'].viewEvents?.rollIfChanged === 'function')()`);
-    if (!live) throw new Error('The Dev vault runs an older build: run `npm run build` and reload the plugin.');
     const s = readSettings(['weekStartDay', 'pastDaysToShow']);
     weekStartDay = s.weekStartDay as number;
     past = s.pastDaysToShow as number;
-    expect(await writeIndexedTestFile(FILE, NOTE)).toBe(true);
+    await writeIndexedTestFile(FILE, NOTE);
 });
 
 afterAll(async () => {

@@ -2,7 +2,7 @@ import { setIcon } from 'obsidian';
 import { t } from '../i18n';
 import { ViewSettingsMenu, ViewToolbarBase } from './sharedUI/ViewToolbar';
 import type { ViewSettingsOptions } from './sharedUI/ViewToolbar';
-import type { ViewToolbarHost } from './base/TaskViewerView';
+import type { ViewToolbarContext } from './base/TaskViewerView';
 import type { TimerState, TimerViewMode } from './TimerSchema';
 
 /** What the timer does that is not a change of its state, or reads from more than it. */
@@ -18,14 +18,14 @@ export interface TimerCommands {
 }
 
 export interface TimerToolbarDeps {
-    host: ViewToolbarHost<TimerState>;
+    context: ViewToolbarContext<TimerState>;
     commands: TimerCommands;
 }
 
 /**
  * Persistent toolbar for TimerView. Marked dynamic-content: its buttons
- * depend on the mode and on whether a timer runs, so it is built anew on
- * each mount, and the view draws on every change of its state.
+ * depend on the mode and on whether a timer runs, so it is built anew at
+ * each draw (`sync`), and the view draws on every change of its state.
  */
 export class TimerToolbar extends ViewToolbarBase {
     constructor(private deps: TimerToolbarDeps) {
@@ -33,8 +33,8 @@ export class TimerToolbar extends ViewToolbarBase {
     }
 
     protected override buildDom(toolbar: HTMLElement): void {
-        const { host, commands } = this.deps;
-        const mode = host.store.get().timerViewMode ?? 'pomodoro';
+        const { context, commands } = this.deps;
+        const mode = context.store.get().timerViewMode ?? 'pomodoro';
         const isIdle = commands.isIdle();
 
         const labels: Record<TimerViewMode, string> = {

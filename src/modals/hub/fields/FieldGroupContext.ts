@@ -2,11 +2,12 @@ import type { App } from 'obsidian';
 import type { Task } from '../../../types';
 import type { PluginContext } from '../../../PluginContext';
 import type { IndexReads } from '../../../services/core/TaskIndex';
-import type { CascadeSourceKind } from '../CascadeSource';
-import type { DateKey } from '../../form/DateFieldGroup';
+import type { DateKey } from './DateFieldGroup';
 import type { IssueBoard } from '../../form/FormIssue';
+import type { Written } from '../../form/bindField';
 import type { FindingField, HubFinding } from '../HubFindings';
 import type { LineTarget } from '../SourceLine';
+import type { PropertyRowsMove } from './PropertyRows';
 
 /**
  * The hub's fields, by the names its issues are said of (`FormIssue.at`):
@@ -24,36 +25,47 @@ export interface UnsavedField {
 /**
  * What the hub's close asks of a part of its form (`TaskHubForm.beforeClose`):
  * the fields whose text cannot be saved, throwing that text away, and saving
- * what is typed and reads, as a blur would.
+ * what is typed and reads, as a blur would. Throwing away what the host
+ * holds (cancel) throws away all that is typed, read or not
+ * (`discardTyped`): the fields show the value again.
  */
 export interface ClosingPart {
     unsaved(): UnsavedField[];
     discardUnsaved(): void;
+    discardTyped(): void;
     save(): void;
 }
 
 /**
- * TaskHubForm の各フィールドグループ（Tags/Style/Properties）が共有する
- * ホスト依存。フィールドグループは自前の task コピーを持たず、常に
- * `getTask()` 経由で TaskHubForm 本体の最新値を読む — 楽観更新
- * （`queue` 内で `this.task` が即座に書き換わる）と echo 反映の両方が
- * このゲッター 1 つを通るので、フィールドグループ側に鮮度の管理が要らない。
+ * TaskHubForm の各欄の部品（Name/Status/Tags/Style/Properties）が共有する
+ * 依存。値を読む口（`task`）と値を渡す口（`put`）はフォームのホストの同じ
+ * 名の口（`HubHost.task`、`HubHost.put`）につながり、いつ、どこへ書くかは
+ * ホストが決める。欄の部品は自前の task コピーを持たず、常に `task()` 経由で
+ * ホストの最新値を読む — 渡した値（`put` が値に即座に重ねる）と echo 反映の
+ * 両方がこのゲッター 1 つを通るので、欄の部品の側に鮮度の管理が要らない。
  */
 export interface FieldGroupContext {
-    getTask: () => Task;
+    task: () => Task;
     isShut: () => boolean;
-    /** Write `updates`: whether the write took them (a refusal is said by the form). */
-    queue: (updates: Partial<Task> | null) => Promise<boolean>;
+    /**
+     * Hand `updates` on to the host from the field `at` (`'form'`: a field
+     * with no place of its own to say a refusal under, the status): whether
+     * they were taken, and, refused, whether the field keeps what was typed
+     * (`HubHost.put`). A refusal is said by the host.
+     */
+    put: (updates: Partial<Task> | null, at: HubField | 'form') => Written | Promise<Written>;
     app: App;
     plugin: PluginContext;
     index: IndexReads;
-    sourceLabel: (source: CascadeSourceKind) => string;
     /**
      * Open a line of the row's note in the editor and light it (`openSourceLine`):
      * the line `locate` finds on a copy of the row, which is asked again of a
-     * newer copy when the note has changed. The hub closes.
+     * newer copy when the note has changed. The hub closes. Null when the
+     * host has no row to open (`HubHost.openSource`): a field says where an
+     * inherited value comes from, drawn as nothing to press, with no
+     * listener on it.
      */
-    openSource: (locate: (task: Task) => LineTarget | null) => void;
+    openSource: ((locate: (task: Task) => LineTarget | null) => void) | null;
     /** What the row's own property lines hold that is wrong, by field (`hubFindings`), as the form last read them. */
     findings: () => readonly HubFinding[];
     /**
@@ -64,8 +76,21 @@ export interface FieldGroupContext {
     locked: (field: FindingField) => boolean;
     /**
      * Where the form's issues are said. A group says its fields' under the
-     * source of the field's name, and draws them again once it has built its
-     * rows anew (`IssueBoard.redraw`).
+     * source of the field's name; once it has built its rows anew, it tells
+     * the form ({@link rebuilt}), which draws them again (`IssueBoard.redraw`).
      */
     issues: IssueBoard<HubField>;
+    /**
+     * The group has built its rows anew: what the form draws under its
+     * fields' rows (the issues, a move's choices) is drawn again where the
+     * rows are now.
+     */
+    rebuilt: () => void;
+    /**
+     * What a move of the row says of its custom properties' rows
+     * (`PropertyRowsMove`): those that keep a row though the task has
+     * nothing of them, the ones it makes a choice of, and the order it puts
+     * them in. None out of a move.
+     */
+    moveProperties: () => PropertyRowsMove | undefined;
 }

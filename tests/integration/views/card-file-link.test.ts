@@ -1,5 +1,5 @@
 /**
- * The link to a card's note, in the running Dev vault. Obsidian draws the
+ * The link to a card's note, in the running E2E vault. Obsidian draws the
  * task's line alone, and the card puts the link at the end of it as an
  * `a.internal-link`. Drawn as one line of markdown, a name and a note's path
  * with an `_` each were read as one emphasis, which made the name italic and
@@ -11,17 +11,18 @@
  * hub's preview, a task with no name, and a masked card.
  *
  * Prerequisites:
- *   - Obsidian is running with the Dev vault (path in dev-paths.mjs) open,
- *     with the current build loaded (`npm run build`, then reload the plugin)
+ *   - Obsidian is running with the E2E vault (path in dev-paths.mjs) open,
+ *     with the current build loaded (the preflight builds it into the vault)
  *
  * Run:  npx vitest run --config vitest.config.e2e.ts tests/integration/views/card-file-link.test.ts
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { isObsidianRunning } from '../helpers/cli-helper';
-import { deleteTestFile, waitForFileDeindexed, writeIndexedTestFile } from '../helpers/test-file-manager';
-import { PRELUDE, SETTLE_MS, closeViews, ev, openView, overrideSettings, type HeldSettings } from '../helpers/view-helper';
+import { createTeardown } from '../helpers/teardown';
+import { deleteTestFile, writeIndexedTestFile } from '../helpers/test-file-manager';
+import { PRELUDE, SETTLE_MS, closeViews, ev, openView, overrideSettings } from '../helpers/view-helper';
+import { waitForFileDeindexed } from '../helpers/waits';
 
-const FILE = 'SyncIgnore/test-int-イラスト_絵の練習.md';
+const FILE = 'test-int-イラスト_絵の練習.md';
 const TARGET = FILE.replace(/\.md$/, '');
 const BASENAME = 'test-int-イラスト_絵の練習';
 const DAY = '2027-05-12';
@@ -98,22 +99,17 @@ function lines(view: string): Record<string, Line> {
     })()`);
 }
 
-let held: HeldSettings<'childCollapseThreshold' | 'enableCardFileLink'>;
+const teardown = createTeardown();
 
 beforeAll(async () => {
-    if (!isObsidianRunning()) {
-        throw new Error('Obsidian is not running or CLI is unreachable. Start Obsidian with the Dev vault before running integration tests.');
-    }
-    held = overrideSettings({ childCollapseThreshold: 3, enableCardFileLink: true });
-    expect(await writeIndexedTestFile(FILE, NOTE)).toBe(true);
+    const held = overrideSettings({ childCollapseThreshold: 3, enableCardFileLink: true });
+    teardown.add('put the settings back', () => held.restore());
+    teardown.add('delete the note', async () => { deleteTestFile(FILE); await waitForFileDeindexed(FILE); });
+    teardown.add('close the views', closeViews);
+    await writeIndexedTestFile(FILE, NOTE);
 });
 
-afterAll(async () => {
-    await closeViews();
-    held?.restore();
-    deleteTestFile(FILE);
-    await waitForFileDeindexed(FILE);
-});
+afterAll(() => teardown.run());
 
 const LINK = { sep: ' : ', href: TARGET, text: BASENAME };
 

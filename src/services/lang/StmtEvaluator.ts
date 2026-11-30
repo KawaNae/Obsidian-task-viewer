@@ -104,23 +104,6 @@ export class Scope {
  */
 export type CellStore = Map<string, Value>;
 
-/**
- * The frame the cells live in: outside the section, not inside it.
- *
- * A section declaring the same name shadows the cell instead of replacing it,
- * so the value read back afterwards is the cell's own. The checker says what
- * that costs; the frame is what keeps it from costing the state as well.
- */
-export function cellScope(cells: CellStore, outer?: ReadonlyMap<string, Value>): Scope {
-    // `outer` for the same reason `execProgram` takes it: a block with cells and
-    // no section binds its body against this frame alone, and a frame that
-    // cannot see the enclosing parameters would answer differently from the one
-    // a section produces.
-    const scope = new Scope(null, outer);
-    for (const [name, value] of cells) scope.declare(name, value, true);
-    return scope;
-}
-
 /** Thrown by `break` / `continue` / `return`, caught by whatever encloses them. */
 class BreakSignal { }
 class ContinueSignal { }
@@ -147,13 +130,12 @@ export const SECTION_FUEL = 100_000;
  * call, so "unmetered" is not a state a section may run in — the flow clause
  * that has no budget is one expression and cannot do either.
  *
- * `parent` is the cell frame when the command declares state. The section runs
- * in a frame of its own beneath it, so its declarations shadow the cells
- * instead of overwriting them.
+ * The cells are not in this scope. They stay in `ctx.cells`, reached by
+ * `state.n` alone, so the section's declarations and the cells never meet.
  */
-export function execProgram(program: Program, ctx: EvalContext, parent: Scope | null = null): Scope {
+export function execProgram(program: Program, ctx: EvalContext): Scope {
     const metered: EvalContext = ctx.fuel ? ctx : { ...ctx, fuel: { left: SECTION_FUEL, depth: 0 } };
-    const scope = new Scope(parent, metered.vars);
+    const scope = new Scope(null, metered.vars);
     execBody(program.body, { ...metered, scope });
     return scope;
 }

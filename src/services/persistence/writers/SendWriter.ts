@@ -1,23 +1,19 @@
 import { type App, TFile } from 'obsidian';
 import { indentUnit } from '../../../utils/ObsidianConfig';
-import { NoteSections } from '../../parsing/tree/NoteSections';
 import { Outline } from '../../parsing/utils/Outline';
-import { PropertyKey } from '../../parsing/utils/PropertyKey';
 import { TaskLineClassifier } from '../../parsing/utils/TaskLineClassifier';
 import { carryTo, putNumbered, subtreeBlock } from '../Carry';
-import type { Section } from '../Destination';
 import {
     editLines, fileGone, readInLine, splitLines, takeBack, withRefused,
     type LineDraft, type MarkedLine, type Refusal, type RowRef, type RowTarget, type TakeBack, type WriteChannel, type WriteChannels, type WriteSession,
 } from '../FileLines';
-import { createNote, sectionSpot } from '../Notes';
+import { createNote, noteSpot, noteWith, type NoteSpot, type NoteValue } from '../Notes';
 import { replaceSubtree } from '../ReplaceSubtree';
 import { firingTrials, type CompletionFire, type FiringOutcome } from '../FiringTrials';
 import type { SubtreeReplacement } from '../TaskOps';
-import { FrontmatterLineEditor } from '../utils/FrontmatterLineEditor';
 import { ListNumber } from '../utils/ListNumber';
 import { noteLink } from '../../../utils/NoteLink';
-import { Block, Placement, type PlacedLine, type Spot } from '../utils/Placement';
+import { Placement, type PlacedLine, type Spot } from '../utils/Placement';
 import type { InlineTaskWriter } from './InlineTaskWriter';
 
 /**
@@ -31,39 +27,14 @@ export interface SentRow {
 }
 
 /**
- * A value a send writes into its note, said as the note says a value to
- * every row it holds: a key of its frontmatter (`frontmatter`; `lines` the
- * key's line and what continues it), or a property line of its root, above
- * its first heading (`root`; `lines` the line and the items of its list).
+ * Where a send goes: a note, and where in it, a section or the end. A note
+ * there is (`create` false) is written the rows alone; one the send makes
+ * (`create`: no note is at `path`) is written `values` too, each in its
+ * layer, as `Notes.noteWith` writes them.
  */
-export interface NoteValue {
-    key: string;
-    to: 'frontmatter' | 'root';
-    lines: readonly string[];
-}
-
-/** Where a send goes: a note, made by the send when `create` says so, and the section of it. */
-export interface SendTo {
-    path: string;
-    /** No note is at `path`, and the send makes one. */
-    create: boolean;
-    section: Section;
-    /** Values to write into the note, each only where the note does not say its key already ({@link saidIn}). */
-    values: readonly NoteValue[];
-}
-
-/**
- * Which values the note of `lines` says already, so that one written there
- * would add nothing a row of it reads: a root's value where a property line
- * of its root has the key, and a frontmatter's where its frontmatter or a
- * property line of its root has it, since the root's value wins over the
- * frontmatter's. Keys are matched their case aside (`PropertyKey`).
- */
-export function saidIn(lines: readonly string[]): (value: NoteValue) => boolean {
-    const root = NoteSections.read(Outline.read(lines)).properties.lines;
-    return (value) => root.some(line => PropertyKey.same(line.key, value.key))
-        || (value.to === 'frontmatter' && FrontmatterLineEditor.hasKey(lines, value.key));
-}
+export type SendTo =
+    | { path: string; spot: NoteSpot; create: false }
+    | { path: string; spot: NoteSpot; create: true; values: readonly NoteValue[] };
 
 /** Whether a line rewritten completes its row, and the fire of a completed row of the note at `path` (the flow layer's). */
 export interface SendCompleting<F extends CompletionFire> {
@@ -122,8 +93,8 @@ interface Placed {
 type Rehearsed = ReadonlyArray<{ lines: readonly string[]; block: readonly PlacedLine[] }>;
 
 /**
- * The writes of a send: rows and their subtrees taken to a section of a note
- * (the order of the writes, and what is taken back: `send`).
+ * The writes of a send: rows and their subtrees taken to a section of a note,
+ * or to its end (the order of the writes, and what is taken back: `send`).
  */
 export class SendWriter {
     constructor(
@@ -133,7 +104,8 @@ export class SendWriter {
     ) { }
 
     /**
-     * Send `rows` to the section `to` names of its note: each row with the
+     * Send `rows` to where `to.spot` says in its note, a section or the
+     * end: each row with the
      * note it stands in, in the order they are to land in — the order they
      * stand in, note by note — none in another's subtree.
      *
@@ -143,10 +115,11 @@ export class SendWriter {
      * hub's source mode fires it), and what that left of the row and its
      * subtree is what is sent, `==>` lines and all, to fire at its next
      * completion where it lands. The note gets the rows in their order: the
-     * first where `Placement.into` puts lines in the section, the heading
-     * made when the note has none (`Notes.sectionSpot`), each after
+     * first where `Notes.noteSpot` puts lines — where `Placement.into` puts
+     * them in the section, the heading made when the note has none, or where
+     * `Placement.end` puts lines appended to the note — each after
      * it just past the one before, as its sibling. A note with more than one
-     * heading by the name takes none of them (`headings`).
+     * heading by the section's name takes none of them (`headings`).
      *
      * The rows of the note itself are carried within it (`carryTo`), in the
      * note's one write. When they are all there is, that write is the whole
@@ -163,8 +136,8 @@ export class SendWriter {
      *    what goes to the note. Refused, nothing is written, and the refusal
      *    is told.
      * 2. The note is written: made of those rows, the values and its
-     *    heading (`Notes.createNote`), or written in one write, with the
-     *    values it does not say ({@link saidIn}) and its own rows carried. Refused,
+     *    heading (`Notes.createNote`, `Notes.noteWith`), or written in one
+     *    write, with its own rows carried. Refused,
      *    nothing is written anywhere, and the refusal is told.
      *
      *    A refusal of 1 or 2 is told as any write's is, through the channel
@@ -320,8 +293,8 @@ export class SendWriter {
     }
 
     /**
-     * Write the note `to`, one there is, in one write: the values it does
-     * not say, and the rows `items` makes of `own`, its own rows as their drafts
+     * Write the note `to`, one there is, in one write: the rows `items`
+     * makes of `own`, its own rows as their drafts
      * and fires leave them, carried, and every other one put. Or why it is
      * refused, told through `channel`: of the send's `subject`, the first
      * row's text, when the write refuses before it asks for a row of its own
@@ -353,24 +326,13 @@ export class SendWriter {
     }
 
     /**
-     * Inside the note's write: add the values it does not say
-     * ({@link saidIn}), the frontmatter's keys and then the root's lines
-     * at the root's head (`Placement.rootHead`: past the property lines
-     * there, or below a label above them), and put the rows `items` makes
-     * in the section, in their order (see {@link send}). Answers what the
-     * write leaves, or null when it is refused, the reason said through
-     * the session.
+     * Inside the note's write: put the rows `items` makes where `to.spot`
+     * says, in their order (see {@link send}). Into a note the send makes,
+     * the values first, as `Notes.noteWith` writes a note, and the rows
+     * where it answers. Answers what the write leaves, or null when it is
+     * refused, the reason said through the session.
      */
     private placeInNote(draft: LineDraft, session: WriteSession, items: readonly Item[], to: SendTo): Placed | null {
-        const said = saidIn(draft.lines);
-        const missing = to.values.filter(one => !said(one));
-        const keys = missing.filter(one => one.to === 'frontmatter');
-        if (keys.length > 0) {
-            const fmEnd = FrontmatterLineEditor.ensureBlock(draft);
-            FrontmatterLineEditor.applyUpdates(draft, fmEnd, Object.fromEntries(keys.map(one => [one.key, [...one.lines]])));
-        }
-        const root = missing.filter(one => one.to === 'root').flatMap(one => one.lines);
-        if (root.length > 0) draft.put(Placement.rootHead(draft.reading(), root[0]), Block.read(root));
         // Where each row's first line is, once put: the row itself when it
         // was carried, the line marked when it was put new.
         const heads: RowTarget[] = [];
@@ -387,12 +349,12 @@ export class SendWriter {
             }
             let spot: Spot;
             if (k === 0) {
-                const inSection = sectionSpot(draft, to.section, head);
-                if ('kind' in inSection) {
-                    session.refuse({ kind: 'headings', name: to.section.heading, count: inSection.count });
+                const first = to.create ? noteWith(draft, to.values, to.spot, head) : noteSpot(draft, to.spot, head);
+                if ('kind' in first) {
+                    session.refuse(first);
                     return null;
                 }
-                spot = inSection;
+                spot = first;
             } else {
                 const before = session.row(heads[k - 1]);
                 if (before === null) return null;

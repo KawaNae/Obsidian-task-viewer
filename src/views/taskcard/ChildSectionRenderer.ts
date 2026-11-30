@@ -1,7 +1,7 @@
 import { type App, type Component, setIcon } from 'obsidian';
 import { type TaskViewerSettings, isCompleteStatusChar } from '../../types';
-import type { IndexReads } from '../../services/core/TaskIndex';
 import type { ChildRenderItem } from './types';
+import type { CardRows } from './CardRows';
 import type { CheckboxWiring } from './CheckboxWiring';
 import { NotationUtils } from './NotationUtils';
 import { touchCard } from './CardHold';
@@ -13,7 +13,7 @@ export type ChildMenuCallback = (taskId: string, x: number, y: number) => void;
 
 function countChildCompletion(
     items: ChildRenderItem[],
-    index: Pick<IndexReads, 'getTask'>,
+    rows: Pick<CardRows, 'getTask'>,
     settings: TaskViewerSettings
 ): { completed: number; total: number } {
     let completed = 0;
@@ -21,7 +21,7 @@ function countChildCompletion(
     for (const item of items) {
         if (!item.isCheckbox || !item.handler) continue;
         total++;
-        const child = index.getTask(item.handler.taskId);
+        const child = rows.getTask(item.handler.taskId);
         if (child && isCompleteStatusChar(child.statusChar, settings.statusDefinitions)) {
             completed++;
         }
@@ -40,28 +40,35 @@ function countChildCompletion(
  * A section is drawn whole when its draw returns: the notation and the
  * checkboxes are laid on the markdown at once (`renderCardMarkdown`). What a
  * draw returns tells only when the late content is in (`LateContent`).
+ *
+ * The count of a collapsed section reads whether each child is done from
+ * the card's rows (`CardRows`), as its items were built from them.
+ *
+ * On a card nothing is done on (`RenderOptions.rows`), no checkbox is wired
+ * and no child's ⋯ is drawn.
  */
 export class ChildSectionRenderer {
     constructor(
         private app: App,
         private checkboxWiring: CheckboxWiring,
-        private index: Pick<IndexReads, 'getTask'>,
         private readonly onChildMenuClick: ChildMenuCallback,
     ) {}
 
     renderCollapsed(
         contentContainer: HTMLElement,
         items: ChildRenderItem[],
+        rows: Pick<CardRows, 'getTask'>,
         nameAt: (index: number) => string | undefined,
         expanded: ExpandedCards,
         keyOf: () => CardKey,
         filePath: string,
         component: Component,
         settings: TaskViewerSettings,
+        inert: boolean,
         parentStartDate?: string,
         warnIcon = ''
     ): LateContent {
-        const { completed, total } = countChildCompletion(items, this.index, settings);
+        const { completed, total } = countChildCompletion(items, rows, settings);
         const label = `${warnIcon}${completed}/${total}`;
         const wasExpanded = expanded.has(keyOf());
 
@@ -78,8 +85,8 @@ export class ChildSectionRenderer {
             childrenContainer.addClass('task-card__children--collapsed');
         }
 
-        const late = this.renderAndPostProcess(childrenContainer, items, nameAt, filePath, component, parentStartDate);
-        this.checkboxWiring.wireChildCheckboxes(childrenContainer, items, settings, nameAt);
+        const late = this.renderAndPostProcess(childrenContainer, items, nameAt, filePath, component, inert, parentStartDate);
+        if (!inert) this.checkboxWiring.wireChildCheckboxes(childrenContainer, items, settings, nameAt);
 
         toggle.addEventListener('click', (e) => {
             e.stopPropagation();
@@ -110,6 +117,7 @@ export class ChildSectionRenderer {
         filePath: string,
         component: Component,
         settings: TaskViewerSettings,
+        inert: boolean,
         parentStartDate?: string
     ): LateContent {
         const childTexts = items.map((item) => item.markdown);
@@ -117,8 +125,8 @@ export class ChildSectionRenderer {
         const late = renderCardMarkdown(this.app, fullText, contentContainer, filePath, component);
 
         // Parent checkbox occupies the first task-list-item, so child mapping starts at offset=1.
-        this.insertChildNotations(contentContainer, items, nameAt, parentStartDate, 1);
-        this.checkboxWiring.wireChildCheckboxesWithOffset(contentContainer, items, settings, 1, nameAt);
+        this.insertChildNotations(contentContainer, items, nameAt, inert, parentStartDate, 1);
+        if (!inert) this.checkboxWiring.wireChildCheckboxesWithOffset(contentContainer, items, settings, 1, nameAt);
         return late;
     }
 
@@ -128,11 +136,12 @@ export class ChildSectionRenderer {
         nameAt: (index: number) => string | undefined,
         filePath: string,
         component: Component,
+        inert: boolean,
         parentStartDate?: string
     ): LateContent {
         const markdown = items.map((item) => item.markdown).join('\n');
         const late = renderCardMarkdown(this.app, markdown, container, filePath, component);
-        this.insertChildNotations(container, items, nameAt, parentStartDate, 0);
+        this.insertChildNotations(container, items, nameAt, inert, parentStartDate, 0);
         this.markPropertyLines(container, items);
         return late;
     }
@@ -141,6 +150,7 @@ export class ChildSectionRenderer {
         container: HTMLElement,
         items: ChildRenderItem[],
         nameAt: (index: number) => string | undefined,
+        inert: boolean,
         parentStartDate?: string,
         checkboxOffset: number = 0
     ): void {
@@ -159,10 +169,11 @@ export class ChildSectionRenderer {
             const handler = item.handler;
             const isTask = handler && handler.type === 'task';
 
-            // For tasks: show ⋯ menu button
+            // For tasks: show ⋯ menu button, on a card things are done on
             // For items with notation: show notation text
             let el: HTMLElement;
             if (isTask) {
+                if (inert) continue;
                 const index = i;
                 el = this.createChildMenuButton(() => nameAt(index));
             } else if (item.notation) {

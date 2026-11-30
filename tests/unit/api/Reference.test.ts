@@ -52,6 +52,11 @@ describe('the references', () => {
         }
     });
 
+    it('cli: says where export-image checks its flags apart from the others', () => {
+        expect(CLI_REFERENCE).toMatch(/export-image lists its available flags\s+instead/);
+        expect(CLI_REFERENCE).toMatch(/export-image's keep-open[\s\S]*"keep-open=1"\) is read as\s+not given/);
+    });
+
     it('cli: spells a multi-word parameter in its notes as the flag', () => {
         const duplicate = CLI_REFERENCE.slice(CLI_REFERENCE.indexOf('\nduplicate\n'));
         expect(duplicate).toMatch(/Without day-offset/);
