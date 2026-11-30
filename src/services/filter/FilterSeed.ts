@@ -248,22 +248,26 @@ function oneOf<T>(possible: Possible<T>): T | undefined {
     return possible.kind === 'in' && possible.values.length === 1 ? possible.values[0] : undefined;
 }
 
-/**
- * The one value a custom property is given, as a line writes it: one alone,
- * or of one number or boolean and texts each a spelling of it (the number 3,
- * `"3"` and `"3.0"`, as `3` or `3.0` finds them), the number or the boolean.
- * A task holding it holds a value the field may hold, which a condition
- * finding one of these spellings unquoted finds too.
- */
+/** The one value a custom property is given, as a line writes it, where it is given one alone ({@link givenProperties}). */
 function onePropertyOf(possible: Possible<Property>): Property | undefined {
-    const one = oneOf(possible);
-    if (one || possible.kind !== 'in') return one;
+    const given = givenProperties(possible);
+    return given.length === 1 ? given[0] : undefined;
+}
+
+/**
+ * The values a custom property that may hold `possible` may be given, each
+ * as a line writes it: none where it may hold any but some. A text that
+ * spells a number or a boolean among them (`"3"` and `"3.0"` of the number
+ * 3, as `3` or `3.0` finds them) is that number or boolean: a task holding
+ * it holds a value the field may hold, which a condition finding one of
+ * these spellings unquoted finds too.
+ */
+export function givenProperties(possible: Possible<Property>): Property[] {
+    if (possible.kind !== 'in') return [];
     const scalars = possible.values.filter(v => v.value.type !== 'text' && v.value.type !== 'null');
-    if (scalars.length !== 1) return undefined;
-    const [scalar] = scalars;
-    const spells = ({ key, value }: Property): boolean =>
+    const spells = ({ key, value }: Property, scalar: Property): boolean =>
         value.type === 'text' && sameProperty({ key, value: PropertyMatch.query(value.text) }, scalar);
-    return possible.values.every(v => v === scalar || spells(v)) ? scalar : undefined;
+    return possible.values.filter(v => !scalars.some(scalar => v !== scalar && spells(v, scalar)));
 }
 
 const PROPERTY = 'prop:';
