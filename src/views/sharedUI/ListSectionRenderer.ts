@@ -1,6 +1,7 @@
 /**
  * Renders one saved list as a collapsible section: a header carrying its name,
- * task count and sort / filter / more buttons, plus a body of task cards.
+ * task count and create / sort / filter / more buttons, plus a body of task
+ * cards.
  *
  * `TaskListSections` builds every saved list with it: the pinned lists
  * stacked down the sidebar (`SidebarFrames`) and Kanban's cells on its
@@ -19,6 +20,7 @@
  */
 
 import { setIcon } from 'obsidian';
+import { t } from '../../i18n';
 import { hasConditions, type FilterState } from '../../services/filter/FilterTypes';
 import { hasSortRules, type SortState } from '../../services/sort/SortTypes';
 import { onFormEnter } from '../../modals/form/formEnter';
@@ -74,6 +76,8 @@ export interface ListSectionParams {
     sortState: SortState | undefined;
     /** Marks the filter button active. */
     filterState: FilterState | undefined;
+    /** Create a task of what the list shows (the "+" after the count). */
+    onCreateClick: (anchorEl: HTMLElement) => void;
     /** Text between the count and the buttons is view-specific; leave it out. */
     onSortClick: (anchorEl: HTMLElement) => void;
     onFilterClick: (anchorEl: HTMLElement) => void;
@@ -149,6 +153,14 @@ export function renderListSection(
         collapsed: params.collapsed,
         fill: (row) => {
             row.createSpan({ text: `(${params.taskCount})`, cls: classes.count });
+
+            // The list's act on what it shows comes first; the buttons that set the list itself follow.
+            const createBtn = makeHeaderButton(row, classes.button, 'plus');
+            createBtn.setAttribute('aria-label', t('pinnedList.createTask'));
+            createBtn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                params.onCreateClick(createBtn);
+            });
 
             const sortBtn = makeHeaderButton(row, classes.button, 'arrow-up-down');
             if (params.sortState && hasSortRules(params.sortState)) sortBtn.addClass('is-sorted');

@@ -7,6 +7,7 @@ import {
     type ListSectionParams,
 } from '../../../src/views/sharedUI/ListSectionRenderer';
 import { forgetMenus, menuShown } from '../../../src/interaction/menu/MenusOnScreen';
+import { t } from '../../../src/i18n';
 
 vi.mock('obsidian', async () => {
     const actual = await vi.importActual<Record<string, unknown>>('obsidian');
@@ -81,6 +82,8 @@ class FakeEl {
     }
     addClass(c: string): void { this.classes.add(c); }
     removeClass(c: string): void { this.classes.delete(c); }
+    readonly attrs = new Map<string, string>();
+    setAttribute(k: string, v: string): void { this.attrs.set(k, v); }
     addEventListener(type: string, cb: (e: FakeEvent) => void): void {
         const list = this.listeners.get(type) ?? [];
         list.push(cb);
@@ -136,7 +139,7 @@ const CLASSES: ListSectionClasses = {
 function render(overrides: Partial<ListSectionParams> = {}) {
     iconTargets.length = 0;
     const container = new FakeEl('div');
-    const calls = { collapsed: [] as boolean[], bodies: [] as boolean[], sort: 0, filter: 0, more: 0 };
+    const calls = { collapsed: [] as boolean[], bodies: [] as boolean[], create: 0, sort: 0, filter: 0, more: 0 };
     const params: ListSectionParams = {
         classes: CLASSES,
         name: 'Today',
@@ -144,6 +147,7 @@ function render(overrides: Partial<ListSectionParams> = {}) {
         collapsed: false,
         sortState: undefined,
         filterState: undefined,
+        onCreateClick: () => { calls.create++; },
         onSortClick: () => { calls.sort++; },
         onFilterClick: () => { calls.filter++; },
         onMoreClick: () => { calls.more++; },
@@ -237,8 +241,8 @@ describe('renderListSection header', () => {
         // inline-flex button, which is what these header buttons are.
         const { handle } = render();
         const buttons = handle.root.find('sec__header').children.filter(c => c.tag === 'button');
-        expect(buttons).toHaveLength(3);
-        expect(iconTargets.map(t => t.icon)).toEqual(['arrow-up-down', 'filter', 'more-horizontal']);
+        expect(buttons).toHaveLength(4);
+        expect(iconTargets.map(t => t.icon)).toEqual(['plus', 'arrow-up-down', 'filter', 'more-horizontal']);
         for (const target of iconTargets) {
             expect(buttons).not.toContain(target.el);
             expect(buttons).toContain(target.el.parentElement);
@@ -248,7 +252,7 @@ describe('renderListSection header', () => {
     it('marks the sort and filter buttons active only when they carry rules', () => {
         const plain = render();
         const header = plain.handle.root.find('sec__header');
-        const [sortBtn, filterBtn] = header.children.filter(c => c.tag === 'button');
+        const [, sortBtn, filterBtn] = header.children.filter(c => c.tag === 'button');
         expect(sortBtn.classes.has('is-sorted')).toBe(false);
         expect(filterBtn.classes.has('is-filtered')).toBe(false);
 
@@ -257,23 +261,31 @@ describe('renderListSection header', () => {
             filterState: { filters: [{ property: 'tag', operator: 'includes', value: ['x'] }], logic: 'and' },
         } as Partial<ListSectionParams>);
         const activeHeader = active.handle.root.find('sec__header');
-        const [aSort, aFilter] = activeHeader.children.filter(c => c.tag === 'button');
+        const [, aSort, aFilter] = activeHeader.children.filter(c => c.tag === 'button');
         expect(aSort.classes.has('is-sorted')).toBe(true);
         expect(aFilter.classes.has('is-filtered')).toBe(true);
     });
 
     it('reports button clicks with the button as the anchor', () => {
         const anchors: string[] = [];
-        const { handle } = render({
+        const { handle, calls } = render({
+            onCreateClick: (el) => anchors.push('create:' + (el as unknown as FakeEl).tag),
             onSortClick: (el) => anchors.push('sort:' + (el as unknown as FakeEl).tag),
             onFilterClick: (el) => anchors.push('filter:' + (el as unknown as FakeEl).tag),
             onMoreClick: (el) => anchors.push('more:' + (el as unknown as FakeEl).tag),
         });
         const buttons = handle.root.find('sec__header').children.filter(c => c.tag === 'button');
-        buttons[0].fire('click');
-        buttons[1].fire('click');
-        buttons[2].fire('click');
-        expect(anchors).toEqual(['sort:button', 'filter:button', 'more:button']);
+        for (const button of buttons) button.fire('click');
+        expect(anchors).toEqual(['create:button', 'sort:button', 'filter:button', 'more:button']);
+        expect(calls.collapsed).toEqual([]);
+    });
+
+    it('puts the create button right after the count, named for what it does', () => {
+        const { handle } = render();
+        const header = handle.root.find('sec__header');
+        const after = header.children[header.children.indexOf(handle.root.find('sec__count')) + 1];
+        expect(after.tag).toBe('button');
+        expect(after.attrs.get('aria-label')).toBe(t('pinnedList.createTask'));
     });
 });
 
