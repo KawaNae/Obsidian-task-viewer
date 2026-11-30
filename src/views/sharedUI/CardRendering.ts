@@ -2,8 +2,8 @@ import type { App, Component, HoverParent } from 'obsidian';
 import type { Task } from '../../types';
 import type { CreatePlace } from '../../services/data/CreatePlaces';
 import type { DraftOptions, DraftSeed, DraftWants } from '../../services/data/TaskDraft';
-import { compileFilter } from '../../services/filter/FilterExpr';
-import { TaskFilterEngine } from '../../services/filter/TaskFilterEngine';
+import { unmetOf } from '../../services/filter/FilterUnmet';
+import { conditionText } from '../customMenus/ConditionWords';
 import type { DraftWanted } from '../../modals/hub/DraftHost';
 import { t } from '../../i18n';
 import type { PluginContext } from '../../PluginContext';
@@ -163,14 +163,15 @@ const UNMET: Record<DraftWants['from'], string> = {
 
 /**
  * What a task made to meet `wants` is judged by: its filter, as the views
- * evaluate it (`TaskFilterEngine`, the plugin's context read at each
- * judgment, so a preset counts from now), and the warning of where it is
- * made from.
+ * evaluate it (`unmetOf`, the plugin's context read at each judgment, so a
+ * preset counts from now), the warning of where it is made from, and each
+ * condition in the filter menu's words (`conditionText`, the statuses as
+ * the settings name them at each judgment).
  */
 function wantedOf(wants: DraftWants, plugin: PluginContext): DraftWanted {
-    const expr = compileFilter(wants.filter);
     return {
-        fits: (task) => TaskFilterEngine.evaluate(task, expr, plugin.getTaskReadService().windowContext()),
+        unmet: (task) => unmetOf(task, wants.filter, plugin.getTaskReadService().windowContext()),
         why: t(UNMET[wants.from]),
+        words: (condition) => conditionText(condition, plugin.settings.statusDefinitions),
     };
 }

@@ -10,8 +10,7 @@ import type { DraftGiven, DraftSeed } from '../../../src/services/data/TaskDraft
 import { TaskUpdateBuilder } from '../../../src/modals/form/TaskUpdateBuilder';
 import type { FormIssue } from '../../../src/modals/form/FormIssue';
 import type { DraftWanted } from '../../../src/modals/hub/DraftHost';
-import { TaskFilterEngine } from '../../../src/services/filter/TaskFilterEngine';
-import { compileFilter } from '../../../src/services/filter/FilterExpr';
+import { unmetOf } from '../../../src/services/filter/FilterUnmet';
 import type { FilterCondition, FilterState } from '../../../src/services/filter/FilterTypes';
 import { cond, testContext } from '../helpers/filterContext';
 import { DEFAULT_SETTINGS } from '../../../src/types';
@@ -91,6 +90,8 @@ async function rig(given: DraftGiven, place: (p: CreatePlaces) => CreatePlace | 
         },
         /** The sentences above the create, in the order they stand. */
         line: () => foot.find('task-hub__create-says')!.children.map(child => child.text),
+        /** The items listed under the sentences above the create. */
+        items: () => foot.findAll('tv-form__issue-item').map(item => item.text),
         /** The draft's lines under its task, dedented. */
         lines: () => host.task().childLines.map(line => line.text.trim()),
     };
@@ -212,11 +213,15 @@ describe('the hub on a task not written yet, given values a place may give', () 
 
 describe('the hub on a task made to meet a filter', () => {
     const WANT = and(cond('color', 'includes', ['red']), cond('tag', 'includes', ['work']));
-    const wanted: DraftWanted = {
-        fits: (task) => TaskFilterEngine.evaluate(task, compileFilter(WANT), testContext()),
+    /** What a task made to meet `filter` is judged by, as `wantedOf` makes it, each condition said by its property. */
+    const wantedBy = (filter: FilterState): DraftWanted => ({
+        unmet: (task) => unmetOf(task, filter, testContext()),
         why: 'not shown',
-    };
-    const WARNING = [{ at: 'form', tone: 'warning', text: 'not shown' }];
+        words: (condition) => condition.property,
+    });
+    const wanted = wantedBy(WANT);
+    /** The warning, with the conditions not met listed under it. */
+    const warning = (...unmet: string[]) => [{ at: 'form', tone: 'warning', text: 'not shown', list: unmet.map(text => ({ text })) }];
 
     it('says nothing while the task meets it, as it opens and as the place answers', async () => {
         const r = await rig({ color: 'red', tags: ['work'] }, () => null, {}, wanted);
@@ -226,13 +231,25 @@ describe('the hub on a task made to meet a filter', () => {
         expect(r.form.filter.at(-1)).toEqual([]);
     });
 
-    it('warns while a field\'s change leaves it not met, and takes the warning back once it is met again', async () => {
+    it('warns while a field\'s change leaves it not met, the condition not met under it, and takes the warning back once it is met again', async () => {
         const r = await rig({ color: 'red', tags: ['work'] }, () => null, {}, wanted);
         await r.type('plain');
         await r.put(TaskUpdateBuilder.styleField(r.host.task(), 'color', 'green'));
-        expect(r.form.filter.at(-1)).toEqual(WARNING);
+        expect(r.form.filter.at(-1)).toEqual(warning('color'));
+        expect(r.items()).toEqual(['color']);
         await r.put(TaskUpdateBuilder.styleField(r.host.task(), 'color', 'red'));
         expect(r.form.filter.at(-1)).toEqual([]);
+        expect(r.items()).toEqual([]);
+    });
+
+    it('lists each condition not met, one fewer as a field\'s change meets one', async () => {
+        const r = await rig({}, () => null, {}, wanted);
+        await r.type('plain');
+        expect(r.form.filter.at(-1)).toEqual(warning('color', 'tag'));
+        expect(r.items()).toEqual(['color', 'tag']);
+        await r.put(TaskUpdateBuilder.styleField(r.host.task(), 'color', 'red'));
+        expect(r.form.filter.at(-1)).toEqual(warning('tag'));
+        expect(r.items()).toEqual(['tag']);
     });
 
     it('judges the task where the place puts it: what the note gives counts', async () => {
@@ -240,14 +257,12 @@ describe('the hub on a task made to meet a filter', () => {
         await r.type('red');
         expect(r.form.filter.at(-1)).toEqual([]);
         await r.type('blue');
-        expect(r.form.filter.at(-1)).toEqual(WARNING);
+        expect(r.form.filter.at(-1)).toEqual(warning('color'));
         expect(r.host.canCreate()).toBe(true);
     });
 
     it('says nothing until a note is chosen, the task not to be judged where it goes before; judges it once one is, and says nothing again once none is', async () => {
-        const IN_RED = and(cond('file', 'includes', ['red.md']));
-        const inRed: DraftWanted = { fits: (task) => TaskFilterEngine.evaluate(task, compileFilter(IN_RED), testContext()), why: 'not shown' };
-        const r = await rig({ tags: ['work'] }, () => null, {}, inRed);
+        const r = await rig({ tags: ['work'] }, () => null, {}, wantedBy(and(cond('file', 'includes', ['red.md']))));
         expect(r.form.filter.every(issues => issues.length === 0)).toBe(true);
         expect(r.line()).toEqual([t('modal.newTask.noNote')]);
         // A field's change while no note is chosen judges nothing either.
@@ -255,26 +270,25 @@ describe('the hub on a task made to meet a filter', () => {
         expect(r.form.filter.every(issues => issues.length === 0)).toBe(true);
 
         await r.type('blue');
-        expect(r.form.filter.at(-1)).toEqual(WARNING);
+        expect(r.form.filter.at(-1)).toEqual(warning('file'));
         await r.type('red');
         expect(r.form.filter.at(-1)).toEqual([]);
         await r.type('blue');
-        expect(r.form.filter.at(-1)).toEqual(WARNING);
+        expect(r.form.filter.at(-1)).toEqual(warning('file'));
         await r.type('');
         expect(r.form.filter.at(-1)).toEqual([]);
         expect(r.line()).toEqual([t('modal.newTask.noNote')]);
     });
 
     it('says the warning after where the task goes, however often it comes and goes', async () => {
-        const BLUE = and(cond('color', 'includes', ['blue']));
-        const blue: DraftWanted = { fits: (task) => TaskFilterEngine.evaluate(task, compileFilter(BLUE), testContext()), why: 'not shown' };
-        const r = await rig({}, () => ({ kind: 'note', note: { kind: 'path', path: 'red.md' }, spot: { heading: 'Tasks', level: 2, side: 'head' } }), {}, blue);
+        const r = await rig({}, () => ({ kind: 'note', note: { kind: 'path', path: 'red.md' }, spot: { heading: 'Tasks', level: 2, side: 'head' } }), {}, wantedBy(and(cond('color', 'includes', ['blue']))));
         const there = t('modal.newTask.toHead', { note: 'red.md', heading: 'Tasks' });
         expect(r.line()).toEqual([there, 'not shown']);
         await r.put(TaskUpdateBuilder.styleField(r.host.task(), 'color', 'blue'));
         expect(r.line()).toEqual([there]);
         await r.put(TaskUpdateBuilder.styleField(r.host.task(), 'color', 'green'));
         expect(r.line()).toEqual([there, 'not shown']);
+        expect(r.items()).toEqual(['color']);
     });
 });
 

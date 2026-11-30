@@ -52,15 +52,45 @@ describe('IssueBoard', () => {
         expect(runs).toEqual([]);
     });
 
-    it('puts the focus on an action\'s button drawn anew where the action says it takes it, and on none else', () => {
+    it('puts the focus on the button drawn anew for the issue whose button had it, whichever source changes, and on none else', () => {
         const f = form();
         const other = new FakeEl();
         other.focus();
         f.board.set('place', [{ at: 'endDate', tone: 'warning', text: '作ります', action: { label: '作成', run: () => { } } }]);
         expect(other.ownerDocument.activeElement).toBe(other);
 
-        f.board.set('place', [{ at: 'endDate', tone: 'warning', text: '作ります', action: { label: '作成中', focused: true, run: () => { } } }]);
+        f.fields.endDate.message.find('tv-form__issue-action')!.focus();
+        f.board.set('place', [{ at: 'endDate', tone: 'warning', text: '作ります', action: { label: '作成中', run: () => { } } }]);
+        const drawn = f.fields.endDate.message.find('tv-form__issue-action');
+        expect(other.ownerDocument.activeElement).toBe(drawn);
+
+        // Another source speaking draws every issue anew: the focus goes with it.
+        f.board.set('dates', [{ at: 'startDate', tone: 'error', text: '実在しない日付です。' }]);
         expect(other.ownerDocument.activeElement).toBe(f.fields.endDate.message.find('tv-form__issue-action'));
+        expect(other.ownerDocument.activeElement).not.toBe(drawn);
+
+        // An issue of another text has another button: the focus is not given to it.
+        const before = other.ownerDocument.activeElement;
+        f.board.set('place', [{ at: 'endDate', tone: 'warning', text: '別の文', action: { label: '作成', run: () => { } } }]);
+        expect(other.ownerDocument.activeElement).toBe(before);
+    });
+
+    it('lists what an issue is made of under its text, an item\'s own items under it', () => {
+        const f = form();
+        f.board.set('filter', [{
+            at: 'form', tone: 'warning', text: '表示されません',
+            list: [{ text: 'タグ #a を含む' }, { text: '次のどれか', list: [{ text: 'カラー が red' }, { text: 'カラー が blue' }] }],
+        }]);
+        expect(f.formEl.lines()).toEqual(['warning: 表示されません']);
+        const outer = f.formEl.find('tv-form__issue-list')!;
+        expect(outer.children.map(item => item.text)).toEqual(['タグ #a を含む', '次のどれか']);
+        expect(outer.children[1].find('tv-form__issue-list')!.children.map(item => item.text)).toEqual(['カラー が red', 'カラー が blue']);
+        expect(f.formEl.findAll('tv-form__issue-item').map(item => item.text)).toEqual(['タグ #a を含む', '次のどれか', 'カラー が red', 'カラー が blue']);
+
+        f.board.set('filter', [{ at: 'form', tone: 'warning', text: '表示されません', list: [{ text: 'タグ #a を含む' }] }]);
+        expect(f.formEl.findAll('tv-form__issue-item').map(item => item.text)).toEqual(['タグ #a を含む']);
+        f.board.set('filter', []);
+        expect(f.formEl.find('tv-form__issue-list')).toBeNull();
     });
 
     it('says an issue under its field and marks the field of an error', () => {

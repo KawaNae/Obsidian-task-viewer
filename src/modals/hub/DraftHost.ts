@@ -10,7 +10,9 @@ import { refusalNotice } from '../../services/core/RefusalClause';
 import { notWritten, refusalText, type WriteAnswer } from '../../services/operations/WriteAnswer';
 import { logError, logWarn } from '../../log/log';
 import type { CloseAnswer } from '../../views/sharedUI/CloseGate';
-import type { FormIssue, Tone } from '../form/FormIssue';
+import type { FormIssue, IssueItem, Tone } from '../form/FormIssue';
+import type { FilterCondition } from '../../services/filter/FilterTypes';
+import type { Unmet } from '../../services/filter/FilterUnmet';
 import { DestinationText } from '../noteops/DestinationText';
 import type { ShownPlace } from '../place/PlaceShown';
 import { toDisplayTask, type TaskLookup } from '../../services/display/DisplayTaskConverter';
@@ -37,13 +39,15 @@ export interface DraftHostDeps {
 }
 
 /**
- * What a task not written yet is made to meet (a list's conditions): whether
- * the task as it would be read once written meets it, and what is said above
- * the create while it does not.
+ * What a task not written yet is made to meet (a list's conditions): what of
+ * it the task as it would be read once written does not meet (`unmetOf`),
+ * none when it meets it; what is said above the create while it does not;
+ * and the sentence each condition it does not meet is said in under that.
  */
 export interface DraftWanted {
-    fits(task: DisplayTask): boolean;
+    unmet(task: DisplayTask): readonly Unmet[];
     readonly why: string;
+    words(condition: FilterCondition): string;
 }
 
 /**
@@ -121,7 +125,9 @@ export interface DraftWanted {
  * - A task made to meet something (`DraftWanted`: a list's conditions) is
  *   warned of above the create while, as it would be read once written
  *   where the place puts it, it does not meet it: the list would not show
- *   it. The create is offered all the same. It is asked as the place
+ *   it. Under the warning stand the conditions it does not meet, and a
+ *   choice none of whose branches it meets. The create is offered all the
+ *   same. It is asked as the place
  *   answers, a field's change is drawn and the source's text is taken in;
  *   while no place is read (the note field empty, a place not read yet),
  *   where the task would be read is not known, and nothing is said.
@@ -365,13 +371,14 @@ export class DraftHost implements PanelHost {
      * warning where it does not, nothing where it does. Asked each time the
      * draft or its place changes, as they are drawn. Until a place is read,
      * how the task would be read there is not known (its note, what it
-     * inherits): nothing is judged, and nothing said.
+     * inherits): nothing is judged, and nothing said. Under the warning
+     * stands what of it the task does not meet ({@link unmetItems}).
      */
     private judge(): void {
         const wanted = this.deps.wanted;
         if (!wanted || this.closed) return;
-        const unmet = this.read !== null && !wanted.fits(toDisplayTask(this.task(), this.deps.settings().startHour, this.cardRows()));
-        this.form?.sayFilter(unmet ? [{ at: 'form', tone: 'warning', text: wanted.why }] : []);
+        const unmet = this.read === null ? [] : wanted.unmet(toDisplayTask(this.task(), this.deps.settings().startHour, this.cardRows()));
+        this.form?.sayFilter(unmet.length === 0 ? [] : [{ at: 'form', tone: 'warning', text: wanted.why, list: unmetItems(unmet, wanted) }]);
     }
 
     /** Draw what was put and is not drawn yet, at once: the draw put off for it then draws nothing. */
@@ -736,6 +743,23 @@ function making(): Making {
     let end: (written: boolean) => void = () => { };
     const done = new Promise<boolean>(resolve => { end = resolve; });
     return { done, end, writing: false };
+}
+
+/**
+ * What of a filter a task does not meet, as the items under the warning:
+ * a condition by its sentence, a choice under "One of the following" with
+ * an item each of its branches, a branch of more than one condition under
+ * "All of the following".
+ */
+export function unmetItems(unmet: readonly Unmet[], wanted: Pick<DraftWanted, 'words'>): IssueItem[] {
+    return unmet.map((one): IssueItem => (one.kind === 'condition'
+        ? { text: wanted.words(one.condition) }
+        : {
+            text: t('modal.newTask.unmet.anyOf'),
+            list: one.branches.map(branch => (branch.length === 1
+                ? unmetItems(branch, wanted)[0]
+                : { text: t('modal.newTask.unmet.allOf'), list: unmetItems(branch, wanted) })),
+        }));
 }
 
 /** What is said above the create while what the place fields name, or the place moved to, could not be read. */

@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import realMoment from 'moment';
 import { Notice } from '../mocks/obsidian';
-import { DraftHost, noPlaceIssues, placeIssues, placeText } from '../../../src/modals/hub/DraftHost';
+import { DraftHost, noPlaceIssues, placeIssues, placeText, unmetItems } from '../../../src/modals/hub/DraftHost';
+import type { FilterCondition } from '../../../src/services/filter/FilterTypes';
 import type { HubForm } from '../../../src/modals/hub/HubHost';
 import { CreatePlaces, type CreatePlace, type PlaceFacts } from '../../../src/services/data/CreatePlaces';
 import type { NoteDestination, NoteRead, PlaceAnswer, PlaceFound, PlaceRead } from '../../../src/services/data/NotePlaces';
@@ -1167,5 +1168,22 @@ describe('placeText', () => {
         expect(at({ spot: 'end', heading: null, note: 'new' })).toEqual({ text: t('modal.newTask.toNewNoteEnd', note), tone: 'warning' });
         expect(at({ spot: 'end', heading: null, note: 'new', seed: 'daily' })).toEqual({ text: t('modal.newTask.toNewEnd', note), tone: 'info' });
         expect(at({ note: 'new' })).toEqual({ text: t('modal.newTask.toNewNote', { ...note, heading: 'Tasks' }), tone: 'warning' });
+    });
+});
+
+describe('unmetItems', () => {
+    const c = (tag: string): FilterCondition => ({ property: 'tag', operator: 'includes', value: [tag] });
+    const words = { words: (condition: FilterCondition) => (condition.property === 'tag' ? (condition.value ?? []).join() : '') };
+    it('lists a condition by its sentence, a choice under "One of the following", a branch of more than one condition under "All of the following"', () => {
+        expect(unmetItems([
+            { kind: 'condition', condition: c('a') },
+            { kind: 'anyOf', branches: [[{ kind: 'condition', condition: c('b') }], [{ kind: 'condition', condition: c('c') }, { kind: 'condition', condition: c('d') }]] },
+        ], words)).toEqual([
+            { text: 'a' },
+            {
+                text: t('modal.newTask.unmet.anyOf'),
+                list: [{ text: 'b' }, { text: t('modal.newTask.unmet.allOf'), list: [{ text: 'c' }, { text: 'd' }] }],
+            },
+        ]);
     });
 });

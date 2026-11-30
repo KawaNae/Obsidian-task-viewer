@@ -238,6 +238,16 @@ describe('CreateLine: a line the user hid shows again', () => {
         expect(l.el.hidden).toBe(false);
     });
 
+    it('not as the conditions listed under the warning change, the warning the same', () => {
+        const l = hidden();
+        const unmet = (...list: string[]) => [{ at: 'form' as const, tone: 'warning' as const, text: 'not shown', list: list.map(text => ({ text })) }];
+        l.created.say('filter', unmet('Tag includes #a', 'Color is red'));
+        l.created.say('filter', unmet('Tag includes #a'));
+        expect(l.el.hidden).toBe(true);
+        l.toggle.click();
+        expect(l.el.findAll('tv-form__issue-item').map(item => item.text)).toEqual(['Tag includes #a']);
+    });
+
     it('as what the place says changes, and as a write is refused, the row of every key there all along', () => {
         const l = hidden();
         l.created.say('place', [{ at: 'form', tone: 'error', text: 'not read' }]);
