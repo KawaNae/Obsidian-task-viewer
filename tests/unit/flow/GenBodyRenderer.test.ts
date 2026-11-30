@@ -299,17 +299,17 @@ describe('renderGenBody — the cells the command carries', () => {
         renderGenBody(parseGenBody(lines, 1, new Map(cells.map(([n, v]) => [n, v.type as StaticType]))),
             { ...ctx(), cells: new Map(cells) });
 
-    it('binds a cell with no section written at all', () => {
+    it('reaches a cell with no section written at all', () => {
         // 設計が先頭に置く形（1 行のカウンタ）。セクションが無い block でも
-        // 名前が束縛されていないと、この形は書けない。
-        const result = withCells(['- [ ] 第${n = n + 1}回'], [['n', { type: 'number', value: 3 }]]);
+        // セルに届かないと、この形は書けない。
+        const result = withCells(['- [ ] 第${state.n = state.n + 1}回'], [['n', { type: 'number', value: 3 }]]);
         expect(result).toMatchObject({ ok: true, parentText: '- [ ] 第4回' });
         expect(result.ok && result.cells.get('n')).toEqual({ type: 'number', value: 4 });
     });
 
     it('carries what the section wrote, not what the line started from', () => {
         const result = withCells(
-            ['<js>', 'n = n + 10', '</js>', '- [ ] 第${n}回'],
+            ['<js>', 'state.n = state.n + 10', '</js>', '- [ ] 第${state.n}回'],
             [['n', { type: 'number', value: 3 }]]);
         expect(result).toMatchObject({ ok: true, parentText: '- [ ] 第13回' });
         expect(result.ok && result.cells.get('n')).toEqual({ type: 'number', value: 13 });
@@ -329,27 +329,117 @@ describe('renderGenBody — the cells the command carries', () => {
         expect(result.ok && [...result.cells.keys()]).toEqual(['n']);
     });
 
-    it('keeps the cell when a declaration in the section hides it', () => {
-        // 隠すこと自体は書けてしまう（診断は checker が出す）。隠された
-        // まま書き戻しが影の値を拾うと、行に出ない状態が動くことになる。
-        const result = withCells(
-            ['<js>', 'let n = 100', 'n = n + 1', '</js>', '- [ ] 第${n}回'],
-            [['n', { type: 'number', value: 3 }]]);
-        expect(result).toMatchObject({ ok: true, parentText: '- [ ] 第101回' });
-        expect(result.ok && result.cells.get('n')).toEqual({ type: 'number', value: 3 });
-    });
-
     it('lets a value of another type land in a cell, for the planner to refuse', () => {
         // 実行は止めない。印字できるかどうかは書き戻しの直前で 1 回だけ見る。
         const result = withCells(
-            ['<js>', 'n = [1, 2]', '</js>', '- [ ] 週報'],
+            ['<js>', 'state.n = [1, 2]', '</js>', '- [ ] 週報'],
             [['n', { type: 'number', value: 3 }]]);
         expect(result.ok && result.cells.get('n')?.type).toBe('array');
     });
 
-    it('says an assignment means nothing when the command declares no cell', () => {
-        const result = render(['- [ ] 第${n = n + 1}回']);
-        expect(result.ok).toBe(false);
-        expect(!result.ok && result.error.message).toContain('generation block');
+    it('writes nothing into the store it was handed', () => {
+        // 失敗した発火は状態を動かさない。それを守るのは、持ち帰った値を
+        // ok を見てから読む呼び出し側で、渡した表が書き換わっていては守れない。
+        const handed = new Map<string, Value>([['n', { type: 'number', value: 3 }]]);
+        const result = renderGenBody(
+            parseGenBody(['- [ ] 第${state.n = state.n + 1}回'], 1, new Map([['n', 'number' as StaticType]])),
+            { ...ctx(), cells: handed });
+        expect(result.ok && result.cells.get('n')).toEqual({ type: 'number', value: 4 });
+        expect(handed.get('n')).toEqual({ type: 'number', value: 3 });
+    });
+});
+
+describe('renderGenBody — a name in scope and a cell of the same name', () => {
+    /**
+     * What the editor says of the block, and what the render makes of it.
+     *
+     * Both read the same lines against the same cells, so a block the checker
+     * passes has to render and one it refuses has to fail: the planner fires
+     * on the checker's word, and a render that answered otherwise would write
+     * a value the editor never warned about.
+     */
+    const scene = (lines: string[], cells: [string, Value][] = [['n', { type: 'number', value: 1 }]]) => {
+        const body = parseGenBody(lines, 1, new Map(cells.map(([n, v]) => [n, v.type as StaticType])));
+        const errors = body.diagnostics.filter(d => d.severity === 'error').map(d => d.code);
+        const result = renderGenBody(body, { ...ctx(), cells: new Map(cells) });
+        return {
+            errors,
+            line: result.ok ? result.parentText : null,
+            cell: result.ok ? result.cells.get('n') : undefined,
+            failed: result.ok ? null : result.error.code,
+        };
+    };
+    const num = (value: number): Value => ({ type: 'number', value });
+
+    it('reads the declaration as n and the cell as state.n', () => {
+        expect(scene(['<js>', 'let n = 5', '</js>', '- [ ] ${n} ${state.n}']))
+            .toEqual({ errors: [], line: '- [ ] 5 1', cell: num(1), failed: null });
+    });
+
+    it('writes state.n to the cell beside a declaration of n', () => {
+        expect(scene(['<js>', 'let n = 5', 'state.n = 9', '</js>', '- [ ] ${n} ${state.n}']))
+            .toEqual({ errors: [], line: '- [ ] 5 9', cell: num(9), failed: null });
+    });
+
+    it('works the same with a declaration of another name', () => {
+        expect(scene(['<js>', 'let m = 5', 'state.n += 1', '</js>', '- [ ] ${m} ${state.n}']))
+            .toEqual({ errors: [], line: '- [ ] 5 2', cell: num(2), failed: null });
+    });
+
+    it('writes the cell beside a const of its name', () => {
+        expect(scene(['<js>', 'const n = 5', 'state.n += 1', '</js>', '- [ ] ${n} ${state.n}']))
+            .toEqual({ errors: [], line: '- [ ] 5 2', cell: num(2), failed: null });
+    });
+
+    it('reads the cell beside a function of its name', () => {
+        expect(scene(['<js>', 'const n = x => x * 10', '</js>', '- [ ] ${n(3)} ${state.n}']))
+            .toEqual({ errors: [], line: '- [ ] 30 1', cell: num(1), failed: null });
+    });
+
+    it('reaches the cell from inside a block that declares n', () => {
+        expect(scene(['<js>', 'if (true) {', '    let n = 5', '    state.n = 7', '}', '</js>', '- [ ] ${state.n}']))
+            .toEqual({ errors: [], line: '- [ ] 7', cell: num(7), failed: null });
+        expect(scene(['<js>', 'let k = 0', 'if (true) {', '    let n = 5', '    k = state.n', '}', '</js>', '- [ ] ${k} ${state.n}']))
+            .toEqual({ errors: [], line: '- [ ] 1 1', cell: num(1), failed: null });
+    });
+
+    it('writes the cell from a loop whose variable is n', () => {
+        expect(scene(['<js>', 'for (const n of [7]) {', '    state.n = n', '}', '</js>', '- [ ] ${state.n}']))
+            .toEqual({ errors: [], line: '- [ ] 7', cell: num(7), failed: null });
+    });
+
+    it('reads the cell inside a function whose parameter is n', () => {
+        expect(scene(['- [ ] ${[7].map(n => n * 10 + state.n).join("")}']))
+            .toEqual({ errors: [], line: '- [ ] 71', cell: num(1), failed: null });
+        expect(scene(['<js>', 'const f = n => n * 10 + state.n', '</js>', '- [ ] ${f(7)}']))
+            .toEqual({ errors: [], line: '- [ ] 71', cell: num(1), failed: null });
+    });
+
+    it('does not read a cell through a bare name', () => {
+        expect(scene(['- [ ] ${n}']))
+            .toEqual({ errors: ['expr.cell-needs-state'], line: null, cell: undefined, failed: 'eval.unbound-name' });
+        expect(scene(['<js>', 'let k = n', '</js>', '- [ ] ${k}']))
+            .toEqual({ errors: ['expr.cell-needs-state'], line: null, cell: undefined, failed: 'eval.unbound-name' });
+    });
+
+    it('says an assignment means nothing with neither a cell nor a section', () => {
+        // 書ける scope が無い所の代入。セルの無いコマンドの本文行がこれに当たる。
+        expect(scene(['- [ ] ${n = 1}'], []))
+            .toEqual({ errors: ['stmt.assign-undeclared'], line: null, cell: undefined, failed: 'eval.assign-not-here' });
+    });
+
+    it('refuses a cell the command does not declare, beside a declaration of its name', () => {
+        expect(scene(['- [ ] ${state.x}']))
+            .toEqual({ errors: ['expr.unknown-cell'], line: null, cell: undefined, failed: 'eval.unknown-cell' });
+        expect(scene(['<js>', 'let x = 0', 'state.x = 1', '</js>', '- [ ] ${x}']))
+            .toEqual({ errors: ['expr.unknown-cell'], line: null, cell: undefined, failed: 'eval.unknown-cell' });
+    });
+
+    it('refuses a cell when the command declares none', () => {
+        expect(scene(['- [ ] 第${state.n = state.n + 1}回'], []))
+            .toEqual({
+                errors: ['expr.no-cells-declared', 'expr.no-cells-declared'],
+                line: null, cell: undefined, failed: 'eval.unknown-cell',
+            });
     });
 });

@@ -68,17 +68,6 @@ export interface GenBody {
     children: GenLine[];
     /** The leading js section, or null when the block is body only. */
     js: GenJsSection | null;
-    /**
-     * What is in scope where the body lines are read: the section's top-level
-     * declarations over the cells the command carries.
-     *
-     * The same value the interpolations were checked against, kept rather than
-     * dropped because it is also the only correct answer to which names still
-     * mean what the command says they mean. A declaration in the section
-     * overwrites a cell here and a declaration inside a block does not, which
-     * is the rule itself rather than a second reading of it.
-     */
-    bindings: Bindings;
     diagnostics: LocatedDiagnostic[];
 }
 
@@ -139,7 +128,6 @@ export function parseGenBody(body: string[], firstLine: number, cells?: GenCellT
             parent: null,
             children: [],
             js: null,
-            bindings: NO_BINDINGS,
             diagnostics: [{
                 ...nestingOverflow(e, { start: 0, end: (body[0] ?? '').length }),
                 line: firstLine,
@@ -242,8 +230,8 @@ function readGenBody(body: string[], firstLine: number, cells?: GenCellTypes): G
         });
     }
 
-    const bindings = checkBody(js, jsBroken, lines, diagnostics, cells);
-    return classify(lines, js, bindings, diagnostics);
+    checkBody(js, jsBroken, lines, diagnostics, cells);
+    return classify(lines, js, diagnostics);
 }
 
 /** The opening tag replaced by as much blank space as it took up. */
@@ -378,10 +366,10 @@ export type GenCellTypes = ReadonlyMap<string, StaticType>;
  * The cells as the checker sees them: reachable through `state`, and nowhere
  * in scope.
  *
- * They used to be declared as ordinary locals, which is what made a section's
- * `let n = 1` able to hide one — legal, useless, and worth a warning of its
- * own. Reached through a namespace instead, there is nothing to hide: a name
- * in scope and a cell are not the same kind of thing any more.
+ * A name in scope and a cell are not the same kind of thing, so a section's
+ * `let n = 1` has nothing to hide: `state.n` is still the cell. The render
+ * holds them the same way, the cells in a store of their own beside the
+ * scope chain.
  */
 function cellBindings(cells: GenCellTypes | undefined): Bindings {
     if (!cells?.size) return NO_BINDINGS;
@@ -405,9 +393,9 @@ function checkBody(
     lines: GenLine[],
     diagnostics: LocatedDiagnostic[],
     cells?: GenCellTypes
-): Bindings {
+): void {
     const outer = cellBindings(cells);
-    if (jsBroken) return outer;
+    if (jsBroken) return;
     const sectionDiagnostics: Diagnostic[] = [];
     const bindings = js
         ? checkProgram(js.program, FLOW_TYPE_ENV, sectionDiagnostics, outer)
@@ -425,7 +413,6 @@ function checkBody(
             for (const d of found) diagnostics.push({ ...d, line: line.line });
         }
     }
-    return bindings;
 }
 
 /**
@@ -444,7 +431,6 @@ export function isSpliceLine(line: GenLine): boolean {
 function classify(
     lines: GenLine[],
     js: GenJsSection | null,
-    bindings: Bindings,
     diagnostics: LocatedDiagnostic[]
 ): GenBody {
     const roots = lines.filter(l => l.depth === 0 && !isSpliceLine(l));
@@ -507,7 +493,6 @@ function classify(
         parent,
         children,
         js,
-        bindings,
         diagnostics,
     };
 }

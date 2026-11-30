@@ -74,12 +74,14 @@ export interface EvalContext extends EvalRuntime {
      */
     scope?: Scope;
     /**
-     * The state cells of the command being fired, as the planner made them.
+     * The state cells of the command being fired, the store `state.n` reads
+     * and writes.
      *
-     * Read where the block is rendered, which turns them into a scope the body
-     * can write to. Carried on the context because that is the only channel
-     * into the render, and left off everything else because a flow clause
-     * cannot reach a cell.
+     * Kept apart from `scope`: a cell is not a name in scope, so no
+     * declaration can stand in front of it. The render puts its own copy here
+     * for the block to write to. Carried on the context because that is the
+     * only channel into the render, and left off everything else because a
+     * flow clause cannot reach a cell.
      */
     cells?: CellStore;
     /**
@@ -97,15 +99,17 @@ export function evalExpr(expr: Expr, ctx: EvalContext): Value {
             return expr.value;
 
         case 'assign': {
-            if (!ctx.scope) {
+            if (!expr.via && !ctx.scope) {
                 throw new EvalError('eval.assign-not-here',
                     'An assignment only means something inside a generation block', expr.span);
             }
-            const current = expr.op === '=' ? null : lookupVar(expr.name, ctx, expr.nameSpan);
+            const current = expr.op === '=' ? null
+                : expr.via ? readCell(expr.name, ctx, expr.nameSpan) : lookupVar(expr.name, ctx, expr.nameSpan);
             const written = expr.op === '='
                 ? evalExpr(expr.value, ctx)
                 : applyAddSub(expr.op === '+=' ? '+' : '-', current!, evalExpr(expr.value, ctx), expr.span);
-            ctx.scope.assign(expr.name, written, expr.nameSpan);
+            if (expr.via) writeCell(expr.name, written, ctx, expr.nameSpan);
+            else ctx.scope!.assign(expr.name, written, expr.nameSpan);
             // An assignment is an expression and yields what it wrote, which
             // is what makes `${n = n + 1}` splice the new value.
             return written;
@@ -164,7 +168,7 @@ export function evalExpr(expr: Expr, ctx: EvalContext): Value {
         }
 
         case 'var':
-            return lookupVar(expr.name, ctx, expr.span);
+            return expr.via ? readCell(expr.name, ctx, expr.span) : lookupVar(expr.name, ctx, expr.span);
 
         case 'array': {
             const items: Value[] = [];
@@ -265,6 +269,36 @@ function lookupVar(name: string, ctx: EvalContext, span: Span): Value {
         throw new EvalError('eval.unbound-name', `'${name}' is not bound here`, span, { name });
     }
     return v;
+}
+
+/**
+ * `state.n` read: the cell, from the command's store and nowhere else.
+ *
+ * A cell is not a name in scope, which is what the checker holds too: it
+ * resolves `state.n` against the command's cells and never against the
+ * declarations. Reading it from the store rather than from the scope chain is
+ * what keeps a section's `let n`, a loop's `n` or a parameter `n` from
+ * answering in its place.
+ */
+function readCell(name: string, ctx: EvalContext, span: Span): Value {
+    const v = ctx.cells?.get(name);
+    if (v === undefined) throw unknownCell(name, span);
+    return v;
+}
+
+/** `state.n = ...`: written to the cell the command declared, or refused. */
+function writeCell(name: string, value: Value, ctx: EvalContext, span: Span): void {
+    if (!ctx.cells?.has(name)) throw unknownCell(name, span);
+    ctx.cells.set(name, value);
+}
+
+/**
+ * A cell the store does not hold. The checker names it while the block is
+ * written; reaching it here means the block ran without that check, or
+ * outside a generation block, where no command's cells are at hand.
+ */
+function unknownCell(name: string, span: Span): EvalError {
+    return new EvalError('eval.unknown-cell', `No cell called '${name}' is at hand here`, span, { name });
 }
 
 /**

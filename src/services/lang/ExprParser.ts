@@ -60,7 +60,7 @@ export const REFUSED_EXPR_KEYWORDS: ReadonlySet<string> = new Set(Object.keys(RE
  *
  * 'stmt' is the js section: everything 'block' reads, plus arrow functions
  * with a block body. Assignments are read in both non-flow profiles — a
- * `${n += 1}` in the body is the shape the cells design exists for.
+ * `${state.n += 1}` in the body is the shape the cells design exists for.
  */
 export type ParseProfile = 'flow' | 'block' | 'stmt';
 

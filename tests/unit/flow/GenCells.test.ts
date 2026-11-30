@@ -208,6 +208,27 @@ describe('a cell travels from one generation to the next', () => {
     });
 });
 
+describe('a name the block declares is not the cell of that name', () => {
+    const LINE = '- [x] r @2026-08-17 ==> every mon state(n: 1) use("b")';
+    const fireWith = (js: string[], body: string) =>
+        fire(LINE, { b: block('b', ['<js>', ...js, '</js>', body]) });
+
+    it('reads the declaration as n and leaves the cell as it was', async () => {
+        const written = await fireWith(['let n = 5'], '- [ ] ${n} ${state.n}');
+        expect(written.head).toBe('- [ ] 5 1 ==> every mon state(n: 1) use("b")');
+    });
+
+    it('writes state.n to the cell and not to the declaration', async () => {
+        const written = await fireWith(['let n = 5', 'state.n = 9'], '- [ ] ${n} ${state.n}');
+        expect(written.head).toBe('- [ ] 5 9 ==> every mon state(n: 9) use("b")');
+    });
+
+    it('works the same with a declaration of another name', async () => {
+        const written = await fireWith(['let m = 5', 'state.n += 1'], '- [ ] ${m} ${state.n}');
+        expect(written.head).toBe('- [ ] 5 2 ==> every mon state(n: 2) use("b")');
+    });
+});
+
 describe('the state ends with the command', () => {
     it('gives the last instance its body and no cell', async () => {
         // x1 の発火でもブロックは評価され、本文は書かれる。消えるのは状態
