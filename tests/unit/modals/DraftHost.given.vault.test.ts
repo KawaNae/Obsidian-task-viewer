@@ -15,6 +15,9 @@ import { compileFilter } from '../../../src/services/filter/FilterExpr';
 import type { FilterCondition, FilterState } from '../../../src/services/filter/FilterTypes';
 import { cond, testContext } from '../helpers/filterContext';
 import { DEFAULT_SETTINGS } from '../../../src/types';
+import { CreateLine } from '../../../src/modals/hub/CreateLine';
+import { t } from '../../../src/i18n';
+import { FocusDoc, asEl } from '../helpers/focusDom';
 import { openLiveVault, type VaultSession } from '../helpers/vaultSession';
 
 vi.mock('obsidian', async () => {
@@ -47,15 +50,19 @@ async function rig(given: DraftGiven, place: (p: CreatePlaces) => CreatePlace | 
     const places = new CreatePlaces(session.app, session.ops, () => DEFAULT_SETTINGS, (id) => session.index.getTask(id));
     const notePlaces = new NotePlaces(session.app, () => DEFAULT_SETTINGS);
     const { host, fields: opens } = draftHostOf(session.app, place(places), seed, { places, notePlaces, settings: () => DEFAULT_SETTINGS }, { given, ...(wanted && { wanted }) });
+    // The line above the create the form says them in, as the hub's form does.
+    const foot = new FocusDoc().root();
+    const createLine = new CreateLine(asEl(foot), () => { });
+    createLine.offer('Create');
     const form: HubForm & { place: (readonly FormIssue<never>[])[]; filter: (readonly FormIssue<never>[])[] } = {
         place: [],
         filter: [],
         refresh: () => { },
         showShut: () => { },
         sayPut: () => { },
-        sayWrite: () => { },
-        sayPlace(issues) { this.place.push(issues); },
-        sayFilter(issues) { this.filter.push(issues); },
+        sayWrite: (refusal) => { createLine.say('write', refusal === null ? [] : [{ at: 'form', tone: 'error', text: refusal }]); },
+        sayPlace(issues) { this.place.push(issues); createLine.say('place', issues); },
+        sayFilter(issues) { this.filter.push(issues); createLine.say('filter', issues); },
         showDraft: () => { },
         write: () => { host.create(); },
         putTyped: () => true,
@@ -80,6 +87,8 @@ async function rig(given: DraftGiven, place: (p: CreatePlaces) => CreatePlace | 
             fields.fieldsChanged({ note: typed(note), heading: 'Tasks' });
             await settle();
         },
+        /** The sentences above the create, in the order they stand. */
+        line: () => foot.find('task-hub__create-says')!.children.map(child => child.text),
         /** The draft's lines under its task, dedented. */
         lines: () => host.task().childLines.map(line => line.text.trim()),
     };
@@ -181,6 +190,7 @@ describe('the hub on a task made to meet a filter', () => {
 
     it('warns while a field\'s change leaves it not met, and takes the warning back once it is met again', async () => {
         const r = await rig({ color: 'red', tags: ['work'] }, () => null, {}, wanted);
+        await r.type('plain');
         await r.put(TaskUpdateBuilder.styleField(r.host.task(), 'color', 'green'));
         expect(r.form.filter.at(-1)).toEqual(WARNING);
         await r.put(TaskUpdateBuilder.styleField(r.host.task(), 'color', 'red'));
@@ -189,12 +199,32 @@ describe('the hub on a task made to meet a filter', () => {
 
     it('judges the task where the place puts it: what the note gives counts', async () => {
         const r = await rig({ tags: ['work'] }, () => null, {}, wanted);
-        expect(r.form.filter.at(-1)).toEqual(WARNING);
         await r.type('red');
         expect(r.form.filter.at(-1)).toEqual([]);
         await r.type('blue');
         expect(r.form.filter.at(-1)).toEqual(WARNING);
         expect(r.host.canCreate()).toBe(true);
+    });
+
+    it('says nothing until a note is chosen, the task not to be judged where it goes before; judges it once one is, and says nothing again once none is', async () => {
+        const IN_RED = and(cond('file', 'includes', ['red.md']));
+        const inRed: DraftWanted = { fits: (task) => TaskFilterEngine.evaluate(task, compileFilter(IN_RED), testContext()), why: 'not shown' };
+        const r = await rig({ tags: ['work'] }, () => null, {}, inRed);
+        expect(r.form.filter.every(issues => issues.length === 0)).toBe(true);
+        expect(r.line()).toEqual([t('modal.newTask.noNote')]);
+        // A field's change while no note is chosen judges nothing either.
+        await r.put(TaskUpdateBuilder.styleField(r.host.task(), 'color', 'green'));
+        expect(r.form.filter.every(issues => issues.length === 0)).toBe(true);
+
+        await r.type('blue');
+        expect(r.form.filter.at(-1)).toEqual(WARNING);
+        await r.type('red');
+        expect(r.form.filter.at(-1)).toEqual([]);
+        await r.type('blue');
+        expect(r.form.filter.at(-1)).toEqual(WARNING);
+        await r.type('');
+        expect(r.form.filter.at(-1)).toEqual([]);
+        expect(r.line()).toEqual([t('modal.newTask.noNote')]);
     });
 });
 
