@@ -1,5 +1,6 @@
 import type { DragContext, PointerRouter } from './DragStrategy';
 import { DragSession } from './DragSession';
+import { HANDLE_GRIP_CLASS } from './constants';
 
 /**
  * View が直接保持する drag 系の facade。どの面のドラッグにも共通の殻で、
@@ -108,7 +109,7 @@ export class DragHandler<C extends DragContext> {
      */
     private onTouchStart(e: TouchEvent): void {
         const target = e.target as HTMLElement;
-        if (target.closest('.task-card__handle-btn')) {
+        if (target.closest(`.${HANDLE_GRIP_CLASS}`)) {
             e.stopPropagation();
             // WebKit/Blink finalize the scroll-gesture decision at touchstart;
             // dynamic touchAction='none' in pointerdown arrives too late.
