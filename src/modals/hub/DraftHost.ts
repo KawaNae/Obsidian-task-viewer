@@ -118,9 +118,10 @@ export interface DraftWanted {
  * - A task made to meet something (`DraftWanted`: a list's conditions) is
  *   warned of above the create while, as it would be read once written
  *   where the place puts it, it does not meet it: the list would not show
- *   it. The create is offered all the same. It is asked as the hub opens,
- *   and as the place answers, a field's change is drawn and the source's
- *   text is taken in.
+ *   it. The create is offered all the same. It is asked as the place
+ *   answers, a field's change is drawn and the source's text is taken in;
+ *   while no place is read (the note field empty, a place not read yet),
+ *   where the task would be read is not known, and nothing is said.
  * - While the fields or the place are being read, the create looks as it
  *   did, so it does not flicker at each key typed.
  * - A create is under way from its press until it is written or found not
@@ -359,13 +360,15 @@ export class DraftHost implements PanelHost {
      * Say above the create whether the task, as it would be read once
      * written where the place puts it, meets what it is made to meet: a
      * warning where it does not, nothing where it does. Asked each time the
-     * draft or its place changes, as they are drawn.
+     * draft or its place changes, as they are drawn. Until a place is read,
+     * how the task would be read there is not known (its note, what it
+     * inherits): nothing is judged, and nothing said.
      */
     private judge(): void {
         const wanted = this.deps.wanted;
         if (!wanted || this.closed) return;
-        const fits = wanted.fits(toDisplayTask(this.task(), this.deps.settings().startHour, this.cardRows()));
-        this.form?.sayFilter(fits ? [] : [{ at: 'form', tone: 'warning', text: wanted.why }]);
+        const unmet = this.read !== null && !wanted.fits(toDisplayTask(this.task(), this.deps.settings().startHour, this.cardRows()));
+        this.form?.sayFilter(unmet ? [{ at: 'form', tone: 'warning', text: wanted.why }] : []);
     }
 
     /** Draw what was put and is not drawn yet, at once: the draw put off for it then draws nothing. */
@@ -553,7 +556,6 @@ export class DraftHost implements PanelHost {
         this.panel = panel;
         if (this.place?.kind === 'childOf') void this.lookUp();
         else if (!this.place) this.form?.sayPlace(noPlaceIssues(NO_NOTE));
-        this.judge();
     }
 
     /** The place fields are being read: their answer is waited for. Nothing is taken while a write is under way. */
