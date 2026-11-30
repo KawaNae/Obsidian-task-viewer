@@ -24,3 +24,10 @@ export const TRANSIENT_DRAG_CLASSES = [
     'is-drag-source-dimmed',
     'is-drag-source-faint',
 ] as const;
+
+/**
+ * The class of the grip inside a card's handle (`HandleRenderer`): a press on it
+ * starts a drag. The drag's touchstart, the routers (`grabAt`) and the
+ * selection's background tap all read a press on a handle by it.
+ */
+export const HANDLE_GRIP_CLASS = 'task-card__handle-btn';

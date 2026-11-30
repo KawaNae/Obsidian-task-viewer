@@ -1,6 +1,6 @@
 import type { DateDragContext, DragStrategy, PointerRouter } from './DragStrategy';
 import type { DragSession } from './DragSession';
-import { heldBy } from '../../views/taskcard/CardHold';
+import { grabAt, startsDrag } from './CardGrab';
 import { TimelineMoveGesture } from './strategies/timeline/TimelineMoveGesture';
 import { TimelineResizeGesture } from './strategies/timeline/TimelineResizeGesture';
 import { GridMoveGesture } from './strategies/grid/GridMoveGesture';
@@ -28,6 +28,7 @@ export class DateDragRouter implements PointerRouter {
      * 帰結は次のいずれか:
      *   - サイドバーの枠の中 / 解決不能 → 何もしない (early return)
      *   - card 本体 (handle 以外) → context.onTaskClick(taskId) で selection
+     *   - 読み取り専用のタスクの handle → 何もしない
      *   - resize/move handle → DragSession.start で Strategy 起動
      */
     handle(e: PointerEvent): void {
@@ -38,30 +39,19 @@ export class DateDragRouter implements PointerRouter {
         // ここで早期 return しないと main grid の同 id カードに .is-selected が漏れる。
         if (target.closest('.tv-sidebar__frames')) return;
 
-        const handle = target.closest('.task-card__handle-btn') as HTMLElement | null;
-        const isFromHandle = handle !== null;
+        const grab = grabAt(target, this.context.index);
+        if (!grab) return;
 
-        // The task is the one the card was last drawn from, read now from its
-        // hold: a card (with the handles in it) is kept across readings that
-        // rename the task (`CardHold`).
-        const taskEl = target.closest('.task-card') as HTMLElement | null;
-        const taskId = taskEl ? (heldBy(taskEl)?.name ?? null) : null;
-
-        if (!taskEl || !taskId) return;
-
-        const task = this.context.index.getTask(taskId);
-        if (!task) return;
-        if (task.isReadOnly && isFromHandle) return;
-
-        // Non-handle click: select the card. Detail modal is opened via
-        // double-click (TaskCardRenderer), never single click.
-        if (!isFromHandle) {
-            this.context.onTaskClick(taskId);
+        // Non-handle click: select the card, a read-only task's too. Detail
+        // modal is opened via double-click (TaskCardRenderer), never single click.
+        if (!grab.handle) {
+            this.context.onTaskClick(grab.name);
             return;
         }
+        if (!startsDrag(grab)) return;
 
-        const gesture = this.pickGesture(target, taskEl);
-        this.session.start(gesture, e, task, taskEl);
+        const gesture = this.pickGesture(target, grab.card);
+        this.session.start(gesture, e, grab.task, grab.card);
         e.preventDefault();
     }
 

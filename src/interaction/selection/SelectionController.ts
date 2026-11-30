@@ -1,5 +1,6 @@
 import type { IndexReads } from '../../services/core/TaskIndex';
 import type { SelectionHost } from './SelectionHost';
+import { HANDLE_GRIP_CLASS } from '../drag/constants';
 
 /**
  * View 横断の selection lifecycle を集約する controller。
@@ -52,7 +53,7 @@ export class SelectionController {
 
     private readonly onContainerClick = (e: PointerEvent): void => {
         const target = e.target as HTMLElement;
-        if (target.closest('.task-card__handle-btn')) return;
+        if (target.closest(`.${HANDLE_GRIP_CLASS}`)) return;
         if (!target.closest('.task-card')) {
             if (this.handleManager.getSelectedTaskId()) {
                 this.handleManager.selectTask(null);
