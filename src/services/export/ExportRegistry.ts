@@ -33,23 +33,17 @@ const EXPORT_DESCRIPTORS: Record<ExportableViewType, ViewExportDescriptor> = {
             overflowParents: '.schedule-view, .schedule-view__body-scroll',
         },
     },
+    // The board alone, every card of every column: each column's body is
+    // grown to its cards, and the board, which scrolls across, to its columns.
     'kanban-view': {
-        containerSelector: '.kanban-view',
+        containerSelector: '.kanban-board',
         spec: {
-            scrollAreas: ['.kanban-view__grid-host', '.kanban-view__cell-body'],
-            overflowParents: '.kanban-view, .kanban-view__grid-host',
+            scrollAreas: ['.kanban-board__column-body'],
+            overflowParents: '.kanban-board',
             extraExpand: (container, restoreFns) => {
-                const cells = Array.from(container.querySelectorAll<HTMLElement>('.kanban-view__cell'));
-                for (const cell of cells) {
-                    const origOverflow = cell.style.overflow;
-                    const origMinHeight = cell.style.minHeight;
-                    cell.style.overflow = 'visible';
-                    cell.style.minHeight = 'auto';
-                    restoreFns.push(() => {
-                        cell.style.overflow = origOverflow;
-                        cell.style.minHeight = origMinHeight;
-                    });
-                }
+                const origWidth = container.style.width;
+                container.style.width = `${container.scrollWidth}px`;
+                restoreFns.push(() => { container.style.width = origWidth; });
             },
         },
     },
