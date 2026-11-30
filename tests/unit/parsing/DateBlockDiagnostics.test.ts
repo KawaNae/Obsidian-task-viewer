@@ -96,4 +96,13 @@ describe('dateBlockDiagnostics', () => {
         expect(diags[0].code).toBe('parse-error');
         expect(cut(line, diags[0].span)).toBe('2026-02-30T10:00');
     });
+
+    it('flags a due of a time alone as an error on the due segment', () => {
+        const line = '- [ ] foo @2026-10-12>>17:00';
+        const diags = dateBlockDiagnostics(line, DEFAULTS);
+        expect(diags).toHaveLength(1);
+        expect(diags[0].severity).toBe('error');
+        expect(diags[0].code).toBe('parse-error');
+        expect(cut(line, diags[0].span)).toBe('17:00');
+    });
 });

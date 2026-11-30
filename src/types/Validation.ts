@@ -8,7 +8,7 @@
  */
 export type DateTimeRule =
     | 'cross-midnight' | 'same-day-inversion' | 'end-before-start'
-    | 'end-time-without-start' | 'due-without-date';
+    | 'end-time-without-start';
 
 /** Lang/flow diagnostic codes (Diagnostic.code): namespaced by layer. */
 export type DiagnosticCode = `${'flow' | 'lex' | 'expr' | 'type'}.${string}`;
