@@ -1,5 +1,5 @@
 import type { FilterState } from './FilterTypes';
-import { hasConditions } from './FilterTypes';
+import { allOf, hasConditions } from './FilterTypes';
 import type { SortState } from '../sort/SortTypes';
 import type { PinnedListDefinition, ViewTemplate } from '../../types';
 import type { ConfigIssue } from '../viewConfig/ViewConfigSchema';
@@ -23,7 +23,7 @@ export type TemplateQuery =
 
 /**
  * The one answer to "which tasks does this pinned list show": the lists of
- * Calendar and Timeline and Kanban's cells (`TaskListSections`), and a filter
+ * Calendar's and Timeline's sidebar (`TaskListSections`), and a filter
  * file the API and the CLI are handed (`FilterFileLoader`) all ask here.
  */
 export class PinnedListQuery {
@@ -34,7 +34,7 @@ export class PinnedListQuery {
      */
     static resolve(list: PinnedListDefinition, viewFilter: FilterState | undefined): ListQuery {
         const filter = list.applyViewFilter && viewFilter
-            ? both(list.filterState, viewFilter)
+            ? allOf(list.filterState, viewFilter)
             : list.filterState;
         return list.sortState ? { filter, sort: list.sortState } : { filter };
     }
@@ -79,11 +79,4 @@ export class PinnedListQuery {
         if (viewFilter && hasConditions(viewFilter)) return { query: { filter: viewFilter } };
         return { error: `Template has no filter: ${path}` };
     }
-}
-
-/** The tasks both filters pass; a filter with no condition is left out. */
-function both(a: FilterState, b: FilterState): FilterState {
-    if (!hasConditions(b)) return a;
-    if (!hasConditions(a)) return b;
-    return { filters: [a, b], logic: 'and' };
 }

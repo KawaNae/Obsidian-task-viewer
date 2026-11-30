@@ -26,8 +26,9 @@ import { hasConditions } from '../filter/FilterTypes';
 import { FilterSerializer, filterIssueText, type FilterRead } from '../filter/FilterSerializer';
 import { SortSerializer, sortIssueText } from '../sort/SortSerializer';
 import { unicodeBtoa, unicodeAtob } from '../../utils/base64';
-import { listFrame, type MarkdownFrame, type PinnedListDefinition, type SidebarFrame, type AstronomyDisplay } from '../../types';
+import { listFrame, type MarkdownFrame, type PinnedListDefinition, type SidebarFrame, type AstronomyDisplay, type BoardColumn, type BoardColumnLook, type BoardConfig } from '../../types';
 import { frameTarget } from '../data/MarkdownFrames';
+import { boardFieldDef, readBoardField } from '../board/BoardFields';
 import { newListId, newMarkdownFrameId } from './ListIds';
 
 interface FieldOptions {
@@ -262,6 +263,24 @@ export const F = {
     },
 
     /**
+     * A board (`BoardConfig`): its field, its columns in order, the other
+     * column and whether a card names its value. A field of a kind not known
+     * here is reported, and the board is not read. A column whose value the
+     * field cannot have, or one a column before it has, is skipped and
+     * reported; a sort is read as a list's is, what it drops reported.
+     */
+    board(key: string, opts: FieldOptions = {}): ConfigField<BoardConfig> {
+        return {
+            key,
+            legacyKeys: opts.legacyKeys,
+            parse: (raw, report) => parseBoard(raw, report),
+            serialize: (value) => value ? serializeBoard(value) : undefined,
+            toUriParam: (value) => encodeBase64Json(serializeBoard(value)),
+            fromUriParam: (raw, report) => parseBoard(tryDecodeBase64Json(raw), report),
+        };
+    },
+
+    /**
      * Partial<AstronomyDisplay>. Only known overlay keys (see ASTRONOMY_KEYS)
      * are accepted; everything else is dropped. Empty objects are omitted.
      */
@@ -333,8 +352,8 @@ export const T = {
     },
 
     /**
-     * Which of a view's sections are collapsed (the frames of a sidebar,
-     * Kanban's cells), by id. Only `true` entries are kept.
+     * Which of a view's sections are collapsed (the frames of a sidebar),
+     * by id. Only `true` entries are kept.
      *
      * An older layout names each list `<legacyPrefix>::<id>` (the
      * view's name, put on to keep views apart that never shared the map);
@@ -385,7 +404,7 @@ export const T = {
     },
 };
 
-// ── Internal helpers (sidebarFrames / grid) ──
+// ── Internal helpers (sidebarFrames / board) ──
 
 function serializeFrame(frame: SidebarFrame): Record<string, unknown> {
     switch (frame.kind) {
@@ -491,10 +510,6 @@ function parseMarkdownFrame(obj: Record<string, unknown>, report?: ReportIssue):
     return { kind: 'markdown', id: stored ?? newMarkdownFrameId(), link };
 }
 
-function parsePinnedLists(raw: unknown[], report?: ReportIssue): PinnedListDefinition[] {
-    return parseEntries(raw, obj => parsePinnedList(obj, report));
-}
-
 /** The saved list `obj` holds, or undefined when it has no name or no filter. */
 function parsePinnedList(obj: Record<string, unknown>, report?: ReportIssue): PinnedListDefinition | undefined {
     const name = typeof obj.name === 'string' ? obj.name : '';
@@ -539,8 +554,68 @@ function parseGrid(raw: unknown[], report?: ReportIssue): PinnedListDefinition[]
     const grid: PinnedListDefinition[][] = [];
     for (const row of raw) {
         if (!Array.isArray(row)) continue;
-        const parsedRow = parsePinnedLists(row, report);
+        const parsedRow = parseEntries(row, obj => parsePinnedList(obj, report));
         if (parsedRow.length > 0) grid.push(parsedRow);
     }
     return grid;
+}
+
+/** The board `raw` holds, or undefined when it is no object or its field is not known. */
+function parseBoard(raw: unknown, report?: ReportIssue): BoardConfig | undefined {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+    const obj = raw as Record<string, unknown>;
+    const field = readBoardField(obj.field);
+    if (!field) {
+        const kind = (obj.field as Record<string, unknown> | undefined)?.kind;
+        report?.(`field: ${typeof kind === 'string' ? `kind "${kind}" is not known` : 'missing'}`);
+        return undefined;
+    }
+    const def = boardFieldDef(field);
+    const columns: BoardColumn[] = [];
+    (Array.isArray(obj.columns) ? obj.columns : []).forEach((entry: unknown, i: number) => {
+        if (!entry || typeof entry !== 'object') return;
+        const { value } = entry as Record<string, unknown>;
+        const where = `columns[${i}]`;
+        if (typeof value !== 'string' || !def.takes(value)) {
+            report?.(`${where}: ${JSON.stringify(value) ?? 'no value'} is not a value of ${field.kind}`);
+            return;
+        }
+        if (columns.some(c => c.value === value)) {
+            report?.(`${where}: "${value}" is a column already`);
+            return;
+        }
+        columns.push({ value, ...parseColumnLook(entry as Record<string, unknown>, `column "${value}" `, report) });
+    });
+    const other = obj.other && typeof obj.other === 'object'
+        ? parseColumnLook(obj.other as Record<string, unknown>, 'other column ', report)
+        : {};
+    return { field, columns, other, showValueName: obj.showValueName === true };
+}
+
+/** How a column `obj` holds looks; only what it says is set. */
+function parseColumnLook(obj: Record<string, unknown>, where: string, report?: ReportIssue): BoardColumnLook {
+    const look: BoardColumnLook = {};
+    if (obj.hidden === true) look.hidden = true;
+    if (obj.sortState && typeof obj.sortState === 'object') {
+        const sort = SortSerializer.parse(obj.sortState);
+        for (const issue of sort.issues) report?.(`${where}sort ${sortIssueText(issue)}`);
+        look.sortState = sort.state;
+    }
+    return look;
+}
+
+function serializeBoard(board: BoardConfig): Record<string, unknown> {
+    return {
+        field: { kind: board.field.kind },
+        columns: board.columns.map(c => ({ value: c.value, ...serializeColumnLook(c) })),
+        other: serializeColumnLook(board.other),
+        showValueName: board.showValueName,
+    };
+}
+
+function serializeColumnLook(look: BoardColumnLook): Record<string, unknown> {
+    const out: Record<string, unknown> = {};
+    if (look.hidden) out.hidden = true;
+    if (look.sortState) out.sortState = SortSerializer.toJSON(look.sortState);
+    return out;
 }

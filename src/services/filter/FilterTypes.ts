@@ -243,6 +243,13 @@ export function hasConditions(state: FilterState): boolean {
     return state.filters.some(child => isFilterCondition(child) || hasConditions(child));
 }
 
+/** The tasks both filters pass; a filter with no condition is left out. */
+export function allOf(a: FilterState, b: FilterState): FilterState {
+    if (!hasConditions(b)) return a;
+    if (!hasConditions(a)) return b;
+    return { filters: [a, b], logic: 'and' };
+}
+
 // ── Constants ──
 
 /** The operators each property takes, in the order the menu lists them; the first is a new row's. */

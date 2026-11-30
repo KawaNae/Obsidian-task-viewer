@@ -1,7 +1,7 @@
 /**
- * Configuration a view persists: what its saved lists and the frames of its
- * sidebar hold, what a card's top-right corner says, and what a saved view
- * template carries.
+ * Configuration a view persists: what its saved lists, the frames of its
+ * sidebar and its board hold, what a card's top-right corner says, and what
+ * a saved view template carries.
  *
  * A view's own state does not live here — it is the config and transient
  * fields of the view's schema, held by the view (`views/base/ViewStore.ts`).
@@ -26,9 +26,41 @@ export interface PinnedListDefinition {
 }
 
 /**
+ * What a board splits its tasks by: a field of a task, each of whose values
+ * is a column. The status is the one field there is; another is one more
+ * member here and its definition (`services/board/BoardFields.ts`).
+ */
+export type BoardField = { kind: 'status' };
+
+/** How a column of a board looks: hidden or shown, and the order of its cards. */
+export interface BoardColumnLook {
+    hidden?: boolean;
+    sortState?: SortState;
+}
+
+/** A column of a board: the tasks whose field has `value`. */
+export interface BoardColumn extends BoardColumnLook {
+    value: string;
+}
+
+/**
+ * A board of columns, one value of `field` each, in their order. Which
+ * tasks it is handed is not its own: its host gives it a filter (Kanban:
+ * the toolbar's). A task whose value no column has, a hidden column aside,
+ * is in the other column, which closes the board. A hidden column, the
+ * other one too, shows nowhere.
+ */
+export interface BoardConfig {
+    field: BoardField;
+    columns: BoardColumn[];
+    other: BoardColumnLook;
+    /** Whether a card says its value's name at its top right. */
+    showValueName: boolean;
+}
+
+/**
  * A frame of the sidebar of Timeline and Calendar that shows a saved list:
- * the list's definition itself, marked with its kind. Kanban's cells are
- * lists, not frames, and hold the bare definition.
+ * the list's definition itself, marked with its kind.
  */
 export interface ListFrame extends PinnedListDefinition {
     kind: 'list';
