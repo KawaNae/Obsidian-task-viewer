@@ -36,6 +36,8 @@ Obsidian CLI から本プラグインのタスクデータにアクセスでき�
 | `format` | 出力形式: `json`, `tsv`, `jsonl` | `json` |
 | `output-fields` | 出力フィールド（カンマ区切り。[出力フィールド](#出力フィールド)） | `id` |
 
+`format` は `list`、`today`、`get`、`tasks-for-date-range` が受けます。`output-fields` は、これらと `create`、`update` が受けます。`create` と `update` は書いたタスクを `{ "task": { … } }` の JSON で返し、`format` を受けません。渡すと、ほかの知らないフラグと同じくエラーになります。ほかのコマンドは、どちらも受けません。
+
 ## タスク ID
 
 `id` と `parent-id` に渡す ID、出力の `id`、`parentId`、`childIds` は、Public API と同じ形です（[api.md の「タスク ID」](api.md#タスク-id)）。
@@ -152,6 +154,8 @@ obsidian obsidian-task-viewer:create file=DailyNotes/2026-03-15.md content="Meet
 
 **日時の形式:** `YYYY-MM-DD`, `YYYY-MM-DDTHH:mm`, `YYYY-MM-DD HH:mm`, `HH:mm`（[値の書き方](#値の書き方)）。`due=17:00` のような時刻だけの締切は `due must include a date` のエラーです
 
+**戻り値:** `{ "task": { "id": "abc123", ... } }`（`output-fields` で選んだフィールド）
+
 ### update — タスク更新
 
 ```bash
@@ -169,6 +173,8 @@ obsidian obsidian-task-viewer:update id=abc123 start=none  # フィールドを�
 | `end` | | 新しい終了日時（`none` でクリア） |
 | `due` | | 新しい締切（時刻は日付の後にだけ付けられる。`none` でクリア） |
 | `status` | | 新しいステータス（`none` で未完了に戻す） |
+
+**戻り値:** create と同じです。
 
 ### delete — タスク削除
 
@@ -398,7 +404,7 @@ obsidian obsidian-task-viewer:help
 { "total": 2, "truncated": false, "limit": 100, "count": 2, "tasks": [{ "id": "abc", "content": "Meeting", ... }] }
 ```
 
-`total` は `limit` を当てる前の件数、`limit` は当てた件数（`limit=all` なら `null`）です。`get`、`create`、`update` は1件のタスクを `{ "id": "abc", ... }` で返します。
+`total` は `limit` を当てる前の件数、`limit` は当てた件数（`limit=all` なら `null`）です。`get` は1件のタスクを `{ "id": "abc", ... }` で返し、`create` と `update` は `{ "task": { "id": "abc", ... } }` で返します。
 
 **tsv**:
 ```

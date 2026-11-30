@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { validateCliParams } from '../../../src/cli/CliParamValidator';
 import { toCliFlags, toCliName, LIST_SCHEMA, DUPLICATE_SCHEMA, INSERT_CHILD_TASK_SCHEMA } from '../../../src/api/OperationSchemas';
 
-const LIST_FLAGS = toCliFlags(LIST_SCHEMA, { output: true });
+const LIST_FLAGS = toCliFlags(LIST_SCHEMA, { output: 'formatted' });
 
 function errorOf(result: string | null): string {
     expect(result).not.toBe(null);
