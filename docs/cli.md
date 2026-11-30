@@ -50,7 +50,7 @@ Obsidian CLI から本プラグインのタスクデータにアクセスでき�
 
 ## コマンド一覧
 
-### list — タスク一覧
+### list：タスク一覧
 
 フィルタ・ソート・ページネーション付きでタスクを取得します。
 
@@ -96,7 +96,7 @@ obsidian obsidian-task-viewer:list tag=work format=json output-fields=content,st
 
 **ソート可能プロパティ:** `content`, `due`, `startDate`, `endDate`, `file`, `status`, `tag`（比べる値は [api.md の ApiSortRule](api.md#list--today)。`due` は受け継いだ締切で時刻も比べ、`startDate` と `endDate` は期間の開始と終了の瞬間を比べます）
 
-### today — 本日のタスク
+### today：本日のタスク
 
 visual-date を考慮し、本日アクティブなタスク（日をまたぐタスクを含む）を取得します。`list date=today` と同じで、`list` のフラグを `date`、`from`、`to` のほかは全て受けます。`date`、`from`、`to` を渡すと、窓が2つになるのでエラーです。
 
@@ -123,7 +123,7 @@ obsidian obsidian-task-viewer:today tag=work
 | `sort` | ソートルール |
 | `limit` | 最大件数（デフォルト: json は 100、tsv と jsonl は all。0=件数のみ, all=無制限） |
 
-### get — 単一タスク取得
+### get：単一タスク取得
 
 ```bash
 obsidian obsidian-task-viewer:get id="DailyNotes/2026-03-15.md#^review" output-fields=content,status,startDate,due
@@ -136,7 +136,7 @@ obsidian obsidian-task-viewer:get id="DailyNotes/2026-03-15.md#^review" output-f
 
 `start-hour` を渡すと、その日の境目で `effective*` を出します。`@2026-10-04` は `start-hour=0` で `effectiveStartTime` `00:00`、`effectiveEndDate` `2026-10-05`、`effectiveEndTime` `00:00` です。
 
-### create — タスク作成
+### create：タスク作成
 
 ```bash
 obsidian obsidian-task-viewer:create file=DailyNotes/2026-03-15.md content="Meeting" start="2026-03-15T14:00" end="15:00"
@@ -156,7 +156,7 @@ obsidian obsidian-task-viewer:create file=DailyNotes/2026-03-15.md content="Meet
 
 **戻り値:** `{ "task": { "id": "DailyNotes/2026-03-15.md#^review", ... } }`（`output-fields` で選んだフィールド）
 
-### update — タスク更新
+### update：タスク更新
 
 ```bash
 obsidian obsidian-task-viewer:update id="DailyNotes/2026-03-15.md#^review" status=x
@@ -176,7 +176,7 @@ obsidian obsidian-task-viewer:update id="DailyNotes/2026-03-15.md#^review" start
 
 **戻り値:** create と同じです。
 
-### delete — タスク削除
+### delete：タスク削除
 
 ```bash
 obsidian obsidian-task-viewer:delete id="DailyNotes/2026-03-15.md#^review"
@@ -188,7 +188,7 @@ obsidian obsidian-task-viewer:delete id="DailyNotes/2026-03-15.md#^review"
 
 **戻り値:** `{ "deleted": "DailyNotes/2026-03-15.md#^review" }`
 
-### duplicate — タスク複製
+### duplicate：タスク複製
 
 `day-offset` が複写を並べる軸を決め、`count` が本数を決めます。
 
@@ -217,7 +217,7 @@ obsidian obsidian-task-viewer:duplicate id="DailyNotes/2026-03-15.md#^review" da
 
 **戻り値:** `{ "duplicated": "DailyNotes/2026-03-15.md#^review" }`
 
-### tasks-for-date-range — 日付範囲のタスク取得
+### tasks-for-date-range：日付範囲のタスク取得
 
 `list` に `from` と `to` を渡すのと同じで、`from` と `to` が必須なことだけが違います。単純フィルタフラグと `filter-file` は、窓と「かつ」で重なります。
 
@@ -248,7 +248,7 @@ obsidian obsidian-task-viewer:tasks-for-date-range from=2026-03-01 to=2026-03-31
 | `sort` | | ソートルール |
 | `limit` | | 最大件数（デフォルト: json は 100、tsv と jsonl は all。0=件数のみ, all=無制限） |
 
-### categorized-tasks-for-date-range — 日付範囲のタスク（分類済み）
+### categorized-tasks-for-date-range：日付範囲のタスク（分類済み）
 
 日付範囲のタスクを日付ごとに allDay / timed に分類して返します。日付への所属は、startHour を考慮した visual な日付（タイムラインの表示と同じ基準）で判定されます。締切のみのタスクは締切を終了とみなした期間を持ち、日付の締切は allDay、時刻付きの締切は timed に入ります。タスクは tasks-for-date-range と同じ条件で集め、窓の visual な日ごとに並べます。`start-hour` を渡すと、日の境目もその値で分けます。
 
@@ -276,7 +276,7 @@ obsidian obsidian-task-viewer:categorized-tasks-for-date-range from=2026-03-01 t
 
 **戻り値:** `{ "2026-03-01": { "allDay": [...], "timed": [...] }, ... }`
 
-### export-image — ビューを画像として保存
+### export-image：ビューを画像として保存
 
 Timeline / Calendar / Schedule / Kanban ビューを PNG として書き出します。`view=` は既に開いているビューをそのまま書き出し、`template=` またはビュー設定フラグ（`days-to-show` など）を1つでも渡すと一時的なビューを作って書き出します。
 
@@ -321,7 +321,7 @@ vault 相対のフォルダは vault を通して書くので、ファイルシ�
 
 `resolvedAnchor` はビューが見た日（追従していれば今日）、`renderedRange` は描いた範囲です。どちらも、書き出したビューが自分で報告できる場合だけ含まれます（Timeline/Calendar/Schedule。Kanban には日付レンジの概念が無いため含まれません）。値は実際に描画された範囲そのものです。Calendar の `renderedRange` は暦月ではなく、実際のグリッドが描く週開始揃えの42日ぶんです。`anchor-date` 等を渡さず既に開いているビューをそのまま書き出す場合も、開いているビューが実際に表示している範囲がそのまま返ります。
 
-### insert-child-task — 子タスク挿入
+### insert-child-task：子タスク挿入
 
 親タスクの最初の子として `- [ ] <content>` を挿入します。
 
@@ -336,7 +336,7 @@ obsidian obsidian-task-viewer:insert-child-task parent-id="DailyNotes/2026-03-15
 
 **戻り値:** `{ "parentId": "DailyNotes/2026-03-15.md#^review" }`
 
-### get-start-hour — startHour設定値取得
+### get-start-hour：startHour設定値取得
 
 ```bash
 obsidian obsidian-task-viewer:get-start-hour
@@ -346,7 +346,7 @@ obsidian obsidian-task-viewer:get-start-hour
 
 設定の値を返します。問い合わせごとの上書きは、各コマンドの `start-hour` で行い、この値は変わりません。
 
-### help — CLI リファレンス
+### help：CLI リファレンス
 
 ```bash
 obsidian obsidian-task-viewer:help
