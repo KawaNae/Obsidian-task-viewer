@@ -425,7 +425,7 @@ Merge rules: style is the row's own where it says one, a value or none (null), e
 - フィルタ（`TaskValues.property`）、API の `property=`、カード右上の `prop.<key>` は、キーを区別せずに照合する。`property=area:lab` は `Area:: lab` に当たる。フィルタのキーの候補（`FilterValueCollector.collectPropertyKeys`）は1つのプロパティを1つにまとめ、最も多く書かれた綴り、同数なら先に出た綴りで出す
 - 書き込みは、タスクの行（`ChildPropertyLineEditor`）も frontmatter（`FrontmatterLineEditor.findKeyRange`、`valueRange`、`hasKey`）も、キーを区別せずに行を探し、既にある行のキーの綴りを保つ。新しく足す行は、渡されたキーの綴りで書く。ハブは、タスクが書いているキーの綴りか、受け継いだ値なら受け継いだキーの綴りで書く
 - 入力では、ハブの新しいキー（`PropertyKeyInput`）と設定のキー（`ScopeKeyInput`）を、プロパティ行がキーを読む規則（「プロパティ行」）と同じ規則で読む。空のキーと、`:`、`[`、`]`、`` ` `` を含むキーは、どちらも `PropertyKey.charsNotIn` が答える文字を挙げて拒む。行に書いて読み返せないキーを、欄が受けないためである
-    - ハブの新しいキーは、さらに予約したキーを大文字と小文字によらず拒む
+    - ハブの新しいキーは、さらに、予約したキー（大文字と小文字によらない）、箇条書きの記号か `#` `>` で始まるキー、フェンスを開くキー、タスクが既に行を持つキーを拒む
     - 設定のキーは、さらに予約したキーとほかの設定のキーを、大文字と小文字だけの違いでも拒む。読み込んだ設定がこれに当たれば、設定のキーは既定に戻る
 
 ### 継承と値のない値
@@ -933,7 +933,7 @@ Merge rules: style is the row's own where it says one, a value or none (null), e
 
 ### Task type matrix
 
-The plugin recognizes eight task types internally.
+These names are this document's names for the forms of `@start>end>due`; the code holds no task type.
 
 | Type | Syntax example | start | end | due |
 |------|---------------|-------|-----|----------|
@@ -953,13 +953,14 @@ All times are relative to the configured `startHour` (default 5 → visual day `
 A task's dates are read two ways (`utils/TaskDates.ts`): the dates the note states (`statedDates`, `DisplayTask.stated`), and the time the task occupies, `[startMs, endMs)`, with the moment it is due (`resolveSpan`, `DisplayTask.span` and `dueMs`). `toDisplayTask()` (in `services/display/DisplayTaskConverter.ts`) puts both on the display copy, and the in-place duplicate asks `resolveSpan` for the slot a task fills.
 Parse-layer date inheritance is via `cascadeContext` (set by `NoteTasks`, consumed by `DisplayTaskConverter`).
 
-#### 1. Timed tasks (S-Timed / E-Timed / SD-Timed / ED-Timed)
+#### 1. Timed tasks (S-Timed / SD-Timed)
 
-At least one side has an explicit time, and only one side (start or end) is specified.
+Only the start is specified, with a time.
 
 - **Display**: Timeline lane, 1 h fixed duration
-- **Inference**: reverse time on the missing side (startTime + 1 h → endTime, or endTime − 1 h → startTime)
-- Examples: `@2026-03-09T10:00`, `@>2026-03-09T11:00`, `@2026-03-09T10:00>>due`
+- **Inference**: the end is an hour after the start time
+- Examples: `@2026-03-09T10:00`, `@2026-03-09T10:00>>due`
+- An end time with no start time (`@>2026-03-09T11:00`) is rule 4's error and is not drawn; `resolveSpan` reads it as the hour before the end, for the API's `includeInvalid`
 
 #### 2. All-day tasks (S-All / E-All / SD-All / ED-All)
 
@@ -1067,13 +1068,13 @@ The base answers every patch in one place:
 | holds a field of the schema (config or transient) | The layout is saved (`requestSaveLayout`), except for the workspace's own state (`setState`) |
 | holds `customName` | The tab's header is retitled |
 
-`getState` and `setState` go through the codec: `setState` lays the config over the schema's defaults (REPLACE: a field the state lacks goes back to its default) and puts the transient fields it could read. Where the view is (the schema's `anchorKey` and `anchorOffsetKeys`: `date`, and Calendar's `weekOffset`) is set whole: a state that names one of them clears the others it lacks (`ViewConfigCodec.transientOfState`), so a URI's `date=` over a Calendar moved by weeks shows that day's month grid. Obsidian opens a view and hands it its state afterwards, and may hand it a state again (a URI opened over it); `onReady` runs once both have happened.
+`getState` and `setState` go through the codec: `setState` lays the config over the schema's defaults (REPLACE: a field the state lacks goes back to its default) and puts the transient fields it could read. Where the view is (the schema's `anchorKey` and `anchorOffsetKeys`: `date`, and Calendar's and MiniCalendar's `weekOffset`) is set whole: a state that names one of them clears the others it lacks (`ViewConfigCodec.transientOfState`), so a URI's `date=` over a Calendar moved by weeks shows that day's month grid. Obsidian opens a view and hands it its state afterwards, and may hand it a state again (a URI opened over it); `onReady` runs once both have happened.
 
 The toolbars and the pinned lists subscribe to the store and mend themselves; they hold no copy of the state. A toolbar is handed the store and, apart from it, the few commands that are not a change of state (move by days, Now, Go to date). The filter menu edits a value it is handed and gives back a new one (`editViewFilter`).
 
 Timeline's, Calendar's and Schedule's toolbars put their actions in an action zone (`ViewToolbarBase.createActionZone`), which folds into ⋮ (`is-compact` on the toolbar) when the row does not fit (`sharedUI/ToolbarFold.ts`). The width the row needs open is measured on each change of the toolbar's DOM (the month's name, a label, a button), with the zone shown whether or not it is folded, so folding never unfolds it; the width the toolbar has is read on each resize. A toolbar out of sight (no width) keeps its fold, and is measured again once seen. The toolbar's `close()`, which the base calls as the view closes, stops the watching.
 
-The settings (gear) menu is built once for every view, by `buildViewSettingsOptions` (`ViewSettings.ts`), from the descriptor and the store: Save and Load view (when the view keeps templates; saving names the view after the template), Copy URI and Copy as link (the config through `codec.toUriParams`), Reset (the config back to the defaults, the transient fields cleared except where the view is: the date looked at and Calendar's week offset), Export (when it exports). The view's own items go above them.
+The settings (gear) menu is built once for every view, by `buildViewSettingsOptions` (`ViewSettings.ts`), from the descriptor and the store: Save and Load view (when the view keeps templates; saving names the view after the template), Copy URI and Copy as link (the config through `codec.toUriParams`), Reset (the config back to the defaults, the transient fields cleared except where the view is: the date looked at and the week offset of Calendar and MiniCalendar), Export (when it exports), and last the view's position, shown and not chosen. The view's own items go above them.
 
 ### The frame and the draw
 
@@ -1151,7 +1152,7 @@ Timeline, Schedule, Calendar and MiniCalendar hold the transient `date` (`base/V
 
 | Moment | Following | Fixed |
 |---|---|---|
-| Now / Today | — | Clears `date` (and Calendar's `weekOffset`): follows again |
+| Now / Today | — | Clears `date` (and Calendar's and MiniCalendar's `weekOffset`): follows again |
 | Go to date `d`, the arrows | Fixes `date` | Moves `date` (Calendar's arrows move only `weekOffset`) |
 | The day rolls | Moves to the new today (Timeline and Schedule scroll to now) | Stays; only today's mark is drawn anew |
 | Restart | Opens following | Opens on the saved `date` |
@@ -2008,7 +2009,7 @@ What each key may hold is said once, in `SETTINGS_SCHEMA` (`src/settings/Setting
 
 - The load (`readSettings`, called by `loadSettings`) reads every key by the table, a group key by key. A missing key takes its default, and so does one that does not read, logged as a warning. A key the table does not hold is left out, and goes from `data.json` on the next save. There is no merge over the defaults.
 - The settings tab's text fields (`SettingFields`, on `bindField`) read what is typed by the key's codec and commit once, on a blur or the form's Enter; a value that does not read is said under the setting's description and not saved. What is typed is committed as the tab is hidden. A save (and, for a scope key, the notes read again) happens once per commit, not per key typed.
-- A menu that sets a key reads its range there: the timer's Custom... (`TimerSettingsMenu`) takes the work, break and countdown lengths in their keys' ranges. The work and the break take any length of a minute or more; the countdown 1 to 120.
+- A menu that sets a key reads its range there: the timer's Custom... (`TimerSettingsMenu`) takes the work, break and countdown lengths in their keys' ranges. The work, the break and the countdown take any length of a minute or more.
 
 A new key is a field of `TaskViewerSettings`, its default in `DEFAULT_SETTINGS`, and its entry in `SETTINGS_SCHEMA`; the table is checked against the type (`satisfies`), so a key left out is a compile error.
 
@@ -2022,23 +2023,32 @@ A new key is a field of `TaskViewerSettings`, its default in `DEFAULT_SETTINGS`,
 | `longPressThreshold` | number | 400 | Long-press detection time (ms) |
 | `zoomLevel` | number | 1.0 | Default timeline zoom level |
 | `pastDaysToShow` | number | 0 | Number of past days to show in timeline |
+| `startFromOldestOverdue` | boolean | `true` | Timeline starts from the oldest overdue task's day while it follows today |
+| `doubleTapAction` | `'detail'` \| `'open'` \| `'menu'` | `'detail'` | What a double tap (double click) on a task card does |
 | `pomodoroWorkMinutes` | number | 25 | Pomodoro work segment length |
 | `pomodoroBreakMinutes` | number | 5 | Pomodoro break segment length |
 | `countdownMinutes` | number | 25 | Default countdown duration |
 | `taskHeading` | string | `'Tasks'` | The heading a new task goes under when nothing names one; its name alone, without `#` (`HeadingInput`) |
 | `taskHeadingLevel` | number | 2 | The level that heading is made at (2 = `##`) |
+| `sectionSide` | `'head'` \| `'end'` | `'head'` | Which end of a heading's section new lines go to (`Placement.into`) |
 | `weekStartDay` | 0 \| 1 | 0 | Calendar week start day (0=Sun, 1=Mon) |
 | `calendarShowWeekNumbers` | boolean | `false` | Show ISO week numbers in calendar |
 | `weeklyNoteFormat` | string | `'gggg-[W]ww'` | Weekly note filename format |
 | `monthlyNoteFormat` | string | `'YYYY-MM'` | Monthly note filename format |
 | `yearlyNoteFormat` | string | `'YYYY'` | Yearly note filename format |
 | `weeklyNoteFolder` | string | `''` | Folder for weekly notes |
+| `weeklyNoteTemplate` | string | `''` | Template file for a new weekly note |
 | `monthlyNoteFolder` | string | `''` | Folder for monthly notes |
+| `monthlyNoteTemplate` | string | `''` | Template file for a new monthly note |
 | `yearlyNoteFolder` | string | `''` | Folder for yearly notes |
+| `yearlyNoteTemplate` | string | `''` | Template file for a new yearly note |
 | `intervalTemplateFolder` | string | `''` | Folder for interval timer templates |
 | `viewTemplateFolder` | string | `''` | Folder for view templates |
+| `exportFolder` | string | `'task-viewer-export'` | Folder exported images are saved to |
 | `pinnedListPageSize` | number | 10 | Pinned list page size |
 | `defaultViewPositions` | object | *(see below)* | Per-view default leaf position |
+| `enableCardFileLink` | boolean | `true` | The file name on a task card opens the file |
+| `childCollapseThreshold` | number | 3 | A card with this many children or more folds them behind a toggle (1–5) |
 | `reuseExistingTab` | boolean | `true` | Reuse existing tab of same view type |
 | `editorMenuForTasks` | boolean | `true` | The editor's line button on a task of this plugin's notation (none on a Tasks or Day Planner line: `lineMenuOf`) |
 | `editorMenuForCheckboxes` | boolean | `true` | The editor's line button on a checkbox the index reads no task on (a note the views do not read), with status, duplicate and delete |
@@ -2047,15 +2057,25 @@ A new key is a field of `TaskViewerSettings`, its default in `DEFAULT_SETTINGS`,
 | `hideViewHeader` | boolean | `true` | Hide view header |
 | `mobileTopOffset` | number | 32 | Top offset for mobile (px) |
 | `fixMobileGradientWidth` | boolean | `true` | Fix mobile gradient width |
+| `showAllDay` | boolean | `true` | Default visibility of the all-day section (a view can override it) |
+| `showTimeline` | boolean | `true` | Default visibility of the hourly section (a view can override it) |
+| `overlapMode` | `'cascade'` \| `'auto'` \| `'sideBySide'` | `'auto'` | How Timeline lays out overlapping timed cards, where a view sets none |
+| `showWeekRow` | boolean | `true` | Week-number row above the date header in Timeline and Schedule |
 | `enableTasksPlugin` | boolean | `false` | Enable Tasks plugin compatible parser (read-only) |
 | `enableDayPlanner` | boolean | `false` | Enable Day Planner compatible parser (read-only) |
 | `tasksPluginMapping` | TasksPluginMapping | *(see below)* | Tasks plugin field mappings |
+| `astronomy` | AstronomySettings | *(see below)* | Default sun and moon display, and the observer's location |
+| `logRetentionDays` | number | 7 | Days of log entries kept (1 or more) |
+| `logMaxStorageMB` | number | 50 | Upper bound of the log buffer in MB (0 = no limit) |
+| `verboseNotice` | boolean | `false` | Debug and info logs also go to the console and to Notices |
 
 **`statusDefinitions` defaults**: `[{' ':Todo}, {'/':Doing}, {'x':Done✓}, {'-':Cancelled✓}, {'!':Important✓}, {'?':Question}, {'>':Deferred}]` (✓ = isComplete)
 
 **`defaultViewPositions` defaults**: `{ timeline: 'tab', schedule: 'right', calendar: 'tab', miniCalendar: 'left', timer: 'right', kanban: 'tab' }`
 
 **`tasksPluginMapping` defaults**: `{ start: 'startDate', scheduled: 'startDate', due: 'due' }`
+
+**`astronomy` defaults**: `{ display: { sunTimes: false, moonPhase: false, sunTimesInFront: false }, location: { latitude: 35.6762, longitude: 139.6503 } }` (latitude −90 to 90, longitude −180 to 180)
 
 All `ScopeKeys` fields (`start`, `end`, `due`, `color`, `linestyle`, `mask`, `ignore`) are independently customisable. Each must be a key a property line reads (not empty, and no `:`, `[`, `]` or backquote; the hub's key field reads by the same rule, 「プロパティのキー」), none of `tags`, `position` and the file task's former keys, and none of the other scope keys, a key's case aside (`ScopeKeyInput`); a stored set with one that is not falls back to the defaults whole. The file task's former keys `tv-status`, `tv-content` and `tv-timer-target-id` are not settings; they are reserved by name so that leftovers in old notes never become custom properties.
 
@@ -2079,14 +2099,14 @@ Use the `.block .block__element` pattern (specificity 0,2,0) instead of `button.
 ```css
 /* Good — specificity 0,2,0, beats Obsidian globals */
 .filter-popover .filter-popover__dropdown { ... }
-.filter-popover .filter-popover__text-input { ... }
+.template-creator .template-creator__dur-input { ... }
 .timer-view .timer-view__btn { ... }
 
 /* Bad — specificity 0,1,1, ties with Obsidian's button styles */
 button.filter-popover__dropdown { ... }
 
 /* Bad — specificity 0,1,0, loses to input[type="text"] (0,1,1) */
-.filter-popover__text-input { ... }
+.template-creator__dur-input { ... }
 ```
 
 This applies to all interactive elements (`<button>`, `<input>`) in:
@@ -2191,19 +2211,21 @@ const api = app.plugins.plugins['obsidian-task-viewer'].api;
 
 | Command | Description | Key flags |
 |---------|-------------|-----------|
-| `list` | List tasks with filters | file, status, tag, content, date, from, to, due, leaf, root, property, color, type, filter-file, list, start-hour, sort, limit |
-| `today` | Today's active tasks (`list date=today`) | list's flags but date, from and to |
-| `get` | Single task by ID | id (required), start-hour |
-| `create` | Create inline task | file (req), content (req), start, end, due, status, heading |
-| `update` | Update task fields | id (req), content, start, end, due, status (use `none` to clear) |
+| `list` | List tasks with filters | file, status, tag, content, date, from, to, due, leaf, root, property, color, type, filter-file, list, start-hour, sort, limit, format, output-fields |
+| `today` | Today's active tasks (`list date=today`) | list's flags but date, from and to (format and output-fields included) |
+| `get` | Single task by ID | id (required), start-hour, format, output-fields |
+| `create` | Create inline task | file (req), content (req), start, end, due, status, heading, output-fields |
+| `update` | Update task fields | id (req), content, start, end, due (`none` to clear), status (`none` for a task not done), output-fields |
 | `delete` | Delete task | id (required) |
 | `duplicate` | Duplicate task | id (req), day-offset, count |
-| `tasks-for-date-range` | Tasks in date range | from (req), to (req), the simple filter flags (file, status, tag, content, due, leaf, root, property, color, type), filter-file, list, start-hour, sort, limit |
+| `tasks-for-date-range` | Tasks in date range | from (req), to (req), the simple filter flags (file, status, tag, content, due, leaf, root, property, color, type), filter-file, list, start-hour, sort, limit, format, output-fields |
 | `categorized-tasks-for-date-range` | Categorized tasks for date range | from (req), to (req), the simple filter flags, filter-file, list, start-hour |
 | `insert-child-task` | Insert child task | parent-id (req), content (req) |
 | `get-start-hour` | Get startHour setting | *(none)* |
 | `export-image` | Export a view as a PNG image | view, template, name, anchor-date, width, output-folder, filename, wait, keep-open, and the view's config flags |
 | `help` | Show CLI reference | *(none)* |
+
+The output flags are named by what a command prints (`CliOutput` in `OperationSchemas.ts`): `list`, `today`, `get` and `tasks-for-date-range` print tasks in a format and take `format` (`json`, `tsv`, `jsonl`) and `output-fields`; `create` and `update` print the API's `{ task }` as JSON with the fields asked for and take `output-fields` alone, so `format` is an unknown flag there. The other commands take neither.
 
 ### Error handling
 
