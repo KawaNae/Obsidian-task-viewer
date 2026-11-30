@@ -16,7 +16,7 @@ import type { ShownPlace } from '../place/PlaceShown';
 import { toDisplayTask, type TaskLookup } from '../../services/display/DisplayTaskConverter';
 import type { Written } from '../form/bindField';
 import { drawPlaced, type HubDraft, type HubForm, type HubPanel, type HubShut, type PanelHost } from './HubHost';
-import { DraftFill } from './DraftFill';
+import { DraftFill, type FillAnswer } from './DraftFill';
 import { DraftSource, draftRefusal } from './DraftSource';
 import { MovePlans } from './MovePlan';
 import type { RowSourceLink, SourceSeat } from './TaskHubSource';
@@ -114,7 +114,9 @@ export interface DraftWanted {
  *   alone has it. A fill that would change the lines while the source is
  *   open waits, no create offered, and the place is asked again once the
  *   source goes back; so is one the draft refuses, why said above the
- *   create. With none given, nothing is filled.
+ *   create after where the task goes in the place answered, as a move says
+ *   it above its write, until a fill is taken or the fields name no note.
+ *   With none given, nothing is filled.
  * - A task made to meet something (`DraftWanted`: a list's conditions) is
  *   warned of above the create while, as it would be read once written
  *   where the place puts it, it does not meet it: the list would not show
@@ -593,6 +595,8 @@ export class DraftHost implements PanelHost {
     /** The place fields name no note, or could not be read: the draft is in no place, why is said, and no create is offered. */
     private moveToNone(answer: Exclude<PlaceAnswer, { kind: 'to' }>): void {
         this.place = null;
+        // Why a fill was refused is of a place no longer named.
+        this.filling?.placeNone();
         this.form?.sayWrite(null);
         // No asking still under way is taken: it is of the place left.
         this.settled = ++this.asked;
@@ -667,7 +671,10 @@ export class DraftHost implements PanelHost {
      * above the create; failed, as a place not read.
      */
     private take(place: CreatePlace, known: PlaceKnown): void {
-        if (this.filling && !this.filled(place, known)) {
+        const filled = this.fill(place, known);
+        if (filled === 'failed') this.putNowhere(UNREAD_ISSUES);
+        if (filled === 'refused') this.form?.sayPlace(this.placeSays(known));
+        if (filled !== 'filled') {
             this.form?.showDraft();
             this.readDone();
             return;
@@ -675,28 +682,33 @@ export class DraftHost implements PanelHost {
         this.read = { of: place, known };
         const { inherits, inheritedFrom } = known;
         this.at = { file: this.deps.places.noteOf(place) ?? this.at.file, inherits, ...(inheritedFrom && { inheritedFrom }) };
-        this.form?.sayPlace(placeIssues(known));
+        this.form?.sayPlace(this.placeSays(known));
         drawPlaced(this.form, this.panel);
         this.judge();
         this.readDone();
     }
 
     /**
-     * Fill the draft for `place`, read as `known`: whether it is to be put
-     * there. A place a heading names no one section of keeps the draft
-     * filled as it was (`MovePlans.placeOf`), and is put there: no create is
-     * offered there.
+     * Fill the draft for `place`, read as `known`, where values were given;
+     * filled where none were. A place a heading names no one section of
+     * keeps the draft filled as it was (`MovePlans.placeOf`), and is put
+     * there: no create is offered there.
      */
-    private filled(place: CreatePlace, known: PlaceKnown): boolean {
-        const filling = this.filling!;
+    private fill(place: CreatePlace, known: PlaceKnown): FillAnswer {
+        if (!this.filling) return 'filled';
         const moved = known.kind === 'existing' || known.kind === 'new' ? MovePlans.placeOf({ kind: 'to', place: known }) : { inheritance: known };
-        if (!moved) return true;
-        const answer = filling.fill(moved, this.source.isOpen(), this.deps.places.noteOf(place) ?? '');
-        if (answer === 'refused') {
-            this.form?.sayPlace([...(this.read ? placeIssues(this.read.known) : []), { at: 'form', tone: 'error', text: filling.refused()! }]);
-        }
-        if (answer === 'failed') this.putNowhere(UNREAD_ISSUES);
-        return answer === 'filled';
+        if (!moved) return 'filled';
+        return this.filling.fill(moved, this.source.isOpen(), this.deps.places.noteOf(place) ?? '');
+    }
+
+    /**
+     * What is said above the create of the place answered, read as `known`:
+     * where the task goes there (`placeIssues`), and why the draft refused
+     * to be filled for it, while it did, as a move says it above its write.
+     */
+    private placeSays(known: PlaceKnown): FormIssue<never>[] {
+        const refused = this.filling?.refused() ?? null;
+        return refused === null ? placeIssues(known) : [...placeIssues(known), { at: 'form', tone: 'error', text: refused }];
     }
 }
 

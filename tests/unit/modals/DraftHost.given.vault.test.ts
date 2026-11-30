@@ -15,6 +15,7 @@ import { compileFilter } from '../../../src/services/filter/FilterExpr';
 import type { FilterCondition, FilterState } from '../../../src/services/filter/FilterTypes';
 import { cond, testContext } from '../helpers/filterContext';
 import { DEFAULT_SETTINGS } from '../../../src/types';
+import { RowDraft } from '../../../src/services/data/RowDraft';
 import { CreateLine } from '../../../src/modals/hub/CreateLine';
 import { t } from '../../../src/i18n';
 import { FocusDoc, asEl } from '../helpers/focusDom';
@@ -169,6 +170,27 @@ describe('the hub on a task not written yet, given values a place may give', () 
         const made = r.session.index.getTasks().find(task => task.file === 'plain.md');
         expect(made).toMatchObject({ endDate: '2026-12-03' });
         expect(made?.validation).toBeUndefined();
+    });
+
+    it('says a fill the draft refuses after where the place answered puts the task, the note named now, and no create is offered', async () => {
+        const r = await rig({ color: 'red' });
+        await r.type('blue');
+        expect(r.host.canCreate()).toBe(true);
+        // Taking out the color red.md gives the same of is refused, as the draft refuses a property's lines it finds wrong.
+        const refuse = vi.spyOn(RowDraft.prototype, 'applyRows').mockReturnValueOnce({ kind: 'not-task' });
+        await r.type('red');
+        refuse.mockRestore();
+        expect(r.form.place.at(-1)!.map(issue => issue.text)).toEqual([
+            t('modal.newTask.toHead', { note: 'red.md', heading: 'Tasks' }),
+            t('modal.hub.source.notTask'),
+        ]);
+        expect(r.host.canCreate()).toBe(false);
+        expect(r.host.task().color).toBe('red');
+
+        // Filled for the next note: why is taken back.
+        await r.type('plain');
+        expect(r.form.place.at(-1)!.map(issue => issue.text)).toEqual([t('modal.newTask.toHead', { note: 'plain.md', heading: 'Tasks' })]);
+        expect(r.host.canCreate()).toBe(true);
     });
 });
 
