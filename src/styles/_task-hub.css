@@ -459,6 +459,7 @@
 .task-hub__move-row {
     display: flex;
     align-items: center;
+    --tv-move-side-gap: 6px;
     gap: 4px 12px;
     min-width: 0;
     color: var(--tv-text-faint);
@@ -471,8 +472,17 @@
 .task-hub__move-side {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: var(--tv-move-side-gap);
     min-width: 0;
+}
+
+/* A line with no radio buttons (--fact) has its "current" word where a
+ * line with them has it: its current side begins past room for the radio
+ * button, as wide as one (the theme's checkbox size, the line's own on
+ * mobile), its margin after it and the gap of the side. Its destination
+ * side stands after the arrow as it is. */
+.task-hub__move-row--fact .task-hub__move-side--current {
+    padding-inline-start: calc(var(--tv-move-radio-size, var(--checkbox-size)) + var(--tv-move-radio-gap) + var(--tv-move-side-gap));
 }
 
 label.task-hub__move-side {
@@ -483,9 +493,22 @@ label.task-hub__move-side {
     color: var(--tv-text);
 }
 
+/* The radio buttons of the lines and of the row of every key: the margin
+ * after one is Obsidian's for a radio button (6px), kept and named here,
+ * where a rule of the class alone would lose to Obsidian's
+ * input[type="radio"]. */
+.task-hub__move-row,
+.task-hub__create-all {
+    --tv-move-radio-gap: 6px;
+}
+
 .task-hub__move-radio {
     flex: none;
+}
+
+input[type="radio"].task-hub__move-radio {
     margin: 0;
+    margin-inline-end: var(--tv-move-radio-gap);
 }
 
 .task-hub__move-word,
@@ -504,7 +527,7 @@ label.task-hub__move-side {
 .task-hub__move-row--stacked .task-hub__move-side {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr);
-    column-gap: 6px;
+    column-gap: var(--tv-move-side-gap);
 }
 
 .task-hub__move-row--stacked.task-hub__move-row--fact .task-hub__move-side {

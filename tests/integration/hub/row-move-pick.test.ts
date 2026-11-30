@@ -21,7 +21,9 @@
  *   of its own; "all current" again and [Move]: with them.
  * - The source open: every radio button disabled, a press doing nothing.
  * - The start date the row had none of: a line with no radio button, which
- *   one becomes once a date is typed.
+ *   one becomes once a date is typed; its "current" word where the due's
+ *   line under the dates, with radio buttons, has it, on a desktop and on a
+ *   phone's sheet.
  * - Custom properties left to the destination and put back in another
  *   order: the field's rows, the card's lines and the lines [Move] writes
  *   stay in the row's order.
@@ -478,6 +480,48 @@ describe('a date the row had none of and the destination gives', () => {
             after: { sides: [[true, '2026-11-30'], [false, '2026-12-01']], checked: 'current', fact: false },
         });
     });
+
+    /** The row has a due the destination gives another of: its line under the dates has radio buttons, the start's none. */
+    const NOTE_DUE = NOTE.replace('tv-color: red', 'tv-color: red\ntv-due: 2026-11-25');
+    const DEST_DUE = DEST.replace('tv-start: 2026-12-01', 'tv-start: 2026-12-01\ntv-due: 2026-12-10');
+
+    for (const layout of ['desktop', 'phone'] as const) {
+        it(`has its "current" word where the line with radio buttons under the dates has it, on ${layout === 'phone' ? "a phone's sheet" : 'a desktop'}`, async () => {
+            writeTestFile(DEST_FILE, DEST_DUE);
+            run(`
+                await until(() => app.metadataCache.getCache(${JSON.stringify(DEST_FILE)})?.frontmatter?.['tv-due'], 8000, 'the destination not read as written');
+                return 'true';
+            `);
+            await writeIndexedTestFile(TEST_FILE, NOTE_DUE);
+            const seen = run<{ fact: number; choice: number; radios: number; words: string[] }>(`
+                const phone = ${layout === 'phone'};
+                if (phone) document.body.classList.add('is-phone', 'is-mobile');
+                try {
+                    await beginMove();
+                    await until(() => lineOf('due'), 3000, 'no line of the due with a choice');
+                    const fact = startInput().closest('.tv-form__row').parentElement.querySelector('.task-hub__move-row--fact');
+                    const wordOf = line => line.querySelector('.task-hub__move-side--current .task-hub__move-word');
+                    const leftOf = word => {
+                        const first = document.createRange();
+                        first.setStart(word.firstChild, 0);
+                        first.setEnd(word.firstChild, 1);
+                        return first.getBoundingClientRect().left;
+                    };
+                    return JSON.stringify({
+                        fact: leftOf(wordOf(fact)),
+                        choice: leftOf(wordOf(lineOf('due'))),
+                        radios: fact.querySelectorAll('input, [role=radio]').length,
+                        words: [wordOf(fact).textContent, wordOf(lineOf('due')).textContent],
+                    });
+                } finally {
+                    if (phone) document.body.classList.remove('is-phone', 'is-mobile');
+                }
+            `);
+            expect(seen.words).toEqual([tr('modal.hub.move.current'), tr('modal.hub.move.current')]);
+            expect(seen.radios).toBe(0);
+            expect(Math.abs(seen.fact - seen.choice)).toBeLessThanOrEqual(0.5);
+        });
+    }
 });
 
 describe('the order of the custom properties as their radio buttons are pressed', () => {
