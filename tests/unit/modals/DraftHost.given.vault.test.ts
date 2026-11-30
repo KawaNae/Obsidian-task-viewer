@@ -11,6 +11,7 @@ import { TaskUpdateBuilder } from '../../../src/modals/form/TaskUpdateBuilder';
 import type { FormIssue } from '../../../src/modals/form/FormIssue';
 import type { DraftWanted } from '../../../src/modals/hub/DraftHost';
 import { unmetOf } from '../../../src/services/filter/FilterUnmet';
+import { fixOf, type UnmetFix } from '../../../src/services/filter/FilterFix';
 import type { FilterCondition, FilterState } from '../../../src/services/filter/FilterTypes';
 import { cond, testContext } from '../helpers/filterContext';
 import { DEFAULT_SETTINGS } from '../../../src/types';
@@ -219,10 +220,15 @@ describe('the hub on a task made to meet a filter', () => {
         unmet: (task) => unmetOf(task, filter, testContext()),
         why: 'not shown',
         words: (condition) => condition.property,
+        fix: () => ({ kind: 'none' }),
     });
+    const BY_FILE = and(cond('file', 'includes', ['red.md']));
     const wanted = wantedBy(WANT);
-    /** The warning, with the conditions not met listed under it. */
-    const warning = (...unmet: string[]) => [{ at: 'form', tone: 'warning', text: 'not shown', list: unmet.map(text => ({ text })) }];
+    /** The warning, with the conditions of `filter` not met listed under it, each by its property, keyed by where it stands in the filter. */
+    const warning = (filter: FilterState, ...unmet: string[]) => [{
+        at: 'form', tone: 'warning', text: 'not shown',
+        list: unmet.map(text => ({ text, key: String(filter.filters.findIndex(c => 'property' in c && c.property === text)) })),
+    }];
 
     it('says nothing while the task meets it, as it opens and as the place answers', async () => {
         const r = await rig({ color: 'red', tags: ['work'] }, () => null, {}, wanted);
@@ -236,7 +242,7 @@ describe('the hub on a task made to meet a filter', () => {
         const r = await rig({ color: 'red', tags: ['work'] }, () => null, {}, wanted);
         await r.type('plain');
         await r.put(TaskUpdateBuilder.styleField(r.host.task(), 'color', 'green'));
-        expect(r.form.filter.at(-1)).toEqual(warning('color'));
+        expect(r.form.filter.at(-1)).toEqual(warning(WANT, 'color'));
         expect(r.items()).toEqual(['color']);
         await r.put(TaskUpdateBuilder.styleField(r.host.task(), 'color', 'red'));
         expect(r.form.filter.at(-1)).toEqual([]);
@@ -246,10 +252,10 @@ describe('the hub on a task made to meet a filter', () => {
     it('lists each condition not met, one fewer as a field\'s change meets one', async () => {
         const r = await rig({}, () => null, {}, wanted);
         await r.type('plain');
-        expect(r.form.filter.at(-1)).toEqual(warning('color', 'tag'));
+        expect(r.form.filter.at(-1)).toEqual(warning(WANT, 'color', 'tag'));
         expect(r.items()).toEqual(['color', 'tag']);
         await r.put(TaskUpdateBuilder.styleField(r.host.task(), 'color', 'red'));
-        expect(r.form.filter.at(-1)).toEqual(warning('tag'));
+        expect(r.form.filter.at(-1)).toEqual(warning(WANT, 'tag'));
         expect(r.items()).toEqual(['tag']);
     });
 
@@ -258,12 +264,12 @@ describe('the hub on a task made to meet a filter', () => {
         await r.type('red');
         expect(r.form.filter.at(-1)).toEqual([]);
         await r.type('blue');
-        expect(r.form.filter.at(-1)).toEqual(warning('color'));
+        expect(r.form.filter.at(-1)).toEqual(warning(WANT, 'color'));
         expect(r.host.canCreate()).toBe(true);
     });
 
     it('says nothing until a note is chosen, the task not to be judged where it goes before; judges it once one is, and says nothing again once none is', async () => {
-        const r = await rig({ tags: ['work'] }, () => null, {}, wantedBy(and(cond('file', 'includes', ['red.md']))));
+        const r = await rig({ tags: ['work'] }, () => null, {}, wantedBy(BY_FILE));
         expect(r.form.filter.every(issues => issues.length === 0)).toBe(true);
         expect(r.line()).toEqual([t('modal.newTask.noNote')]);
         // A field's change while no note is chosen judges nothing either.
@@ -271,11 +277,11 @@ describe('the hub on a task made to meet a filter', () => {
         expect(r.form.filter.every(issues => issues.length === 0)).toBe(true);
 
         await r.type('blue');
-        expect(r.form.filter.at(-1)).toEqual(warning('file'));
+        expect(r.form.filter.at(-1)).toEqual(warning(BY_FILE, 'file'));
         await r.type('red');
         expect(r.form.filter.at(-1)).toEqual([]);
         await r.type('blue');
-        expect(r.form.filter.at(-1)).toEqual(warning('file'));
+        expect(r.form.filter.at(-1)).toEqual(warning(BY_FILE, 'file'));
         await r.type('');
         expect(r.form.filter.at(-1)).toEqual([]);
         expect(r.line()).toEqual([t('modal.newTask.noNote')]);
@@ -296,3 +302,48 @@ describe('the hub on a task made to meet a filter', () => {
 function and(...filters: FilterCondition[]): FilterState {
     return { filters, logic: 'and' };
 }
+
+describe('the conditions a task made to meet a filter does not meet, as buttons', () => {
+    const FILTER = and(cond('color', 'excludes', ['red']), cond('status', 'includes', ['x']), cond('children', 'isSet'));
+    /** What the hub's entry gives: each condition said by its property, and met as `fixOf` says. */
+    const wanted: DraftWanted = {
+        unmet: (task) => unmetOf(task, FILTER, testContext()),
+        why: 'not shown',
+        words: (condition) => condition.property,
+        fix: (condition, facts) => fixOf(condition, FILTER, facts, testContext(), DEFAULT_SETTINGS.statusDefinitions),
+    };
+
+    it('makes each condition the fields can meet a button meeting it through the form, of the task as its place and its own lines have it', async () => {
+        const r = await rig({}, () => null, {}, wanted);
+        const met: UnmetFix[] = [];
+        r.form.meet = (fix) => { met.push(fix); };
+        await r.type('red');
+        const list = r.form.filter.at(-1)![0].list!;
+        expect(list.map(item => [item.text, item.press !== undefined, item.disabled])).toEqual([
+            ['color', true, false], ['status', true, false], ['children', false, undefined],
+        ]);
+
+        // The color the note gives fails it: hidden with no value.
+        list[0].press!(asEl(new FocusDoc().root()));
+        expect(met.at(-1)).toEqual({ kind: 'write', writes: [{ field: 'color', to: { kind: 'noValue' } }] });
+        list[1].press!(asEl(new FocusDoc().root()));
+        expect(met.at(-1)).toEqual({ kind: 'write', writes: [{ field: 'status', value: 'x' }] });
+
+        // The task's own color fails it, and so does the note's: both hidden at once with no value.
+        await r.put(TaskUpdateBuilder.styleField(r.host.task(), 'color', 'red'));
+        r.form.filter.at(-1)![0].list![0].press!(asEl(new FocusDoc().root()));
+        expect(met.at(-1)).toEqual({ kind: 'write', writes: [{ field: 'color', to: { kind: 'noValue' } }] });
+
+        // The task's own color alone fails it, the note's blue: taken out.
+        await r.type('blue');
+        r.form.filter.at(-1)![0].list![0].press!(asEl(new FocusDoc().root()));
+        expect(met.at(-1)).toEqual({ kind: 'write', writes: [{ field: 'color', to: { kind: 'none' } }] });
+    });
+
+    it('draws the buttons that cannot be pressed while a create shuts the fields', async () => {
+        const r = await rig({}, () => null, {}, wanted);
+        await r.type('red');
+        r.host.create();
+        expect(r.form.filter.at(-1)![0].list!.map(item => [item.text, item.disabled])).toEqual([['color', true], ['status', true], ['children', undefined]]);
+    });
+});

@@ -4,6 +4,7 @@ import type { CreatePlace } from '../../services/data/CreatePlaces';
 import type { DraftOptions, DraftSeed, DraftWants } from '../../services/data/TaskDraft';
 import { unmetOf } from '../../services/filter/FilterUnmet';
 import { conditionText } from '../customMenus/ConditionWords';
+import { fixOf } from '../../services/filter/FilterFix';
 import type { DraftWanted } from '../../modals/hub/DraftHost';
 import { t } from '../../i18n';
 import type { PluginContext } from '../../PluginContext';
@@ -166,12 +167,15 @@ const UNMET: Record<DraftWants['from'], string> = {
  * evaluate it (`unmetOf`, the plugin's context read at each judgment, so a
  * preset counts from now), the warning of where it is made from, and each
  * condition in the filter menu's words (`conditionText`, the statuses as
- * the settings name them at each judgment).
+ * the settings name them at each judgment), and how the fields meet it
+ * (`fixOf`, of the same filter and context, the settings' statuses).
  */
 function wantedOf(wants: DraftWants, plugin: PluginContext): DraftWanted {
+    const ctx = () => plugin.getTaskReadService().windowContext();
     return {
-        unmet: (task) => unmetOf(task, wants.filter, plugin.getTaskReadService().windowContext()),
+        unmet: (task) => unmetOf(task, wants.filter, ctx()),
         why: t(UNMET[wants.from]),
         words: (condition) => conditionText(condition, plugin.settings.statusDefinitions),
+        fix: (condition, facts) => fixOf(condition, wants.filter, facts, ctx(), plugin.settings.statusDefinitions),
     };
 }

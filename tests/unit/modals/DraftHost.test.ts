@@ -2,7 +2,13 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import realMoment from 'moment';
 import { Notice } from '../mocks/obsidian';
 import { DraftHost, noPlaceIssues, placeIssues, placeText, unmetItems } from '../../../src/modals/hub/DraftHost';
-import type { FilterCondition } from '../../../src/services/filter/FilterTypes';
+import type { FilterCondition, FilterGroup, FilterItem, FilterState } from '../../../src/services/filter/FilterTypes';
+import { unmetOf } from '../../../src/services/filter/FilterUnmet';
+import { toDisplayTask } from '../../../src/services/display/DisplayTaskConverter';
+import { IssueBoard } from '../../../src/modals/form/FormIssue';
+import { FakeEl, asEl } from '../helpers/fakeDom';
+import { makeTask } from '../helpers/makeTask';
+import { testContext } from '../helpers/filterContext';
 import type { HubForm } from '../../../src/modals/hub/HubHost';
 import { CreatePlaces, type CreatePlace, type PlaceFacts } from '../../../src/services/data/CreatePlaces';
 import type { NoteDestination, NoteRead, PlaceAnswer, PlaceFound, PlaceRead } from '../../../src/services/data/NotePlaces';
@@ -1175,16 +1181,53 @@ describe('placeText', () => {
 describe('unmetItems', () => {
     const c = (tag: string): FilterCondition => ({ property: 'tag', operator: 'includes', value: [tag] });
     const words = { words: (condition: FilterCondition) => (condition.property === 'tag' ? (condition.value ?? []).join() : '') };
-    it('lists a condition by its sentence, a choice under "One of the following", a branch of more than one condition under "All of the following"', () => {
+    it('lists a condition by its sentence, keyed by where it stands, a choice under "One of the following", a branch of more than one condition under "All of the following"', () => {
         expect(unmetItems([
-            { kind: 'condition', condition: c('a') },
-            { kind: 'anyOf', branches: [[{ kind: 'condition', condition: c('b') }], [{ kind: 'condition', condition: c('c') }, { kind: 'condition', condition: c('d') }]] },
+            { kind: 'condition', condition: c('a'), at: [0] },
+            { kind: 'anyOf', branches: [[{ kind: 'condition', condition: c('b'), at: [1, 0] }], [{ kind: 'condition', condition: c('c'), at: [1, 1, 0] }, { kind: 'condition', condition: c('d'), at: [1, 1, 1] }]] },
         ], words)).toEqual([
-            { text: 'a' },
+            { text: 'a', key: '0' },
             {
                 text: t('modal.newTask.unmet.anyOf'),
-                list: [{ text: 'b' }, { text: t('modal.newTask.unmet.allOf'), list: [{ text: 'c' }, { text: 'd' }] }],
+                list: [{ text: 'b', key: '1.0' }, { text: t('modal.newTask.unmet.allOf'), list: [{ text: 'c', key: '1.1.0' }, { text: 'd', key: '1.1.1' }] }],
             },
         ]);
+    });
+
+    describe('keeps the focus of a button gone on the next condition\'s, as the headings and the conditions before it go', () => {
+        const or = (...filters: FilterItem[]): FilterGroup => ({ filters, logic: 'or' });
+        const and = (...filters: FilterItem[]): FilterGroup => ({ filters, logic: 'and' });
+        /** The items of what a task of `tags` does not meet of `filter`, drawn by a board whose drawer puts the focus on the create once none is after it. */
+        function board(filter: FilterState) {
+            const formEl = new FakeEl();
+            const gone: string[] = [];
+            const issues = new IssueBoard<never>({ field: () => null, form: asEl(formEl), gone: () => gone.push('create') });
+            const press = () => () => { };
+            const say = (...tags: string[]) => issues.set('filter', [{
+                at: 'form', tone: 'warning', text: 'not shown',
+                list: unmetItems(unmetOf(toDisplayTask(makeTask({ id: 't', tags }), 0, () => undefined), filter, testContext()), words, press),
+            }]);
+            const button = (text: string) => formEl.findAll('tv-form__issue-press').find(b => b.text === text)!;
+            const focused = () => (formEl.ownerDocument.activeElement as unknown as FakeEl | null)?.text;
+            return { say, button, focused, gone };
+        }
+
+        it('of two choices, the first met: the second choice\'s first condition', () => {
+            const b = board(and(or(c('a'), c('b')), or(c('c'), c('d'))));
+            b.say();
+            b.button('a').focus();
+            b.say('a');
+            expect(b.focused()).toBe('c');
+            expect(b.gone).toEqual([]);
+        });
+
+        it('of a branch of two conditions, the first met: the other of the branch, not the next branch', () => {
+            const b = board(or(and(c('a'), c('b')), c('c')));
+            b.say();
+            b.button('a').focus();
+            b.say('a');
+            expect(b.focused()).toBe('b');
+            expect(b.gone).toEqual([]);
+        });
     });
 });

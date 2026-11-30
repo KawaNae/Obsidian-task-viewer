@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { IssueBoard } from '../../../src/modals/form/FormIssue';
+import { IssueBoard, type IssueItem } from '../../../src/modals/form/FormIssue';
 import { FakeEl, asEl } from '../helpers/fakeDom';
 
 type F = 'startDate' | 'endDate' | 'propKey';
@@ -73,6 +73,61 @@ describe('IssueBoard', () => {
         const before = other.ownerDocument.activeElement;
         f.board.set('place', [{ at: 'endDate', tone: 'warning', text: '別の文', action: { label: '作成', run: () => { } } }]);
         expect(other.ownerDocument.activeElement).toBe(before);
+    });
+
+    it('draws an item that can be acted on as a button of its text, told the button as it is pressed, and one that cannot be pressed now disabled', () => {
+        const f = form();
+        const pressed: unknown[] = [];
+        f.board.set('filter', [{
+            at: 'form', tone: 'warning', text: '表示されません',
+            list: [
+                { text: 'タグ #a を含む', press: (button) => pressed.push(button) },
+                { text: '子がある' },
+                { text: 'カラー が red', press: () => pressed.push('red'), disabled: true },
+            ],
+        }]);
+        const buttons = f.formEl.findAll('tv-form__issue-press');
+        expect(buttons.map(button => [button.text, button.disabled])).toEqual([['タグ #a を含む', false], ['カラー が red', true]]);
+        expect(f.formEl.findAll('tv-form__issue-item').map(item => item.text)).toEqual(['', '子がある', '']);
+        buttons[0].dispatchEvent(new Event('click'));
+        expect(pressed).toEqual([buttons[0]]);
+    });
+
+    it('gives the focus of an item\'s button gone to the first after it drawn still, and with none to where the drawer says; the same item drawn anew keeps it', () => {
+        const formEl = new FakeEl();
+        const gone: string[] = [];
+        const board = new IssueBoard<never>({ field: () => null, form: asEl(formEl), gone: () => gone.push('act') });
+        const press = () => { };
+        const say = (...texts: string[]) => board.set('filter', [{ at: 'form', tone: 'warning', text: '表示されません', list: texts.map(text => ({ text, press })) }]);
+        const button = (text: string) => formEl.findAll('tv-form__issue-press').find(b => b.text === text)!;
+
+        say('a', 'b', 'c');
+        button('b').focus();
+        say('a', 'b', 'c');
+        expect(formEl.ownerDocument.activeElement).toBe(button('b'));
+
+        // b met: the focus goes on to c, not back to a.
+        say('a', 'c');
+        expect(formEl.ownerDocument.activeElement).toBe(button('c'));
+        // c met, none after it: where the drawer says.
+        say('a');
+        expect(gone).toEqual(['act']);
+    });
+
+    it('keys an item\'s button by its issue and its own key, or its text, not by the items it is under; two of one key apart by their order', () => {
+        const f = form();
+        const press = () => { };
+        const keys = (list: IssueItem[]) => {
+            f.board.set('filter', [{ at: 'form', tone: 'warning', text: '表示されません', list }]);
+            return f.formEl.findAll('tv-form__issue-press').map(button => button.dataset.press);
+        };
+        expect(keys([{ text: '次のどれか', list: [{ text: '次のすべて', list: [{ text: 'a', key: '0.0.0', press }, { text: 'b', key: '0.0.1', press }] }, { text: 'c', key: '0.1', press }] }]))
+            .toEqual(['issue:form:表示されません/0.0.0', 'issue:form:表示されません/0.0.1', 'issue:form:表示されません/0.1']);
+        // The heading over b gone with a, b keeps its key.
+        expect(keys([{ text: '次のどれか', list: [{ text: 'b', key: '0.0.1', press }, { text: 'c', key: '0.1', press }] }]))
+            .toEqual(['issue:form:表示されません/0.0.1', 'issue:form:表示されません/0.1']);
+        expect(keys([{ text: '次のどれか', list: [{ text: 'a', press }, { text: 'a', press }] }]))
+            .toEqual(['issue:form:表示されません/a', 'issue:form:表示されません/a#2']);
     });
 
     it('lists what an issue is made of under its text, an item\'s own items under it', () => {

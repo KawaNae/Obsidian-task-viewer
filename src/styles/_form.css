@@ -550,8 +550,28 @@
     margin: 0;
 }
 
+/* An item that can be acted on (a condition the fields can meet): its text
+   a link, as an issue's button is, wrapping as the text does; a heading
+   ("One of the following") stays text */
+.tv-form__says .tv-form__issue-press {
+    appearance: none;
+    -webkit-appearance: none;
+    background: none;
+    border: none;
+    box-shadow: none;
+    padding: 0;
+    height: auto;
+    font-size: inherit;
+    text-align: start;
+    white-space: normal;
+    color: var(--tv-text-accent);
+    text-decoration: underline;
+    cursor: pointer;
+}
+
 /* One that cannot be pressed now (the form shut), or whose work is under
    way (the note being made): the text's colour, with no underline */
+.tv-form__says .tv-form__issue-press:disabled,
 .tv-form__says .tv-form__issue-action:disabled,
 .tv-form__says .tv-form__issue-action[aria-disabled="true"] {
     color: var(--text-muted);

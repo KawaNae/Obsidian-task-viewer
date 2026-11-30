@@ -6,12 +6,14 @@ import { compileCondition } from './FilterExpr';
 import { TaskFilterEngine } from './TaskFilterEngine';
 
 /**
- * What of a filter a task does not meet: a condition it fails, or a choice
- * (an `or` group) none of whose branches it meets, each branch the
- * conditions of it the task fails, all of them to be met.
+ * What of a filter a task does not meet: a condition it fails, with where
+ * it stands in the filter (`at`, its index in each group down to it, the
+ * same for it whatever else is met), or a choice (an `or` group) none of
+ * whose branches it meets, each branch the conditions of it the task
+ * fails, all of them to be met.
  */
 export type Unmet =
-    | { readonly kind: 'condition'; readonly condition: FilterCondition }
+    | { readonly kind: 'condition'; readonly condition: FilterCondition; readonly at: readonly number[] }
     | { readonly kind: 'anyOf'; readonly branches: readonly (readonly Unmet[])[] };
 
 /**
@@ -31,18 +33,18 @@ export type Unmet =
  *   negation are its own.
  */
 export function unmetOf(task: DisplayTask, filter: FilterState, ctx: FilterContext): Unmet[] {
-    return unmetIn(task, filter, ctx);
+    return unmetIn(task, filter, ctx, []);
 }
 
-function unmetIn(task: DisplayTask, item: FilterItem, ctx: FilterContext): Unmet[] {
+function unmetIn(task: DisplayTask, item: FilterItem, ctx: FilterContext, at: readonly number[]): Unmet[] {
     if (isFilterCondition(item)) {
-        return TaskFilterEngine.evaluate(task, compileCondition(item), ctx) ? [] : [{ kind: 'condition', condition: item }];
+        return TaskFilterEngine.evaluate(task, compileCondition(item), ctx) ? [] : [{ kind: 'condition', condition: item, at }];
     }
-    if (item.logic === 'and') return item.filters.flatMap(child => unmetIn(task, child, ctx));
+    if (item.logic === 'and') return item.filters.flatMap((child, i) => unmetIn(task, child, ctx, [...at, i]));
     if (item.filters.length === 0) return [];
     const branches: (readonly Unmet[])[] = [];
-    for (const child of item.filters) {
-        const unmet = unmetIn(task, child, ctx);
+    for (const [i, child] of item.filters.entries()) {
+        const unmet = unmetIn(task, child, ctx, [...at, i]);
         if (unmet.length === 0) return [];
         if (unmet.length === 1 && unmet[0].kind === 'anyOf') branches.push(...unmet[0].branches);
         else branches.push(unmet);

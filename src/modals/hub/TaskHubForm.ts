@@ -334,7 +334,7 @@ export class TaskHubForm implements HubForm {
         // write and the line are offered while the host holds something not
         // written yet, as it says each time the row is drawn; the write reads
         // as it says then (`renderActions`).
-        const createLine = new CreateLine(this.deps.foot, (choice) => this.host.chooseMove('all', choice));
+        const createLine = new CreateLine(this.deps.foot, (choice) => this.host.chooseMove('all', choice), () => this.actions.focusAct());
         this.createLine = createLine;
         this.actions = new FormActions(this.deps.foot, {
             lead: (row: HTMLElement) => createLine.drawToggle(row),
