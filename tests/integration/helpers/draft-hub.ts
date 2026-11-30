@@ -12,7 +12,11 @@
  * - `placeInputs()`, `noteInput()`, `headingInput()`: the text fields of the
  *   place, above the name in the basic tab, the note's first
  * - `lineSays()`: what the line above the create says, each as
- *   `class: text`; `says(input)`: what is said under a field's row, the same
+ *   `class: text`, the items listed under a sentence left out;
+ *   `says(input)`: what is said under a field's row, the same
+ * - `lineList()`: the items listed under each sentence of the line above
+ *   the create that lists any, an item by its text, one with items under it
+ *   as `{ text, list }`
  * - `typeIn(input, text)`: typed as a person types, the text and then its
  *   input event, not left; `type`: typed and left, so the field commits
  * - `retyped(input, text)`: typed in a place field, and waited for the line
@@ -37,7 +41,14 @@ const placeInputs = () => [...(draft()?.querySelectorAll('.task-hub__place input
 const noteInput = () => placeInputs()[0] ?? null;
 const headingInput = () => placeInputs()[1] ?? null;
 const says = input => [...input.closest('.tv-form__row').nextElementSibling.children].map(c => c.className + ': ' + c.textContent);
-const lineSays = () => [...(draft()?.querySelector(':scope > .tv-overlay__foot > .task-hub__create-line .task-hub__create-says')?.children ?? [])].map(c => c.className + ': ' + c.textContent);
+const lineSays = () => [...(draft()?.querySelector(':scope > .tv-overlay__foot > .task-hub__create-line .task-hub__create-says')?.children ?? [])]
+    .map(c => c.className + ': ' + [...c.childNodes].filter(n => !n.classList?.contains('tv-form__issue-list')).map(n => n.textContent).join(''));
+const itemsOf = list => [...list.children].map(li => {
+    const under = li.querySelector(':scope > .tv-form__issue-list');
+    const text = [...li.childNodes].filter(n => n !== under).map(n => n.textContent).join('');
+    return under ? { text, list: itemsOf(under) } : text;
+});
+const lineList = () => [...(draft()?.querySelectorAll(':scope > .tv-overlay__foot > .task-hub__create-line .task-hub__create-says > * > .tv-form__issue-list') ?? [])].map(itemsOf);
 const createButton = () => formRow(draft()).querySelector(':scope > .mod-cta');
 const create = () => createButton().click();
 const card = () => draft()?.querySelector('.task-hub__preview .task-card') ?? null;
