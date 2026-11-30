@@ -61,7 +61,7 @@ obsidian obsidian-task-viewer:list tag=work format=json output-fields=content,st
 | フラグ | 説明 | 例 |
 |-------|------|-----|
 | `file` | ファイルパスで絞り込み（`.md` は自動補完） | `file=DailyNotes/2026-03-15` |
-| `status` | ステータス文字（カンマ区切り） | `status=x,-` |
+| `status` | ステータス文字（カンマ区切り）。未完了は `none` | `status=x,-`、`status=none` |
 | `tag` | タグ名（カンマ区切り、`#` は自動除去） | `tag=work,reading` |
 | `content` | コンテンツの部分一致 | `content=会議` |
 | `date` | 期間がこの日と重なるタスク（`period overlaps`） | `date=today` |
@@ -106,7 +106,7 @@ obsidian obsidian-task-viewer:today tag=work
 | フラグ | 説明 |
 |-------|------|
 | `file` | ファイルパスで絞り込み |
-| `status` | ステータス文字（カンマ区切り） |
+| `status` | ステータス文字（カンマ区切り）。未完了は `none` |
 | `tag` | タグ名（カンマ区切り） |
 | `content` | コンテンツの部分一致 |
 | `due` | 締切日 = 指定値 |
@@ -227,7 +227,7 @@ obsidian obsidian-task-viewer:tasks-for-date-range from=2026-03-01 to=2026-03-31
 | `from` | ○ | 窓の始めの日（list の `from` と同じ） |
 | `to` | ○ | 窓の終わりの日（list の `to` と同じ） |
 | `file` | | ファイルパスで絞り込み（`.md` は自動補完） |
-| `status` | | ステータス文字（カンマ区切り） |
+| `status` | | ステータス文字（カンマ区切り）。未完了は `none` |
 | `tag` | | タグ名（カンマ区切り、`#` は自動除去） |
 | `content` | | コンテンツの部分一致 |
 | `due` | | 締切日 = 指定値 |
@@ -255,7 +255,7 @@ obsidian obsidian-task-viewer:categorized-tasks-for-date-range from=2026-03-01 t
 | `from` | ○ | 窓の始めの日（list の `from` と同じ） |
 | `to` | ○ | 窓の終わりの日（list の `to` と同じ） |
 | `file` | | ファイルパスで絞り込み（`.md` は自動補完） |
-| `status` | | ステータス文字（カンマ区切り） |
+| `status` | | ステータス文字（カンマ区切り）。未完了は `none` |
 | `tag` | | タグ名（カンマ区切り、`#` は自動除去） |
 | `content` | | コンテンツの部分一致 |
 | `due` | | 締切日 = 指定値 |

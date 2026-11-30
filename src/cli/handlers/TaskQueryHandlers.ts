@@ -18,13 +18,14 @@ import {
 /**
  * Maps the simple per-field filter flags every query takes. The window
  * (`date`, `from`, `to`) and the filter file are read by each command, as
- * each takes them.
+ * each takes them. A list flag goes as written: the API cuts it at its
+ * commas, as it does for any caller (`QueryShorthand`).
  */
 export function cliDataToSimpleFilterParams(params: CliData): SimpleFilterParams {
     const result: SimpleFilterParams = {};
     if (params.file) result.file = params.file;
-    if (params.status) result.status = params.status.split(',').map(s => s.trim()).filter(Boolean);
-    if (params.tag) result.tag = params.tag.split(',').map(s => s.trim().replace(/^#/, '')).filter(Boolean);
+    if (params.status) result.status = params.status;
+    if (params.tag) result.tag = params.tag;
     if (params.content) result.content = params.content;
     if (params.due) result.due = params.due;
     if (params.leaf === 'true') result.leaf = true;

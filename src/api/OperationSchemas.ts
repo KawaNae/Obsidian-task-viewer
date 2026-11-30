@@ -84,7 +84,7 @@ export const SORT_PARAM = {
 /** The simple per-field filters `list` and the date-range family share (`SimpleFilterParams`). */
 export const SIMPLE_FILTER_SCHEMA = {
     file:     { value: '<path>',          description: 'Filter by file path' },
-    status:   { value: '<chars>',         description: 'Filter by status char(s), comma-separated' },
+    status:   { value: '<chars>',         description: 'Filter by status char(s), comma-separated ("none" or a space for a task not done)' },
     tag:      { value: '<tags>',          description: 'Filter by tag(s), comma-separated' },
     content:  { value: '<text>',          description: 'Filter by content (contains)' },
     due:      { value: '<date|preset>',   description: 'Due date equals' },

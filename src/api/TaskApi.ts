@@ -17,7 +17,7 @@ import { SortSerializer, sortIssueText } from '../services/sort/SortSerializer';
 import { DateUtils } from '../utils/DateUtils';
 import { endDayOf, ofValue, visualDayOf } from '../utils/DayWindow';
 import { resolveQuery } from './FilterParamsBuilder';
-import { refuseWindowOnToday, windowValue } from './QueryShorthand';
+import { readStatusParam, refuseWindowOnToday, windowValue } from './QueryShorthand';
 import { DateTimeInput, type DateTimeValue } from '../utils/values/DateValues';
 import { IntValue } from '../utils/values/NumberValues';
 import { holdsLineBreak } from '../utils/LineBreak';
@@ -319,7 +319,7 @@ export class TaskApi {
             updates.content = params.content;
         }
         if (params.status !== undefined) {
-            const sc = params.status === 'none' ? ' ' : params.status;
+            const sc = readStatusParam(params.status);
             if (!TaskLineClassifier.isStatusChar(sc)) throw new TaskApiError(`status must be a single character a checkbox can hold (not a line break, U+2028 or U+2029), or "none", got: ${JSON.stringify(params.status)}`);
             updates.statusChar = sc;
         }

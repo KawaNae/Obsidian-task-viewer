@@ -138,7 +138,7 @@ const result = await api.list({ date: '2026-03-15', startHour: 0 });
 | パラメータ | 型 | 説明 |
 |-----------|-----|------|
 | `file` | `string` | ファイルパスで絞り込み（`.md` は補われる） |
-| `status` | `string \| string[]` | ステータス文字 |
+| `status` | `string \| string[]` | ステータス文字。未完了は `' '` か `'none'` |
 | `tag` | `string \| string[]` | タグ名（カンマ区切り文字列も可。下位のタグも含む） |
 | `content` | `string` | コンテンツ部分一致 |
 | `date` | `string` | 期間がこの日と重なるタスク（`period overlaps`） |
@@ -162,7 +162,7 @@ const result = await api.list({ date: '2026-03-15', startHour: 0 });
 | パラメータ | 型 | 説明 |
 |-----------|-----|------|
 | `file` | `string` | ファイルパスで絞り込み（`.md` は補われる） |
-| `status` | `string \| string[]` | ステータス文字 |
+| `status` | `string \| string[]` | ステータス文字。未完了は `' '` か `'none'` |
 | `tag` | `string \| string[]` | タグ名（カンマ区切り文字列も可。下位のタグも含む） |
 | `content` | `string` | コンテンツ部分一致 |
 | `due` | `string` | 締切日 = 指定値 |
@@ -334,7 +334,7 @@ const result = await api.tasksForDateRange({
 | `from` | ○ | `string` | 窓の始めの日（`list` の `from` と同じ） |
 | `to` | ○ | `string` | 窓の終わりの日（`list` の `to` と同じ） |
 | `file` | | `string` | ファイルパス（`.md` は補われる） |
-| `status` | | `string \| string[]` | ステータス文字 |
+| `status` | | `string \| string[]` | ステータス文字。未完了は `' '` か `'none'` |
 | `tag` | | `string \| string[]` | タグ名（下位のタグも含む） |
 | `content` | | `string` | コンテンツ部分一致 |
 | `due` | | `string` | 締切日 = 指定値 |
@@ -371,7 +371,7 @@ const result = await api.categorizedTasksForDateRange({
 | `from` | ○ | `string` | 窓の始めの日（`list` の `from` と同じ） |
 | `to` | ○ | `string` | 窓の終わりの日（`list` の `to` と同じ） |
 | `file` | | `string` | ファイルパス（`.md` は補われる） |
-| `status` | | `string \| string[]` | ステータス文字 |
+| `status` | | `string \| string[]` | ステータス文字。未完了は `' '` か `'none'` |
 | `tag` | | `string \| string[]` | タグ名（下位のタグも含む） |
 | `content` | | `string` | コンテンツ部分一致 |
 | `due` | | `string` | 締切日 = 指定値 |
