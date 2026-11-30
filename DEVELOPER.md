@@ -164,7 +164,7 @@ src/
 │   └── TimerView.ts           # Timer view (Pomodoro / Countdown / Countup / Interval), with TimerSchema.ts and TimerToolbar.ts
 ├── timer/                     # Timer widget and all timer services (including AudioUtils, TimerTargetIdUtils)
 ├── interaction/
-│   ├── drag/                  # Drag & drop (DragHandler, DragRouter, DragSession, DragStrategy; strategies/ with grid/ and timeline/ gestures; grid/: the surfaces of the all-day lane and the calendar; ghost/)
+│   ├── drag/                  # Drag & drop (DragHandler, DragSession, DragStrategy; DateDragRouter; strategies/ with grid/ and timeline/ gestures; grid/: the surfaces of the all-day lane and the calendar; ghost/)
 │   ├── selection/             # SelectionController: the selection let go on a tap outside the tasks and on a task deleted
 │   ├── tap/                   # TapIntent: a tap and a double tap read from click events
 │   └── menu/                  # Context menus (MenuHandler, MenuPresenter: every menu shown; MenusOnScreen: the menus not gone yet; PropertyCalculator, PropertyFormatter, builders/)
@@ -297,7 +297,7 @@ Quick reference for locating the right layer when implementing a feature.
 | **ScheduleEngine** | `services/flow/ScheduleEngine.ts` | `nextOccurrence`: the next date of a recurrence (`every`, `+`, `at`) from the task's anchor |
 | **GenBodyRenderer** | `services/flow/GenBodyRenderer.ts` | `renderGenBody`: a generation block's body rendered into the lines of the next instance |
 | **Expression language** | `services/lang/` | The language flow commands and generation blocks are written in: tokens (`Lexer`), expressions (`ExprParser`, `ExprChecker`, `ExprEvaluator`), statements (`StmtParser`, `StmtChecker`, `StmtEvaluator`) and their diagnostics (`Diagnostic`); the `==>` notation is in `lang/flow/` |
-| **DragHandler** | `interaction/drag/DragHandler.ts` | Delegates pointer events to `DragRouter` (Strategy selection) / `DragSession` (gesture lifecycle) |
+| **DragHandler** | `interaction/drag/DragHandler.ts` | The drag shell every surface shares: delegates pointer events to the router the surface gives it (Strategy selection) / `DragSession` (gesture lifecycle) |
 | **MenuHandler** | `interaction/menu/MenuHandler.ts` | Context menu facade coordinating multiple Builder classes |
 | **TimerWidget** | `timer/TimerWidget.ts` | Floating timer UI; starts timers and owns their board, lifecycle and recorder |
 | **IntervalTemplateLoader/Writer** | `timer/IntervalTemplateLoader.ts` et al. | Interval template read/write |
@@ -1534,7 +1534,7 @@ menu.addItem(item => item.setTitle('Delete task'));
 | Pattern | Where used |
 |---------|-----------|
 | **Facade** | `TaskReadService`, `Operations`, `MenuHandler`, `TaskRepository` |
-| **Strategy** | `DragRouter.pickGesture()` selecting `TimelineMoveGesture` / `TimelineResizeGesture` / `GridMoveGesture` / `GridResizeGesture`, `ParserStrategy` |
+| **Strategy** | `DateDragRouter.pickGesture()` selecting `TimelineMoveGesture` / `TimelineResizeGesture` / `GridMoveGesture` / `GridResizeGesture`, `ParserStrategy` |
 | **Builder** | `PropertiesMenuBuilder`, `TimerMenuBuilder`, and other menu builders |
 | **Observer** | `IndexReads.onChange()` (drawing, through `NotifyCoalescer`) and `IndexReads.onTaskDeleted()` (names that ended) |
 | **Surgical Edit** | `FrontmatterLineEditor` operates on YAML one key range at a time |
@@ -1826,7 +1826,8 @@ State-transition-based sound mapping. All sounds use Web Audio API scheduling (n
 
 ### Drag (`src/interaction/drag/`)
 
-- `DragHandler` delegates pointer events to `DragRouter` (Strategy selection) and `DragSession` (gesture lifecycle). `DragRouter.pickGesture()` chooses among `TimelineMoveGesture` / `TimelineResizeGesture` / `GridMoveGesture` / `GridResizeGesture` by `(mode, surface)` (Strategy pattern).
+- The shell is one for every surface that drags cards. `DragHandler<C>` owns the listeners on the context's `container` (the popout's document followed, a handle's touchstart kept from scrolling) and `DragSession<C>` the gesture's lifecycle (the check that the row is the one on the disk, the hold on its note, the draw once it is let go). Neither reads what a surface's gestures read: they take the surface's context `C`, which extends `DragContext` (`container`, `index`, `operations`), and hand it to the gesture (`DragStrategy<C>`).
+- A surface gives the handler its router (`PointerRouter`, made from the session): the router reads a pointerdown and starts a gesture, selects, or does nothing. Timeline and Calendar build a `DateDragContext` (the selection, the days drawn, the zoom) and give `DateDragRouter`, whose `pickGesture()` chooses among `TimelineMoveGesture` / `TimelineResizeGesture` / `GridMoveGesture` / `GridResizeGesture` by `(mode, surface)` (Strategy pattern).
 - `GhostRenderer` manages the drag-preview DOM element in a single implementation (unifies the former `GhostFactory` / `GhostManager` / `previewGhosts` split).
 - Split tasks (`DisplayTask`) carry `originalTaskId` to track the original `taskId` during drag.
 

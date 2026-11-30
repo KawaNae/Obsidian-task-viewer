@@ -5,7 +5,7 @@ import { heldBy, holdCard } from '../../../src/views/taskcard/CardHold';
 import type { ExpandedCards } from '../../../src/views/taskcard/CardKey';
 import { CardReconciler } from '../../../src/views/sharedUI/CardReconciler';
 import { MenuHandler } from '../../../src/interaction/menu/MenuHandler';
-import { DragRouter } from '../../../src/interaction/drag/DragRouter';
+import { DateDragRouter } from '../../../src/interaction/drag/DateDragRouter';
 import { HandleManager } from '../../../src/views/sharedUI/handles/HandleManager';
 import { makeTask } from '../helpers/makeTask';
 import type { ChildEntry, DisplayTask, Task, TaskViewerSettings } from '../../../src/types';
@@ -430,7 +430,7 @@ describe('the reconciler', () => {
 describe('a drag from a handle', () => {
     it('is for the task the card has now', () => {
         const getTask = vi.fn(() => undefined);
-        const router = new DragRouter({ index: { getTask } } as never, {} as never, new FakeEl() as never);
+        const router = new DateDragRouter({ index: { getTask } } as never, {} as never);
         const card = new FakeEl('div', 'task-card');
         holdCard(card as unknown as HTMLElement, makeTask({ id: NOW.parent }) as DisplayTask, { scope: 's', name: NOW.parent }, []);
         const handle = card.createDiv('task-card__handle').createDiv('task-card__handle-btn');

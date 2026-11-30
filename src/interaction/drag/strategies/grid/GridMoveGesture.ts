@@ -1,5 +1,5 @@
 import { BaseDragStrategy } from '../BaseDragStrategy';
-import type { DragContext } from '../../DragStrategy';
+import type { DateDragContext } from '../../DragStrategy';
 import type { Task } from '../../../../types';
 import { DateUtils } from '../../../../utils/DateUtils';
 import { GhostRenderer } from '../../ghost/GhostRenderer';
@@ -71,7 +71,7 @@ export class GridMoveGesture extends BaseDragStrategy {
     private grabOffsetX: number = 0;
     private grabOffsetY: number = 0;
 
-    onDown(e: PointerEvent, task: Task, el: HTMLElement, context: DragContext): void {
+    onDown(e: PointerEvent, task: Task, el: HTMLElement, context: DateDragContext): void {
         this.dragTask = task;
         this.dragEl = el;
         this.currentContext = context;
@@ -138,7 +138,7 @@ export class GridMoveGesture extends BaseDragStrategy {
         el.addClass('is-dragging');
     }
 
-    onMove(e: PointerEvent, context: DragContext): void {
+    onMove(e: PointerEvent, context: DateDragContext): void {
         if (!this.dragTask || !this.dragEl) return;
         this.currentContext = context;
         const deltaX = e.clientX - this.initialX;
@@ -156,7 +156,7 @@ export class GridMoveGesture extends BaseDragStrategy {
         this.updateDropZoneHighlight(e, context);
     }
 
-    async onUp(e: PointerEvent, context: DragContext): Promise<void> {
+    async onUp(e: PointerEvent, context: DateDragContext): Promise<void> {
         if (!this.dragTask || !this.dragEl || !this.gridSurface || !this.baseTask) return;
 
         this.clearHighlight();
@@ -222,7 +222,7 @@ export class GridMoveGesture extends BaseDragStrategy {
      * pointer (clientX, clientY) を意味のある target に解決する。
      * Surface 内部で DOM を読むが、Gesture 側は target 構造体を受け取るだけ。
      */
-    private resolveTarget(e: PointerEvent, context: DragContext): GridMoveTarget {
+    private resolveTarget(e: PointerEvent, context: DateDragContext): GridMoveTarget {
         if (!this.gridSurface) return { dayDelta: 0, crossViewSection: null };
 
         if (this.isAllDay) {
@@ -251,7 +251,7 @@ export class GridMoveGesture extends BaseDragStrategy {
      * 呼び出しはここで起きるが、計算自体は (initialVisualStart/End, baseTask,
      * dayDelta, crossViewSection) のみに依存し、副作用なし。
      */
-    private planChange(target: GridMoveTarget, e: PointerEvent, context: DragContext): GridMovePlan {
+    private planChange(target: GridMoveTarget, e: PointerEvent, context: DateDragContext): GridMovePlan {
         if (!this.dragEl || !this.gridSurface || !this.baseTask) {
             return { render: { mode: 'preview', ghostPlans: [], arrowEndLine: 0 }, commit: null };
         }
@@ -422,7 +422,7 @@ export class GridMoveGesture extends BaseDragStrategy {
 
     // ========== UI side-effects ==========
 
-    private updateDropZoneHighlight(e: PointerEvent, context: DragContext): void {
+    private updateDropZoneHighlight(e: PointerEvent, context: DateDragContext): void {
         const doc = context.container.ownerDocument || document;
         const elBelow = doc.elementFromPoint(e.clientX, e.clientY);
         this.clearHighlight();

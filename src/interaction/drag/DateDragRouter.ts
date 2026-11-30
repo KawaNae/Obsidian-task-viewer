@@ -1,4 +1,4 @@
-import type { DragContext, DragStrategy } from './DragStrategy';
+import type { DateDragContext, DragStrategy, PointerRouter } from './DragStrategy';
 import type { DragSession } from './DragSession';
 import { heldBy } from '../../views/taskcard/CardHold';
 import { TimelineMoveGesture } from './strategies/timeline/TimelineMoveGesture';
@@ -7,19 +7,19 @@ import { GridMoveGesture } from './strategies/grid/GridMoveGesture';
 import { GridResizeGesture } from './strategies/grid/GridResizeGesture';
 
 /**
- * pointerdown を受けて、その対象 (handle / card / 背景) を解析し、適切な
- * Strategy を生成して DragSession を起動する責務。
+ * Timeline と Calendar の日付の面の router。pointerdown を受けて、その対象
+ * (handle / card / 背景) を解析し、適切な Strategy を生成して DragSession を
+ * 起動する責務。
  *
  * Strategy 生成の判断（move か resize か）と、taskEl / taskId の解決、
  * handle 以外の card click の selection 動作までをここに集約する。
  * listener bind や lifecycle 管理は持たない（それらは DragHandler /
  * DragSession の責務）。
  */
-export class DragRouter {
+export class DateDragRouter implements PointerRouter {
     constructor(
-        private readonly context: DragContext,
-        private readonly session: DragSession,
-        private readonly container: HTMLElement,
+        private readonly context: DateDragContext,
+        private readonly session: DragSession<DateDragContext>,
     ) {}
 
     /**
@@ -74,7 +74,7 @@ export class DragRouter {
      * (Surface 注入で方言を吸収)。Timeline は時間軸という根本的に別の座標系を
      * 持つので Gesture 自体を分けている。
      */
-    private pickGesture(target: HTMLElement, taskEl: HTMLElement): DragStrategy {
+    private pickGesture(target: HTMLElement, taskEl: HTMLElement): DragStrategy<DateDragContext> {
         const isResize =
             target.closest('.task-card__handle--resize-top') ||
             target.closest('.task-card__handle--resize-bottom') ||
