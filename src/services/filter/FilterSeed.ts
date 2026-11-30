@@ -159,6 +159,29 @@ export function meetSeeds(a: FilterSeed, b: FilterSeed, ctx: WindowContext): Fil
     return seedOfShape(meetShapes(shapeOfSeed(a, ctx), shapeOfSeed(b, ctx)));
 }
 
+/**
+ * What each field may hold of a task both `base` and `over` let hold it, as
+ * {@link meetSeeds} reads them, but where the two leave a field no value,
+ * what `over` lets it hold: where they disagree, `over` is taken. The tags
+ * are left none where a clause is met by none, or two sets of tags are each
+ * the only ones; clauses that only together no tags meet (`a` and not `a`)
+ * are kept, as `decidedSeed` gives no tag of them. A board's
+ * column lays its condition over the board's filter so: a task made in the
+ * column of a status the filter keeps out has the column's status, and one
+ * made in the other column the status the filter names, unless a column
+ * has it.
+ */
+export function laySeeds(base: FilterSeed, over: FilterSeed, ctx: WindowContext): FilterSeed {
+    const top = shapeOfSeed(over, ctx);
+    const met = meetShapes(shapeOfSeed(base, ctx), top);
+    if (met === null || top === null) return seedOfShape(met);
+    const out = new Map(met);
+    for (const [slot, c] of top) {
+        if (holdsNone(out.get(slot) ?? c)) out.set(slot, c);
+    }
+    return seedOfShape(out);
+}
+
 const TEXT_SLOTS = ['status', 'color', 'linestyle', 'note'] as const;
 const DATE_SLOTS = ['start', 'end', 'due'] as const;
 
@@ -327,6 +350,11 @@ function joinShapes(a: Shape, b: Shape): Shape {
 
 function meet(a: Constraint, b: Constraint): Constraint {
     return a instanceof Clauses ? a.meet(b as Clauses) : a.meet(b as ValueSet<unknown>);
+}
+
+/** Whether no task holds what `c` lets its field hold. */
+function holdsNone(c: Constraint): boolean {
+    return c instanceof Clauses ? c.clauses.some(clause => clause.length === 0) : c.kind === 'in' && c.values.length === 0;
 }
 
 function join(a: Constraint, b: Constraint): Constraint {
