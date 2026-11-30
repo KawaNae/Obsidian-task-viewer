@@ -93,6 +93,11 @@ body.is-phone .kanban-board__column {
     outline-offset: 1px;
 }
 
+/* A column with a sort of its own: accent color, as a list's sort button */
+.kanban-board .kanban-board__column-btn.is-sorted {
+    color: var(--tv-text-accent);
+}
+
 /* Task cards in a column */
 .kanban-board__column-body .task-card {
     position: relative;

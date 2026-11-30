@@ -128,6 +128,8 @@ export class KanbanBoard {
         // immediate child of an inline-flex button.
         const more = header.createEl('button', { cls: 'tv-icon-btn kanban-board__column-btn' });
         setIcon(more.createSpan(), 'more-horizontal');
+        // The menu holds the column's sort, so its button says one is set, as a list's sort button does.
+        if (lane.look.sortState && hasSortRules(lane.look.sortState)) more.addClass('is-sorted');
         more.addEventListener('click', (event) => this.showMenu(event, lane, more));
 
         return column.createDiv('kanban-board__column-body');
