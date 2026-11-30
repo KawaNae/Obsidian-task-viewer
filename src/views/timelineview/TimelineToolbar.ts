@@ -4,7 +4,7 @@ import { DateNavigator, DaysToShowSelector, ZoomSelector, ViewSettingsMenu, Mask
 import { DateLabel } from '../sharedUI/DateLabel';
 import { appendAstronomyMenuSection } from '../sharedUI/AstronomyMenuSection';
 import { FilterMenuComponent } from '../customMenus/FilterMenuComponent';
-import { updateSidebarToggleButton } from '../sidebar/SidebarToggleButton';
+import { renderSidebarToggleButton, type SidebarToggleCommands } from '../sidebar/SidebarToggleButton';
 import type { TaskLinkInteractionManager } from '../taskcard/TaskLinkInteractionManager';
 import type { TaskViewHoverParent } from '../taskcard/TaskViewHoverParent';
 import type { ViewToolbarContext } from '../base/TaskViewerView';
@@ -14,7 +14,7 @@ import { TIMELINE_OVERLAP_MODES } from '../../types';
 import { OVERLAP_MODE_LABEL } from '../../settings/TimelineOverlapModeLabel';
 
 /** What Timeline does that is not a change of its state, or reads from more than it. */
-export interface TimelineCommands {
+export interface TimelineCommands extends SidebarToggleCommands {
     /** Move the drawn window by `n` days. */
     navigateDays(n: number): void;
     /** Follow today again and scroll to now. */
@@ -25,10 +25,6 @@ export interface TimelineCommands {
     viewedDay(): string;
     /** The days drawn. */
     window(): DayWindow;
-    /** Whether the sidebar shows (`ViewSidebar.isOpen`). */
-    isSidebarOpen(): boolean;
-    /** Open or close the sidebar, sliding. */
-    toggleSidebar(open: boolean): void;
 }
 
 export interface TimelineToolbarDeps {
@@ -49,7 +45,7 @@ export interface TimelineToolbarDeps {
  *   instance and its child components, the filter popover survives draws.
  */
 export class TimelineToolbar extends ViewToolbarBase {
-    private sidebarToggleBtn: HTMLElement | null = null;
+    private sidebarToggle: { update: () => void } | null = null;
     private dateLabelHandle: { update: (year: number, month: number) => void } | null = null;
     private viewModeHandle: { update: () => void } | null = null;
     private zoomHandle: { update: () => void } | null = null;
@@ -78,9 +74,7 @@ export class TimelineToolbar extends ViewToolbarBase {
 
     /** Synchronizes the sidebar toggle button with the view's sidebar state. */
     syncSidebarToggleState(): void {
-        if (this.sidebarToggleBtn) {
-            updateSidebarToggleButton(this.sidebarToggleBtn, this.deps.commands.isSidebarOpen());
-        }
+        this.sidebarToggle?.update();
     }
 
     /** Refreshes dynamic UI bits. Does NOT rebuild DOM. */
@@ -159,8 +153,7 @@ export class TimelineToolbar extends ViewToolbarBase {
             }, { kind: 'mouseEvent', event: e });
         };
 
-        // Sidebar toggle — always visible (outside action zone)
-        this.renderSidebarToggle(toolbar);
+        this.sidebarToggle = renderSidebarToggleButton(toolbar, this.deps.commands);
     }
 
     private appendSectionToggles(menu: Menu): void {
@@ -260,19 +253,6 @@ export class TimelineToolbar extends ViewToolbarBase {
         filterBtn.onclick = (e) => {
             const allTasks = this.deps.context.plugin.getIndex().getTasks();
             editViewFilter(this.filterMenu, { event: e }, this.store, () => allTasks);
-        };
-    }
-
-    private renderSidebarToggle(toolbar: HTMLElement): void {
-        const { commands } = this.deps;
-        const toggleBtn = toolbar.createEl('button', {
-            cls: 'view-toolbar__btn--icon sidebar-toggle-button-icon'
-        });
-        this.sidebarToggleBtn = toggleBtn;
-        updateSidebarToggleButton(toggleBtn, commands.isSidebarOpen());
-
-        toggleBtn.onclick = () => {
-            commands.toggleSidebar(!commands.isSidebarOpen());
         };
     }
 
