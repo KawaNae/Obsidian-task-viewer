@@ -412,6 +412,48 @@
       "tasks": "Tasks",
       "dayplanner": "DayPlanner"
     },
+    "sentence": {
+      "ofAncestor": "祖先のタスクの {{sentence}}",
+      "ofEveryAncestor": "どの祖先のタスクも {{sentence}}",
+      "file": {
+        "includes": { "one": "{{property}} {{values}} に含まれる", "many": "{{property}} {{values}} のどれかに含まれる" },
+        "excludes": { "one": "{{property}} {{values}} に含まれない", "many": "{{property}} {{values}} のどれにも含まれない" }
+      },
+      "tag": {
+        "includes": { "one": "{{property}} {{values}} を含む", "many": "{{property}} {{values}} のどれかを含む" },
+        "excludes": { "one": "{{property}} {{values}} を含まない", "many": "{{property}} {{values}} のどれも含まない" },
+        "equals": { "one": "{{property}} {{values}} を完全一致で含む", "many": "{{property}} {{values}} のどれかを完全一致で含む" },
+        "only": { "one": "{{property}} が {{values}} のみ", "many": "{{property}} が {{values}} のみ" }
+      },
+      "status": {
+        "includes": { "one": "{{property}} が {{values}}", "many": "{{property}} が {{values}} のどれか" },
+        "excludes": { "one": "{{property}} が {{values}} でない", "many": "{{property}} が {{values}} のどれでもない" }
+      },
+      "content": { "contains": "{{property}} に「{{value}}」を含む", "notContains": "{{property}} に「{{value}}」を含まない" },
+      "startDate": { "isSet": "{{property}} が設定されている", "isNotSet": "{{property}} が設定されていない", "equals": "{{property}} が {{value}} と一致", "before": "{{property}} が {{value}} より前", "after": "{{property}} が {{value}} より後", "onOrBefore": "{{property}} が {{value}} 以前", "onOrAfter": "{{property}} が {{value}} 以降" },
+      "endDate": { "isSet": "{{property}} が設定されている", "isNotSet": "{{property}} が設定されていない", "equals": "{{property}} が {{value}} と一致", "before": "{{property}} が {{value}} より前", "after": "{{property}} が {{value}} より後", "onOrBefore": "{{property}} が {{value}} 以前", "onOrAfter": "{{property}} が {{value}} 以降" },
+      "due": { "isSet": "{{property}} が設定されている", "isNotSet": "{{property}} が設定されていない", "equals": "{{property}} が {{value}} と一致", "before": "{{property}} が {{value}} より前", "after": "{{property}} が {{value}} より後", "onOrBefore": "{{property}} が {{value}} 以前", "onOrAfter": "{{property}} が {{value}} 以降" },
+      "period": { "overlaps": "{{property}} が {{value}} と重なる", "within": "{{property}} が {{value}} に含まれる", "notOverlaps": "{{property}} が {{value}} と重ならない", "notWithin": "{{property}} が {{value}} に含まれない" },
+      "anyDate": { "isSet": "いずれかの日付が設定されている", "isNotSet": "どの日付も設定されていない" },
+      "color": {
+        "includes": { "one": "{{property}} が {{values}}", "many": "{{property}} が {{values}} のどれか" },
+        "excludes": { "one": "{{property}} が {{values}} でない", "many": "{{property}} が {{values}} のどれでもない" }
+      },
+      "linestyle": {
+        "includes": { "one": "{{property}} が {{values}}", "many": "{{property}} が {{values}} のどれか" },
+        "excludes": { "one": "{{property}} が {{values}} でない", "many": "{{property}} が {{values}} のどれでもない" }
+      },
+      "length": { "lessThan": "{{property}} が {{value}} より小さい", "lessThanOrEqual": "{{property}} が {{value}} 以下", "greaterThan": "{{property}} が {{value}} より大きい", "greaterThanOrEqual": "{{property}} が {{value}} 以上", "equals": "{{property}} が {{value}} と一致", "isSet": "{{property}} がある", "isNotSet": "{{property}} がない" },
+      "notation": {
+        "includes": { "one": "{{property}} が {{values}}", "many": "{{property}} が {{values}} のどれか" },
+        "excludes": { "one": "{{property}} が {{values}} でない", "many": "{{property}} が {{values}} のどれでもない" }
+      },
+      "parent": { "isSet": "{{property}} がある", "isNotSet": "{{property}} がない" },
+      "children": { "isSet": "{{property}} がある", "isNotSet": "{{property}} がない" },
+      "property": { "isSet": "{{property}} {{key}} が設定されている", "isNotSet": "{{property}} {{key}} が設定されていない", "equals": "{{property}} {{key}} が {{value}} と一致", "contains": "{{property}} {{key}} に {{value}} を含む", "notContains": "{{property}} {{key}} に {{value}} を含まない" },
+      "amount": { "hours": { "one": "{{n}} 時間", "many": "{{n}} 時間" }, "minutes": { "one": "{{n}} 分", "many": "{{n}} 分" } },
+      "range": { "both": "{{from}}〜{{to}}", "from": "{{from}} 以降", "to": "{{to}} 以前" }
+    },
     "glue": {
       "afterTarget": { "self": "", "parent": "が" },
       "beforeProperty": {

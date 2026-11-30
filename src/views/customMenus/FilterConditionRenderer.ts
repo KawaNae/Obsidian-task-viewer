@@ -11,7 +11,7 @@ import { asDate, asPreset, asRange } from '../../services/filter/FilterEdit';
 import type { WindowContext } from '../../utils/DayWindow';
 import type { Task, TaskViewerSettings } from '../../types';
 import type { FilterDropdownMenus } from './FilterDropdownMenus';
-import { getAvailableValues, getValueDisplay, type ConditionEditor } from './FilterValueHelpers';
+import { getAvailableValues, getValueDisplay, presetLabel, type ConditionEditor } from './FilterValueHelpers';
 import { FilterValueCollector } from '../../services/filter/FilterValueCollector';
 import { t } from '../../i18n';
 import { ValueSuggest, type ValueSuggestOptions } from '../../suggest/ValueSuggest';
@@ -541,11 +541,4 @@ export class FilterConditionRenderer {
         const { weekStartDay, startHour } = this.settings();
         return { weekStartDay, startHour, now: new Date() };
     }
-}
-
-/** The name of a preset, `nextNDays` with its N. */
-function presetLabel(value: PresetValue): string {
-    return value.preset === 'nextNDays'
-        ? t('filter.relativeDate.nextNDaysValue', { n: value.n ?? DEFAULT_NEXT_N_DAYS })
-        : getRelativeDateLabel(value.preset);
 }
