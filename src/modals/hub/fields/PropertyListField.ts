@@ -8,6 +8,7 @@ import { ClearButton } from '../../form/ClearButton';
 import { readIssue, type FormIssue } from '../../form/FormIssue';
 import { ValueSuggest } from '../../../suggest/ValueSuggest';
 import { carryPressKeys } from '../../../views/sharedUI/PressCommit';
+import { reorderByHandle } from '../../../views/sharedUI/HandleReorder';
 import type { HubField, UnsavedField } from './FieldGroupContext';
 
 const ITEM = optional(PropertyItemInput);
@@ -218,52 +219,16 @@ export class PropertyListField {
     }
 
     /**
-     * Drag the item by its handle to another place among the items: the place
-     * it would go is marked as the pointer moves (a line above or below an
-     * item), and the order it is let go in is written. Moves and the release
-     * are heard on the document, so the item may be dragged past the list,
-     * and nothing is moved in the DOM until the write builds the rows anew.
-     * Rows built anew during the drag end it, writing nothing.
+     * Drag the item by its handle to another place among the items
+     * (`reorderByHandle`), and write the order it is let go in. Rows built
+     * anew during the drag end it, writing nothing.
      */
     private dragBy(handle: HTMLElement, itemEl: HTMLElement, listEl: HTMLElement): void {
-        const { signal } = this.opts;
-        handle.addEventListener('pointerdown', (down: PointerEvent) => {
-            if (down.button !== 0) return;
-            down.preventDefault();
-            const doc = handle.ownerDocument;
-            const from = Number(itemEl.dataset.index);
-            const rows = Array.from(listEl.children) as HTMLElement[];
-            let to = from;
-            const mark = () => {
-                rows.forEach((row, i) => {
-                    row.toggleClass('is-drop-before', to !== from && i === to && to < from);
-                    row.toggleClass('is-drop-after', to !== from && i === to && to > from);
-                });
-            };
-            itemEl.addClass('is-dragging');
-            const move = (e: PointerEvent) => {
-                // The item goes before the first item whose middle is below the pointer, or last.
-                const before = rows.findIndex(row => {
-                    const rect = row.getBoundingClientRect();
-                    return e.clientY < rect.top + rect.height / 2;
-                });
-                to = before === -1 ? rows.length - 1 : before > from ? before - 1 : before;
-                mark();
-            };
-            const up = () => {
-                doc.removeEventListener('pointermove', move);
-                doc.removeEventListener('pointerup', up);
-                doc.removeEventListener('pointercancel', up);
-                itemEl.removeClass('is-dragging');
-                const target = to;
-                to = from;
-                mark();
-                if (target !== from) this.writeKept(moved(this.opts.items, from, target), moved(places(this.opts.items), from, target));
-            };
-            doc.addEventListener('pointermove', move, { signal });
-            doc.addEventListener('pointerup', up, { signal });
-            doc.addEventListener('pointercancel', up, { signal });
-        }, { signal });
+        reorderByHandle(handle, itemEl, listEl, {
+            from: Number(itemEl.dataset.index),
+            moved: (from, to) => this.writeKept(moved(this.opts.items, from, to), moved(places(this.opts.items), from, to)),
+            signal: this.opts.signal,
+        });
     }
 
     /**
