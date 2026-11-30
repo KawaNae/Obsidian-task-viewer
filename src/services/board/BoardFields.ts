@@ -6,7 +6,7 @@
  * reads and writes that here too.
  */
 
-import type { BoardField, TaskViewerSettings } from '../../types';
+import type { BoardField, Task, TaskViewerSettings } from '../../types';
 import type { FilterCondition } from '../filter/FilterTypes';
 import { statusName } from '../../constants/statusOptions';
 
@@ -26,6 +26,11 @@ export interface BoardFieldDef {
     name(value: string, settings: TaskViewerSettings): string;
     /** The field of a card's top right that says a task's value (`TopRightFieldResolver`). */
     topRightField: string;
+    /**
+     * What a task dropped on the column of `value` is written: its field
+     * made `value`. Null when it holds `value` already, so nothing is written.
+     */
+    patchFor(task: Task, value: string): Partial<Task> | null;
 }
 
 /** A kind of field: how it is read and written, and what a board asks of one. */
@@ -45,6 +50,7 @@ const STATUS: BoardFieldDef = {
     condition: (operator, values) => ({ property: 'status', operator, value: values }),
     name: (value, settings) => statusName(value, settings.statusDefinitions),
     topRightField: 'status',
+    patchFor: (task, value) => (task.statusChar === value ? null : { statusChar: value }),
 };
 
 const KINDS: { readonly [K in BoardField['kind']]: BoardFieldKind<Extract<BoardField, { kind: K }>> } = {
