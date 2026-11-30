@@ -1,22 +1,81 @@
-import type { Properties } from '../../types';
+import type { Properties, Property, PropertyValue } from '../../types';
 import type { DraftGiven, DraftSeed } from '../data/TaskDraft';
-import { normalizeColor } from '../../utils/ColorUtils';
 import { DateUtils } from '../../utils/DateUtils';
 import { daysOfValue, type WindowContext } from '../../utils/DayWindow';
 import { PropertyKey } from '../parsing/utils/PropertyKey';
-import { PropertyValues } from '../parsing/utils/PropertyValues';
 import { TagRule } from '../parsing/utils/TagRule';
 import { PropertyMatch } from './PropertyMatch';
-import {
-    isDateRange, isDateTimeText, isFilterCondition, isPresetValue,
-    type DateFilterValue, type FilterCondition, type FilterItem, type FilterState,
-} from './FilterTypes';
+import { compileFilter, type FilterAtom, type FilterExpr } from './FilterExpr';
+import { isDateRange, isDateTimeText, isPresetValue, type DateFilterValue, type FilterState } from './FilterTypes';
 
 /**
- * What a task made to meet a filter opens with, worked out of the filter
- * alone: the values the filter names one of, and the note it names one of.
- * Read by whatever makes a task for what a filter shows (a list's "+"), so
- * it knows nothing of where the filter comes from.
+ * The values a field of a task the filter shows may hold: one of `values`
+ * (`in`), or any but them (`notIn`). A field the filter does not ask of is
+ * `notIn` none; one two conditions ask what no task holds of is `in` none.
+ */
+export interface Possible<T> {
+    readonly kind: 'in' | 'notIn';
+    readonly values: readonly T[];
+}
+
+/** A day, and a time of it where one is named. */
+export interface Moment {
+    readonly date: string;
+    readonly time?: string;
+}
+
+/**
+ * A tag a task has (`yes`) or has not: the tag itself (`under` false), or it
+ * or one below it (`a/b` is under `a`), its case aside (`TagRule`).
+ */
+export interface TagLiteral {
+    readonly tag: string;
+    readonly under: boolean;
+    readonly yes: boolean;
+}
+
+/**
+ * The tags of a task the filter shows, a task holding more than one.
+ *
+ * - `clauses`: what the tags meet, each clause where one of its literals
+ *   is. None is any tags; an empty clause is none, as two conditions ask
+ *   what no task has
+ * - `required`: the tags it has each of (or one below it)
+ * - `offered`: every tag a clause asks it to have one of, those required
+ *   too
+ *
+ * A tag a clause of one keeps the task from having as written is in neither
+ * list, nor a word that is no tag; where it is a required one, both are
+ * empty.
+ */
+export interface PossibleTags {
+    readonly clauses: readonly (readonly TagLiteral[])[];
+    readonly required: readonly string[];
+    readonly offered: readonly string[];
+}
+
+/**
+ * What each field of a task the filter shows may hold, worked out of the
+ * filter alone (see {@link seedOfFilter}). A date's `null` is none set.
+ * `properties` is by key folded (`PropertyKey.fold`), the key as the first
+ * condition naming it writes it; a key the filter asks no value of is not
+ * in it.
+ */
+export interface FilterSeed {
+    readonly status: Possible<string>;
+    readonly color: Possible<string>;
+    readonly linestyle: Possible<string>;
+    readonly note: Possible<string>;
+    readonly start: Possible<Moment | null>;
+    readonly end: Possible<Moment | null>;
+    readonly due: Possible<Moment | null>;
+    readonly properties: ReadonlyMap<string, Possible<Property>>;
+    readonly tags: PossibleTags;
+}
+
+/**
+ * What a task made to meet a filter opens with: the values its fields may
+ * hold one of alone (see {@link decidedSeed}).
  *
  * - `seed`: the values written as the task's own whatever the place gives.
  *   The status, which nothing inherits
@@ -24,147 +83,414 @@ import {
  *   (`Task.cascadeContext`'s shape): the color, the line style, the tags,
  *   the custom properties and the dates. Where the place gives the same, the
  *   task needs not write it
- * - `notePath`: the note the filter names one of; null where it names none,
- *   or more than one
+ * - `notePath`: the note the filter shows tasks of one of; null where it
+ *   names none, or more than one
  */
-export interface FilterSeed {
+export interface DecidedSeed {
     readonly seed: DraftSeed;
     readonly given: DraftGiven;
     readonly notePath: string | null;
 }
 
 /**
- * The values `filter` names one of, and the note (see {@link FilterSeed}).
+ * What each field of a task `filter` shows may hold (see {@link FilterSeed}).
+ * Read by whatever makes a task for what a filter shows (a list's "+"), so
+ * it knows nothing of where the filter comes from.
  *
- * A value is taken from a condition every task the filter shows meets: one
- * of the conditions joined by "and", groups of "and" in groups of "and"
- * read as one, and a group of one item as that item. A group of "or" with
- * more than one item names no one value, and nothing is taken from it. Of
- * those, a condition gives a value where it asks of the task itself, by a
- * positive operator, for one value:
- * - the status, the color, the line style and the note: `includes` of one
- *   value
- * - a tag: `includes` or `equals` of one tag; every such condition's tag is
- *   given
- * - a custom property: `equals` a value a line can hold (one that reads as
- *   no value is none)
- * - the start, the end and the due: `equals` a date, a date and a time, or a
- *   preset that names one day as `ctx` counts it (none without `ctx`). An
- *   end with a time is given only with a start with a time, which a line
- *   writing an end's time needs
+ * It reads the tree the filter is evaluated by (`compileFilter`), each field
+ * on its own: a condition is the values it lets its field hold, every other
+ * field any; "and" holds the values each item lets a field hold (the
+ * intersection), "or" those one of them lets it (the union), so an item
+ * that does not ask of a field lets it hold any. A negation is read through
+ * by De Morgan's laws. A value is told apart from another as the filter
+ * tells it: a text field's as it is (a color normalized), a custom
+ * property's as `PropertyMatch.equals` compares it, a tag as `TagRule`
+ * reads it.
  *
- * A field two conditions name different values of is given neither: no
- * one value is named. A custom property named twice is one value where its
- * values are the same as a property's are compared, its key's case and its
- * value's spelling aside; the first condition's key is written. A negative condition, a range, a value set or not,
- * and a parent's condition give nothing.
+ * - the status, the color, the line style and the note: `includes`, and
+ *   `excludes` as any value but those; a task without one holds `''`
+ * - a tag: the tags it has one of (`includes`, one below too; `equals`),
+ *   each of (`only`, which keeping every other tag off is not counted of),
+ *   and those it has none of, nor one below (`excludes`)
+ * - a custom property: `equals`, read as one value as a line writes one; a
+ *   number or a boolean the condition gives unquoted, which finds the text
+ *   of its spelling too, is counted as the number or the boolean alone
+ * - the start, the end and the due: `equals` a date, a date and a time, or
+ *   a preset that names one day as `ctx` counts it (none without `ctx`), and
+ *   whether one is set at all. A range, a comparison and a preset of more
+ *   days let any be held
+ * - a condition on a parent asks nothing of the task itself
+ *
+ * A field's values are each other field's whatever they are: of
+ * `(note a and red) or (note b and blue)`, the note may be a or b and the
+ * color red or blue, a and blue together too.
  */
 export function seedOfFilter(filter: FilterState | undefined, ctx?: WindowContext): FilterSeed {
-    const named = new Map<string, Named>();
-    const clashed = new Set<string>();
-    const tags: string[] = [];
-    for (const c of filter ? conditionsOf(filter) : []) {
-        for (const [slot, value] of picksOf(c, ctx)) {
-            if (slot === 'tag') {
-                const tag = value as string;
-                if (!tags.some(had => TagRule.key(had) === TagRule.key(tag))) tags.push(tag);
-                continue;
-            }
-            const had = named.get(slot);
-            // The first condition's spelling is kept: a property's key is written as it first names it.
-            if (had === undefined) named.set(slot, value);
-            else if (!sameNamed(had, value)) clashed.add(slot);
-        }
-    }
-    const one = <V extends Named>(slot: string): V | undefined => (clashed.has(slot) ? undefined : named.get(slot) as V | undefined);
+    return seedOfShape(filter ? shapeOf(compileFilter(filter), true, ctx) : ANY);
+}
 
-    const seed: DraftSeed = {};
-    const status = one<string>('status');
-    if (status !== undefined) seed.statusChar = status;
+/**
+ * What each field of a task `expr` shows may hold, as {@link seedOfFilter}
+ * reads a filter's tree: for a part of one too, a condition compiled alone
+ * or an item of a group.
+ */
+export function seedOfExpr(expr: FilterExpr, ctx?: WindowContext): FilterSeed {
+    return seedOfShape(shapeOf(expr, true, ctx));
+}
+
+/**
+ * What each field may hold of a task both `a` and `b` let hold it: the
+ * values of a task two filters show, as "and" reads its items.
+ */
+export function meetSeeds(a: FilterSeed, b: FilterSeed): FilterSeed {
+    return seedOfShape(meetShapes(shapeOfSeed(a), shapeOfSeed(b)));
+}
+
+const TEXT_SLOTS = ['status', 'color', 'linestyle', 'note'] as const;
+const DATE_SLOTS = ['start', 'end', 'due'] as const;
+
+function seedOfShape(shape: Shape): FilterSeed {
+    const at = <T>(slot: string): Possible<T> => {
+        if (shape === null) return { kind: 'in', values: [] };
+        const c = shape.get(slot);
+        return c instanceof ValueSet ? { kind: c.kind, values: c.values as T[] } : { kind: 'notIn', values: [] };
+    };
+    const properties = new Map<string, Possible<Property>>();
+    for (const slot of shape?.keys() ?? []) {
+        if (slot.startsWith(PROPERTY)) properties.set(slot.slice(PROPERTY.length), at<Property>(slot));
+    }
+    const tags = shape === null ? Clauses.NONE : shape.get('tags') ?? Clauses.ANY;
+    return {
+        status: at('status'),
+        color: at('color'),
+        linestyle: at('linestyle'),
+        note: at('note'),
+        start: at('start'),
+        end: at('end'),
+        due: at('due'),
+        properties,
+        tags: (tags instanceof Clauses ? tags : Clauses.ANY).tags(),
+    };
+}
+
+/** The shape `seed` was read from, a field that may hold any left out. */
+function shapeOfSeed(seed: FilterSeed): Shape {
+    const out = new Map<string, Constraint>();
+    const put = <T>(slot: string, p: Possible<T>, meets: (value: T, named: T) => boolean): void => {
+        if (p.kind === 'in' || p.values.length > 0) out.set(slot, ValueSet.of(p.kind === 'in', p.values, meets) as ValueSet<unknown>);
+    };
+    for (const slot of TEXT_SLOTS) put(slot, seed[slot], sameText);
+    for (const slot of DATE_SLOTS) put(slot, seed[slot], sameMoment);
+    for (const [folded, p] of seed.properties) put(PROPERTY + folded, p, meetsProperty);
+    if (seed.tags.clauses.length > 0) out.set('tags', new Clauses(seed.tags.clauses));
+    return out;
+}
+
+/**
+ * The values each field of `seed` may hold one of alone, as a task is made
+ * with them (see {@link DecidedSeed}): a field that may hold more, or none,
+ * gives nothing, nor one whose one value is no value (no status, no color,
+ * no date, a custom property's value that reads as none or a key a line
+ * cannot hold). The tags given are the required ones. An end with a time is
+ * given only with a start with a time, which a line writing an end's time
+ * needs.
+ */
+export function decidedSeed(seed: FilterSeed): DecidedSeed {
+    const out: DraftSeed = {};
+    const status = oneOf(seed.status);
+    if (status) out.statusChar = status;
 
     const given: DraftGiven = {};
-    const color = one<string>('color');
-    if (color !== undefined) given.color = color;
-    const linestyle = one<string>('linestyle');
-    if (linestyle !== undefined) given.linestyle = linestyle;
-    if (tags.length > 0) given.tags = tags;
-    const start = one<Moment>('start');
+    const color = oneOf(seed.color);
+    if (color) given.color = color;
+    const linestyle = oneOf(seed.linestyle);
+    if (linestyle) given.linestyle = linestyle;
+    if (seed.tags.required.length > 0) given.tags = [...seed.tags.required];
+    const start = oneOf(seed.start);
     if (start) {
         given.startDate = start.date;
         if (start.time) given.startTime = start.time;
     }
-    const end = one<Moment>('end');
+    const end = oneOf(seed.end);
     if (end && (!end.time || start?.time)) {
         given.endDate = end.date;
         if (end.time) given.endTime = end.time;
     }
-    const due = one<Moment>('due');
+    const due = oneOf(seed.due);
     if (due) given.due = DateUtils.joinDateTime(due.date, due.time) ?? due.date;
     const properties: Properties = {};
-    for (const slot of named.keys()) {
-        if (!slot.startsWith('prop:')) continue;
-        const property = one<Properties[string]>(slot);
-        if (property) properties[slot.slice('prop:'.length)] = property;
+    for (const [folded, possible] of seed.properties) {
+        const property = oneOf(possible);
+        if (property && property.value.type !== 'null' && PropertyKey.charsNotIn(property.key).length === 0) properties[folded] = property;
     }
     if (Object.keys(properties).length > 0) given.properties = properties;
 
-    return { seed, given, notePath: one<string>('file') ?? null };
+    return { seed: out, given, notePath: oneOf(seed.note) || null };
 }
 
-/** A value a condition names: a text, a moment, or a custom property. */
-type Named = string | Moment | Properties[string];
-
-/** A day, and a time of it where one is named. */
-interface Moment {
-    readonly date: string;
-    readonly time?: string;
+/** The one value `possible` holds, where it holds one alone. */
+function oneOf<T>(possible: Possible<T>): T | undefined {
+    return possible.kind === 'in' && possible.values.length === 1 ? possible.values[0] : undefined;
 }
 
-/** The conditions every task `item` shows meets, as far as they can be read so: "and" read through, a group of one as its item. */
-function conditionsOf(item: FilterItem): FilterCondition[] {
-    if (isFilterCondition(item)) return [item];
-    if (item.logic === 'or' && item.filters.length > 1) return [];
-    return item.filters.flatMap(conditionsOf);
-}
+const PROPERTY = 'prop:';
 
-/** The values `c` names one of, each with the field it is of: none where it names no one value. */
-function picksOf(c: FilterCondition, ctx: WindowContext | undefined): [string, Named][] {
-    if (c.target === 'parent') return [];
-    switch (c.property) {
-        case 'status':
-        case 'file':
-        case 'linestyle':
-        case 'color': {
-            const value = c.operator === 'includes' ? onlyOf(c.value) : null;
-            if (value === null || value === '') return [];
-            return [[c.property, c.property === 'color' ? normalizeColor(value) : value]];
+/**
+ * What a field may hold, as the tree is read: one of some values or any but
+ * them ({@link ValueSet}), or the tags ({@link Clauses}).
+ */
+type Constraint = ValueSet<unknown> | Clauses;
+
+/**
+ * What each field of a task an item shows may hold, by field: a field not in
+ * it may hold any. Null where no task is shown (an "or" of nothing).
+ */
+type Shape = ReadonlyMap<string, Constraint> | null;
+
+const ANY: Shape = new Map();
+
+/** What `expr` lets each field hold where `yes`, or where its negation is asked. */
+function shapeOf(expr: FilterExpr, yes: boolean, ctx: WindowContext | undefined): Shape {
+    switch (expr.kind) {
+        case 'all':
+        case 'any': {
+            const shapes = expr.items.map(item => shapeOf(item, yes, ctx));
+            // Not all is any of the nots; not any is all of them.
+            return (expr.kind === 'all') === yes ? shapes.reduce(meetShapes, ANY) : shapes.reduce(joinShapes, null);
         }
-        case 'tag': {
-            const tag = c.operator === 'includes' || c.operator === 'equals' ? onlyOf(c.value) : null;
-            return tag !== null && TagRule.isWord(tag) ? [['tag', tag]] : [];
-        }
-        case 'property': {
-            const key = c.key ?? '';
-            if (c.operator !== 'equals' || c.value === undefined || key === '' || PropertyKey.charsNotIn(key).length > 0) return [];
-            const value = PropertyMatch.query(c.value);
-            if (value.type === 'null') return [];
-            return [[`prop:${PropertyKey.fold(key)}`, { key, value }]];
-        }
-        case 'startDate':
-        case 'endDate':
-        case 'due': {
-            if (c.operator !== 'equals' || c.value === undefined) return [];
-            const moment = momentOf(c.value, ctx);
-            return moment ? [[c.property === 'startDate' ? 'start' : c.property === 'endDate' ? 'end' : 'due', moment]] : [];
-        }
+        case 'not':
+            return shapeOf(expr.item, !yes, ctx);
+        case 'ancestors':
+            return ANY;
         default:
-            return [];
+            return shapeOfAtom(expr, yes, ctx);
     }
 }
 
-/** The one item of `values`; null for none or more than one. */
-function onlyOf(values: readonly string[] | undefined): string | null {
-    return values?.length === 1 ? values[0] : null;
+function meetShapes(a: Shape, b: Shape): Shape {
+    if (a === null || b === null) return null;
+    const out = new Map(a);
+    for (const [slot, c] of b) {
+        const had = out.get(slot);
+        out.set(slot, had ? meet(had, c) : c);
+    }
+    return out;
+}
+
+function joinShapes(a: Shape, b: Shape): Shape {
+    if (a === null) return b;
+    if (b === null) return a;
+    const out = new Map<string, Constraint>();
+    for (const [slot, c] of a) {
+        const other = b.get(slot);
+        if (other) out.set(slot, join(c, other));
+    }
+    return out;
+}
+
+function meet(a: Constraint, b: Constraint): Constraint {
+    return a instanceof Clauses ? a.meet(b as Clauses) : a.meet(b as ValueSet<unknown>);
+}
+
+function join(a: Constraint, b: Constraint): Constraint {
+    return a instanceof Clauses ? a.join(b as Clauses) : a.join(b as ValueSet<unknown>);
+}
+
+/** What `atom` lets its field hold where `yes`, or where its negation is asked. */
+function shapeOfAtom(atom: FilterAtom, yes: boolean, ctx: WindowContext | undefined): Shape {
+    switch (atom.kind) {
+        case 'textIn':
+            if (atom.property === 'notation') return ANY;
+            return only(atom.property === 'file' ? 'note' : atom.property, ValueSet.of(yes, atom.values, sameText));
+        case 'tagUnder':
+        case 'tagIs': {
+            const literals = atom.tags.map((tag): TagLiteral => ({ tag, under: atom.kind === 'tagUnder', yes: true }));
+            return only('tags', yes ? new Clauses([literals]) : new Clauses(literals.map(l => [{ ...l, yes: false }])));
+        }
+        case 'tagsExactly':
+            return yes ? only('tags', new Clauses(atom.tags.map(tag => [{ tag, under: false, yes: true }]))) : ANY;
+        case 'date': {
+            const moment = atom.op === 'equals' ? momentOf(atom.value, ctx) : null;
+            return moment ? only(slotOfDate(atom.property), ValueSet.of<Moment | null>(yes, [moment], sameMoment)) : ANY;
+        }
+        case 'has':
+            if (atom.property !== 'startDate' && atom.property !== 'endDate' && atom.property !== 'due') return ANY;
+            return only(slotOfDate(atom.property), ValueSet.of<Moment | null>(!yes, [null], sameMoment));
+        case 'propertyEquals':
+            return only(PROPERTY + PropertyKey.fold(atom.key), ValueSet.of<Property>(yes, [{ key: atom.key, value: atom.value }], meetsProperty));
+        default:
+            return ANY;
+    }
+}
+
+function only(slot: string, c: Constraint): Shape {
+    return new Map([[slot, c]]);
+}
+
+function slotOfDate(property: 'startDate' | 'endDate' | 'due'): string {
+    return property === 'startDate' ? 'start' : property === 'endDate' ? 'end' : 'due';
+}
+
+/**
+ * Some of `values`, or any but them, as a field holds one value. `meets`
+ * says whether a field holding `value` meets a condition naming `named`:
+ * the filter's own comparison, so a value kept is one the field may hold.
+ */
+class ValueSet<T> {
+    private constructor(
+        readonly kind: 'in' | 'notIn',
+        readonly values: readonly T[],
+        private readonly meets: (value: T, named: T) => boolean,
+    ) {}
+
+    /** One of `values` where `yes`, any but them where not. */
+    static of<T>(yes: boolean, values: readonly T[], meets: (value: T, named: T) => boolean): ValueSet<T> {
+        return new ValueSet(yes ? 'in' : 'notIn', values, meets);
+    }
+
+    meet(other: ValueSet<T>): ValueSet<T> {
+        const { kind, values } = other;
+        if (this.kind === 'in' && kind === 'in') {
+            const kept = this.values.filter(v => values.some(w => this.meets(v, w)));
+            return this.with('in', this.union(kept, values.filter(w => this.values.some(v => this.meets(w, v)))));
+        }
+        if (this.kind === 'in') return this.with('in', this.values.filter(v => !values.some(w => this.meets(v, w))));
+        if (kind === 'in') return this.with('in', values.filter(w => !this.values.some(v => this.meets(w, v))));
+        return this.with('notIn', this.union(this.values, values));
+    }
+
+    join(other: ValueSet<T>): ValueSet<T> {
+        const { kind, values } = other;
+        if (this.kind === 'in' && kind === 'in') return this.with('in', this.union(this.values, values));
+        // A value either lets the field hold is no longer one it may not.
+        if (this.kind === 'in') return this.with('notIn', values.filter(w => !this.values.some(v => this.meets(v, w))));
+        if (kind === 'in') return this.with('notIn', this.values.filter(v => !values.some(w => this.meets(w, v))));
+        return this.with('notIn', this.values.filter(v => values.some(w => this.same(v, w))));
+    }
+
+    private with(kind: 'in' | 'notIn', values: readonly T[]): ValueSet<T> {
+        return new ValueSet(kind, values, this.meets);
+    }
+
+    /** `a`, then each of `b` that is none of them. */
+    private union(a: readonly T[], b: readonly T[]): T[] {
+        const out = [...a];
+        for (const w of b) if (!out.some(v => this.same(v, w))) out.push(w);
+        return out;
+    }
+
+    /** Two values the filter does not tell apart: each meets a condition naming the other. */
+    private same(a: T, b: T): boolean {
+        return this.meets(a, b) && this.meets(b, a);
+    }
+}
+
+function sameText(a: string, b: string): boolean {
+    return a === b;
+}
+
+function sameMoment(a: Moment | null, b: Moment | null): boolean {
+    return a === null || b === null ? a === b : a.date === b.date && a.time === b.time;
+}
+
+/**
+ * Whether a property holding `value` meets a condition that it equals
+ * `named` (`PropertyMatch.equals`). A condition's value that reads as no
+ * value names the text of its spelling, and is held so.
+ */
+function meetsProperty(value: Property, named: Property): boolean {
+    const held: PropertyValue = value.value.type === 'null'
+        ? { type: 'text', text: value.value.spelling, spelling: value.value.spelling }
+        : value.value;
+    return PropertyMatch.equals(held, named.value as Parameters<typeof PropertyMatch.equals>[1]);
+}
+
+/**
+ * The tags of a task, which holds more than one: clauses each of which it
+ * meets, a clause met where one of its literals is (see {@link PossibleTags}).
+ */
+class Clauses {
+    static readonly ANY = new Clauses([]);
+    static readonly NONE = new Clauses([[]]);
+
+    readonly clauses: readonly (readonly TagLiteral[])[];
+
+    constructor(clauses: readonly (readonly TagLiteral[])[]) {
+        const out: TagLiteral[][] = [];
+        for (const clause of clauses.map(dedupe)) {
+            // A clause that holds another adds nothing to it.
+            if (out.some(had => holds(clause, had))) continue;
+            for (let i = out.length - 1; i >= 0; i--) if (holds(out[i], clause)) out.splice(i, 1);
+            out.push(clause);
+        }
+        this.clauses = out;
+    }
+
+    meet(other: Clauses): Clauses {
+        return new Clauses([...this.clauses, ...other.clauses]);
+    }
+
+    /** Either's clauses: each clause of one with each of the other. */
+    join(other: Clauses): Clauses {
+        return new Clauses(this.clauses.flatMap(a => other.clauses.map(b => [...a, ...b])));
+    }
+
+    /**
+     * The tags required (a clause of one tag the task has) and offered (one
+     * of any clause), but none a clause of one tag it has not keeps it from
+     * having as written. A required tag the task cannot have at all leaves
+     * none: no task is shown.
+     */
+    tags(): PossibleTags {
+        const units = this.clauses.filter(c => c.length === 1).map(c => c[0]);
+        const forbidden = units.filter(l => !l.yes).map(l => ({ ...l, yes: true }));
+        const asked = units.filter(l => l.yes);
+        const { clauses } = this;
+        if (clauses.some(c => c.length === 0) || asked.some(l => forbidden.some(n => implies(l, n)))) return { clauses, required: [], offered: [] };
+        const written = (tag: string): TagLiteral => ({ tag, under: false, yes: true });
+        const writable = (tag: string): boolean => TagRule.isWord(tag) && !forbidden.some(n => implies(written(tag), n));
+        const required = keysOnce(asked.map(l => l.tag)).filter(writable);
+        const offered = keysOnce(this.clauses.flatMap(c => c.filter(l => l.yes).map(l => l.tag))).filter(writable);
+        return { clauses, required, offered };
+    }
+}
+
+function sameLiteral(a: TagLiteral, b: TagLiteral): boolean {
+    return a.yes === b.yes && a.under === b.under && TagRule.key(a.tag) === TagRule.key(b.tag);
+}
+
+/**
+ * Whether a task meeting `a` meets `b`, of one sign: having `a/b` it has
+ * one under `a`; having `a` itself it has one under `a`. Of two literals one
+ * of which a clause needs, the one that meets the other is no more than it.
+ */
+function implies(a: TagLiteral, b: TagLiteral): boolean {
+    if (a.yes !== b.yes) return false;
+    const [from, to] = a.yes ? [a, b] : [b, a];
+    return to.under ? TagRule.isUnder(from.tag, to.tag) : !from.under && TagRule.key(from.tag) === TagRule.key(to.tag);
+}
+
+/** The literals of `clause`, each that another of it is met by left out. */
+function dedupe(clause: readonly TagLiteral[]): TagLiteral[] {
+    const out: TagLiteral[] = [];
+    for (const l of clause) {
+        if (out.some(had => implies(l, had))) continue;
+        for (let i = out.length - 1; i >= 0; i--) if (implies(out[i], l)) out.splice(i, 1);
+        out.push(l);
+    }
+    return out;
+}
+
+/** Whether `clause` holds each literal of `part`. */
+function holds(clause: readonly TagLiteral[], part: readonly TagLiteral[]): boolean {
+    return part.every(l => clause.some(m => sameLiteral(l, m)));
+}
+
+/** Each tag once, its case aside, as it first comes. */
+function keysOnce(tags: readonly string[]): string[] {
+    const out: string[] = [];
+    for (const tag of tags) if (!out.some(had => TagRule.key(had) === TagRule.key(tag))) out.push(tag);
+    return out;
 }
 
 /** The moment `value` names one of: a date, a date and a time, or a preset of one day as `ctx` counts it; none for a range or a preset of more days. */
@@ -177,18 +503,4 @@ function momentOf(value: DateFilterValue, ctx: WindowContext | undefined): Momen
     }
     if (isDateTimeText(value)) return { date: value.slice(0, 10), time: value.slice(11) };
     return DateUtils.isValidDateString(value) ? { date: value } : null;
-}
-
-/**
- * Whether `a` and `b`, named of one field, are one value: a custom
- * property's as a property's values are compared (`PropertyValues.same`),
- * whatever its key's case or its value's spelling; else as they are.
- */
-function sameNamed(a: Named, b: Named): boolean {
-    if (isProperty(a) && isProperty(b)) return PropertyValues.same(a.value, b.value);
-    return JSON.stringify(a) === JSON.stringify(b);
-}
-
-function isProperty(named: Named): named is Properties[string] {
-    return typeof named === 'object' && 'value' in named;
 }

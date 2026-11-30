@@ -19,7 +19,7 @@ import type { TaskReadService } from '../../services/data/TaskReadService';
 import type { IndexReads } from '../../services/core/TaskIndex';
 import { createDefaultListFilterState, type FilterState } from '../../services/filter/FilterTypes';
 import { PinnedListQuery } from '../../services/filter/PinnedListQuery';
-import { seedOfFilter } from '../../services/filter/FilterSeed';
+import { decidedSeed, seedOfFilter } from '../../services/filter/FilterSeed';
 import { FilterValueCollector } from '../../services/filter/FilterValueCollector';
 import { createEmptySortState } from '../../services/sort/SortTypes';
 import { newListId } from '../../services/viewConfig/ListIds';
@@ -196,7 +196,7 @@ export class TaskListSections {
      */
     private createIn(filter: FilterState): void {
         const { plugin } = this.deps;
-        const { seed, given, notePath } = seedOfFilter(filter, this.deps.readService.windowContext());
+        const { seed, given, notePath } = decidedSeed(seedOfFilter(filter, this.deps.readService.windowContext()));
         const place = notePath === null ? null : plugin.getCreatePlaces().inNote(notePath);
         plugin.openDraftHub(place, seed, { given, wants: { filter, from: 'list' } });
     }
