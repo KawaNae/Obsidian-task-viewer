@@ -89,6 +89,22 @@ describe('seedOfFilter', () => {
         expect(seedOfFilter(filter)).toEqual({ seed: {}, given: { color: 'red' }, notePath: null });
     });
 
+    it('gives a custom property two conditions name alike once, its key\'s case and its value\'s spelling aside, keyed as the first names it', () => {
+        const filter = and(
+            { property: 'property', operator: 'equals', key: 'Area', value: 'home' },
+            { property: 'property', operator: 'equals', key: 'area', value: 'home' },
+            { property: 'property', operator: 'equals', key: 'n', value: '3' },
+            { property: 'property', operator: 'equals', key: 'N', value: '3.0' },
+        );
+        expect(seedOfFilter(filter).given).toEqual({
+            properties: {
+                area: { key: 'Area', value: { type: 'text', text: 'home', spelling: 'home' } },
+                n: { key: 'n', value: { type: 'number', number: 3, spelling: '3' } },
+            },
+        });
+        expect(evaluateFilter(made(filter), filter)).toBe(true);
+    });
+
     it('gives each tag once, its case aside, and none that is no tag', () => {
         const filter = and(cond('tag', 'includes', ['Work']), cond('tag', 'equals', ['work']), cond('tag', 'includes', ['has space']));
         expect(seedOfFilter(filter).given).toEqual({ tags: ['Work'] });

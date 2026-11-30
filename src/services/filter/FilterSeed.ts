@@ -4,6 +4,7 @@ import { normalizeColor } from '../../utils/ColorUtils';
 import { DateUtils } from '../../utils/DateUtils';
 import { daysOfValue, type WindowContext } from '../../utils/DayWindow';
 import { PropertyKey } from '../parsing/utils/PropertyKey';
+import { PropertyValues } from '../parsing/utils/PropertyValues';
 import { TagRule } from '../parsing/utils/TagRule';
 import { PropertyMatch } from './PropertyMatch';
 import {
@@ -53,7 +54,9 @@ export interface FilterSeed {
  *   writing an end's time needs
  *
  * A field two conditions name different values of is given neither: no
- * one value is named. A negative condition, a range, a value set or not,
+ * one value is named. A custom property named twice is one value where its
+ * values are the same as a property's are compared, its key's case and its
+ * value's spelling aside; the first condition's key is written. A negative condition, a range, a value set or not,
  * and a parent's condition give nothing.
  */
 export function seedOfFilter(filter: FilterState | undefined, ctx?: WindowContext): FilterSeed {
@@ -68,8 +71,9 @@ export function seedOfFilter(filter: FilterState | undefined, ctx?: WindowContex
                 continue;
             }
             const had = named.get(slot);
-            if (had !== undefined && !sameNamed(had, value)) clashed.add(slot);
-            named.set(slot, value);
+            // The first condition's spelling is kept: a property's key is written as it first names it.
+            if (had === undefined) named.set(slot, value);
+            else if (!sameNamed(had, value)) clashed.add(slot);
         }
     }
     const one = <V extends Named>(slot: string): V | undefined => (clashed.has(slot) ? undefined : named.get(slot) as V | undefined);
@@ -175,6 +179,16 @@ function momentOf(value: DateFilterValue, ctx: WindowContext | undefined): Momen
     return DateUtils.isValidDateString(value) ? { date: value } : null;
 }
 
+/**
+ * Whether `a` and `b`, named of one field, are one value: a custom
+ * property's as a property's values are compared (`PropertyValues.same`),
+ * whatever its key's case or its value's spelling; else as they are.
+ */
 function sameNamed(a: Named, b: Named): boolean {
+    if (isProperty(a) && isProperty(b)) return PropertyValues.same(a.value, b.value);
     return JSON.stringify(a) === JSON.stringify(b);
+}
+
+function isProperty(named: Named): named is Properties[string] {
+    return typeof named === 'object' && 'value' in named;
 }
