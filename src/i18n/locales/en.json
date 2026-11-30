@@ -960,7 +960,7 @@
     "hideColumnNamed": "Hide column {{name}}",
     "removeColumn": "Remove column",
     "columnSettings": "Column settings",
-    "moveColumn": "Drag to reorder column {{name}}",
+    "moveColumn": "Drag to reorder column {{name}} (Alt+↑/↓ on its checkbox)",
     "showValueName": "Show the value's name on cards"
   },
   "calendar": {

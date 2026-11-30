@@ -463,6 +463,22 @@ describe("Kanban's column settings", () => {
         expect(r.columns[0].labels).toEqual(['', '']);
     });
 
+    it('move a column a place by Alt+Up and Alt+Down on its checkbox, the focus staying on it', () => {
+        openView('kbs-keys', 'kanban-view', { filterState: TAGGED });
+        const key = (v: string, k: string) => `
+            row(${JSON.stringify(v)}).querySelector('.board-columns__check').focus();
+            row(${JSON.stringify(v)}).querySelector('.board-columns__check').dispatchEvent(new KeyboardEvent('keydown', { key: ${JSON.stringify(k)}, altKey: true, bubbles: true, cancelable: true }));
+            await wait(${SETTLE_MS});
+        `;
+        let reading = settingsRows('kbs-keys', key('x', 'ArrowUp') + key('x', 'ArrowUp'));
+        expect(reading.rows.slice(0, 3).map(r => r.value)).toEqual(['x', ' ', '/']);
+        expect(reading.focus).toBe('row:x');
+        // At the first place, Alt+Up moves nothing; Alt+Down moves it back a place.
+        reading = settingsRows('kbs-keys', key('x', 'ArrowUp') + key('x', 'ArrowDown'));
+        expect(reading.rows.slice(0, 3).map(r => r.value)).toEqual([' ', 'x', '/']);
+        expect(op('kbs-keys', '', 0).board).toEqual(board([' ', 'x', '/']));
+    });
+
     it('keep the focus on their panel when the row it was on is gone', () => {
         openView('kbs-gone', 'kanban-view', { filterState: TAGGED, board: board([' ', '~']) });
         const reading = settingsRows('kbs-gone', `
