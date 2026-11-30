@@ -6,6 +6,7 @@ import type { ListParams, TodayParams } from '../../api/TaskApiTypes';
 import { parseSortFlag } from '../CliFilterBuilder';
 import { refuseWindowOnToday } from '../../api/QueryShorthand';
 import { TODAY_SCHEMA, toCliFlags } from '../../api/OperationSchemas';
+import { OPERATIONS } from '../../api/Reference';
 import { validateCliParams } from '../CliParamValidator';
 import {
     formatOutput, formatSingleTask, resolveFields, cliError, wrapCliResult,
@@ -87,7 +88,7 @@ export function createListHandler(plugin: PluginContext & ApiHost) {
  * is `date=today` — before it would be an unknown flag.
  */
 export function createTodayHandler(plugin: PluginContext & ApiHost) {
-    const flags = toCliFlags(TODAY_SCHEMA, { output: true });
+    const flags = toCliFlags(TODAY_SCHEMA, { output: OPERATIONS.today.cli.output });
     return async (params: CliData): Promise<string> => {
         return wrapCliResult("list today's tasks", async () => {
             refuseWindowOnToday(params);

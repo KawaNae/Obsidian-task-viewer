@@ -176,13 +176,31 @@ export const INSERT_CHILD_TASK_SCHEMA = {
 // ── CLI derivation ──
 
 /**
- * CLI-only output-shaping flags, shared by every command that prints tasks.
- * These have no API-param counterpart (the API returns structured data).
+ * CLI-only output-shaping flags. These have no API-param counterpart (the
+ * API returns structured data).
  */
-export const CLI_OUTPUT_SCHEMA: Record<string, ParamSpec> = {
+export const CLI_OUTPUT_SCHEMA = {
     format:       { value: 'json|tsv|jsonl',   description: 'Output format (default: json)' },
     outputFields: { value: '<key,key,...>',    description: 'Output fields (default: id only). e.g. content,status,startDate' },
+} as const satisfies Record<string, ParamSpec>;
+
+/**
+ * What a command prints, which names the output flags it takes, and so
+ * reads: `formatted` prints tasks in the format asked for (`format` and
+ * `output-fields`); `fields` prints the API's result as JSON, the task in
+ * it with the fields asked for (`output-fields` alone).
+ */
+export type CliOutput = 'formatted' | 'fields';
+
+const OUTPUT_FLAGS: Record<CliOutput, readonly (keyof typeof CLI_OUTPUT_SCHEMA)[]> = {
+    formatted: ['format', 'outputFields'],
+    fields: ['outputFields'],
 };
+
+/** The output flags a command printing `output` takes. */
+export function outputSchemaOf(output: CliOutput): Record<string, ParamSpec> {
+    return Object.fromEntries(OUTPUT_FLAGS[output].map(key => [key, CLI_OUTPUT_SCHEMA[key]]));
+}
 
 export const EXPORT_IMAGE_SCHEMA: Record<string, ParamSpec> = {
     view:         { value: `<${exportableShortNames().join('|')}>`, description: 'View type to export' },
@@ -214,7 +232,7 @@ export interface CliFlagDecl {
  */
 export function toCliFlags(
     schema: Record<string, ParamSpec>,
-    opts: { output?: boolean } = {},
+    opts: { output?: CliOutput } = {},
 ): Record<string, CliFlagDecl> {
     const flags: Record<string, CliFlagDecl> = {};
     const add = (source: Record<string, ParamSpec>) => {
@@ -228,7 +246,7 @@ export function toCliFlags(
         }
     };
     add(schema);
-    if (opts.output) add(CLI_OUTPUT_SCHEMA);
+    if (opts.output) add(outputSchemaOf(opts.output));
     return flags;
 }
 
@@ -240,7 +258,7 @@ export function toCliFlags(
  */
 export function renderFlagTable(
     schema: Record<string, ParamSpec>,
-    opts: { output?: boolean } = {},
+    opts: { output?: CliOutput } = {},
 ): string {
     const flags = toCliFlags(schema, opts);
     const rows = Object.entries(flags).map(([name, f]) => ({

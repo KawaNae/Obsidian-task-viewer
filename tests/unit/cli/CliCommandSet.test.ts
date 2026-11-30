@@ -60,3 +60,47 @@ describe('the export-image registration', () => {
     });
 });
 
+
+describe('the output flags each command takes', () => {
+    function registered() {
+        const flags = new Map<string, Record<string, unknown> | null>();
+        const handlers = new Map<string, (params: Record<string, string>) => Promise<string>>();
+        const plugin = {
+            registerCliHandler: (name: string, _d: string, f: Record<string, unknown> | null, handler: (p: Record<string, string>) => Promise<string>) => {
+                const command = name.replace('obsidian-task-viewer:', '');
+                flags.set(command, f);
+                handlers.set(command, handler);
+            },
+        };
+        registerCliHandlers(plugin as never);
+        return { flags, handlers };
+    }
+
+    const errorOf = (out: string) => (JSON.parse(out) as { error: string }).error;
+    const taking = (flag: string) => [...registered().flags].filter(([, f]) => f && flag in f).map(([name]) => name).sort();
+
+    it('format is taken by the commands that print tasks in a format, and no other', () => {
+        expect(taking('format')).toEqual(['get', 'list', 'tasks-for-date-range', 'today']);
+    });
+
+    it('output-fields is taken by those and by create and update, which print the task they wrote', () => {
+        expect(taking('output-fields')).toEqual(['create', 'get', 'list', 'tasks-for-date-range', 'today', 'update']);
+    });
+
+    it.each([
+        ['get', { id: 'a.md#^x' }],
+        ['list', {}],
+        ['tasks-for-date-range', { from: '2026-03-01', to: '2026-03-31' }],
+        ['today', {}],
+    ])('%s reads the format it takes', async (command, params) => {
+        const out = await registered().handlers.get(command)!({ ...params, format: 'xml' });
+        expect(errorOf(out)).toBe('Invalid format: xml. Must be json, tsv, or jsonl');
+    });
+
+    it.each([
+        ['create', { file: 'a.md', content: 'task', format: 'json' }],
+        ['update', { id: 'a.md#^x', status: 'x', format: 'tsv' }],
+    ])('%s refuses format, as any flag it does not take', async (command, params) => {
+        expect(errorOf(await registered().handlers.get(command)!(params))).toMatch(/^Unknown flag: format\./);
+    });
+});
