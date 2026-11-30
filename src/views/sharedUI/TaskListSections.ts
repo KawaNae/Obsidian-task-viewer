@@ -1,6 +1,6 @@
 /**
  * The saved lists of a view, drawn from their definitions: the list frames
- * of Timeline's and Calendar's sidebar (`SidebarFrames`).
+ * of the sidebar of Timeline, Calendar and Kanban (`SidebarFrames`).
  *
  * One list is one section (`ListSectionRenderer`): which tasks it shows
  * (`PinnedListQuery`), its pages, its cards (`drawCardBatch`, as a board's

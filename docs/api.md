@@ -127,7 +127,7 @@ const result = await api.list({
 const result = await api.list({ date: '2026-03-15', startHour: 0 });
 ```
 
-`filterFile`、`filter`、単純フィルタ、窓（`date`、`from`、`to`）は全て「かつ」で重なります。どれも読んで検査するので、読めない値は、ほかに何を渡してもエラーです。`list` は `filterFile`（`.md` のテンプレート）と一緒でなければならず、`filterFile` なしで渡すと `'list' requires 'filterFile' (a .md view template)` のエラーです。テンプレートは、そのビューが読むのと同じ形で読みます。ピン留めリストは、`sort` が無ければリストに保存された並べ替えで並びます（ビューと同じ並び）。ほかの引数を重ねても同じです。
+`filterFile`、`filter`、単純フィルタ、窓（`date`、`from`、`to`）は全て「かつ」で重なります。どれも読んで検査するので、読めない値は、ほかに何を渡してもエラーです。`list` は `filterFile`（`.md` のテンプレート）と一緒でなければならず、`filterFile` なしで渡すと `'list' requires 'filterFile' (a .md view template)` のエラーです。テンプレートは、そのビューが読むのと同じ形で読みます。ピン留めリストは、テンプレートのビューのサイドバーにあるリストの枠です。Timeline、Calendar、Kanban のテンプレートが持ちます。Kanban の列はリストではないので、`list` で指せません。ピン留めリストは、`sort` が無ければリストに保存された並べ替えで並びます（ビューと同じ並び）。ほかの引数を重ねても同じです。
 
 `filterFile` は、次のときにエラーです。
 
@@ -164,7 +164,7 @@ const result = await api.list({ date: '2026-03-15', startHour: 0 });
 | `root` | `boolean` | 親タスクを持たないタスクのみ |
 | `filter` | `FilterState` | 完全なフィルタ定義（ほかの引数と「かつ」） |
 | `filterFile` | `string` | vault 内フィルタファイルパス（`.json` / `.md` テンプレート。ほかの引数と「かつ」） |
-| `list` | `string` | ピン留めリスト名（`filterFile` が `.md` テンプレートの場合）。テンプレートのビューのフィルタは、そのリストの「ビューフィルターを適用」がオンのときだけ重ねる（ビューの表示と同じ） |
+| `list` | `string` | ピン留めリスト名（`filterFile` が `.md` テンプレートの場合）。テンプレートのビューのサイドバーにあるリストの名前で、Kanban の列は指せない。テンプレートのビューのフィルタは、そのリストの「ビューフィルターを適用」がオンのときだけ重ねる（ビューの表示と同じ） |
 | `startHour` | `number` | この呼び出しだけの日の境目（0〜23 の整数。省くと設定の値。`0` で暦日） |
 | `sort` | `ApiSortRule[]` | ソートルール |
 | `limit` | `number` | 最大件数（デフォルト: 100, 0=件数のみ, Infinity=無制限） |

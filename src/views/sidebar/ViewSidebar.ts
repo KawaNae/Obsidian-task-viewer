@@ -1,5 +1,5 @@
 /**
- * The right-side sidebar of Timeline and Calendar: its layout, whether it is
+ * The right-side sidebar of Timeline, Calendar and Kanban: its layout, whether it is
  * open, and the panel of frames it holds (`SidebarFrames`).
  *
  * The layout is built once, when the view opens (`build`): the view's main

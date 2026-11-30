@@ -311,13 +311,26 @@ describe('loadFilterFile', () => {
                 .toBe('Pinned list "grid-cell" not found. Available: kept');
         });
 
-        it("reads no list of a Kanban template: its board's filter is its query", async () => {
+        it("reads a Kanban template whose sidebar holds no list by its filter, the board's", async () => {
             const filterState = makeFilterState();
             const app = makeApp({ 'templates/kanban.md': '' });
             mockLoadFullTemplate.mockResolvedValue(makeTemplate('templates/kanban.md', { filterState, viewType: 'kanban' }));
 
             expect(await load(app, 'templates/kanban.md')).toEqual({ filter: filterState });
             expect(await load(app, 'templates/kanban.md', 'col1')).toMatch(/^No pinned lists in template: templates\/kanban\.md/);
+        });
+
+        it("names the lists of a Kanban template's sidebar, as Timeline's are named", async () => {
+            const pinnedList = makePinnedList('urgent');
+            const app = makeApp({ 'templates/kanban.md': '' });
+            mockLoadFullTemplate.mockResolvedValue(makeTemplate('templates/kanban.md', {
+                filterState: makeFilterState(),
+                sidebar: [pinnedList],
+                viewType: 'kanban',
+            }));
+
+            expect(await load(app, 'templates/kanban.md', 'urgent')).toEqual({ filter: pinnedList.filterState });
+            expect(await load(app, 'templates/kanban.md')).toMatch(/^Template has pinned lists\. Name one with '.+': urgent$/);
         });
     });
 });

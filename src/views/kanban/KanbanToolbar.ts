@@ -3,13 +3,19 @@ import { t } from '../../i18n';
 import { ViewSettingsMenu, MaskToggleButton, ViewToolbarBase, editViewFilter } from '../sharedUI/ViewToolbar';
 import { FilterMenuComponent } from '../customMenus/FilterMenuComponent';
 import { hasConditions } from '../../services/filter/FilterTypes';
+import { renderSidebarToggleButton, type SidebarToggleCommands } from '../sidebar/SidebarToggleButton';
 import type { ViewToolbarContext } from '../base/TaskViewerView';
 import type { KanbanState } from './KanbanSchema';
 
-export interface KanbanToolbarDeps {
-    context: ViewToolbarContext<KanbanState>;
+/** What Kanban does that is not a change of its state, or reads from more than it. */
+export interface KanbanCommands extends SidebarToggleCommands {
     /** Open the settings of the board's columns. */
     openColumnSettings(): void;
+}
+
+export interface KanbanToolbarDeps {
+    context: ViewToolbarContext<KanbanState>;
+    commands: KanbanCommands;
 }
 
 /**
@@ -19,6 +25,7 @@ export interface KanbanToolbarDeps {
 export class KanbanToolbar extends ViewToolbarBase {
     private filterBtn: HTMLButtonElement | null = null;
     private maskHandle: { update: () => void } | null = null;
+    private sidebarToggle: { update: () => void } | null = null;
     private readonly filterMenu: FilterMenuComponent;
 
     constructor(private deps: KanbanToolbarDeps) {
@@ -37,8 +44,13 @@ export class KanbanToolbar extends ViewToolbarBase {
         super.close();
     }
 
+    /** Synchronizes the sidebar toggle button with the view's sidebar state. */
+    syncSidebarToggleState(): void {
+        this.sidebarToggle?.update();
+    }
+
     protected override buildDom(toolbar: HTMLElement): void {
-        const { context } = this.deps;
+        const { context, commands } = this.deps;
 
         toolbar.createDiv('view-toolbar__spacer');
 
@@ -59,8 +71,10 @@ export class KanbanToolbar extends ViewToolbarBase {
             menu.addItem(item => item
                 .setTitle(t('kanban.columnSettings'))
                 .setIcon('columns-3')
-                .onClick(() => this.deps.openColumnSettings()));
+                .onClick(() => commands.openColumnSettings()));
         }));
+
+        this.sidebarToggle = renderSidebarToggleButton(toolbar, commands);
     }
 
     override update(): void {
@@ -69,5 +83,6 @@ export class KanbanToolbar extends ViewToolbarBase {
             this.filterBtn.classList.toggle('is-filtered', !!filterState && hasConditions(filterState));
         }
         this.maskHandle?.update();
+        this.syncSidebarToggleState();
     }
 }
