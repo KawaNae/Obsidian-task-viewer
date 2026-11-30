@@ -36,7 +36,7 @@ describe('seedOfFilter', () => {
         const any = possible<never>('notIn');
         expect(seedOfFilter(and())).toEqual({
             status: any, color: any, linestyle: any, note: any, start: any, end: any, due: any,
-            properties: new Map(), tags: { clauses: [], required: [], offered: [] },
+            properties: new Map(), tags: { clauses: [], exactly: null, required: [], offered: [] },
         });
     });
 
@@ -294,6 +294,25 @@ describe('seedOfFilter', () => {
             // One under `a/b` is no tag above it.
             expect(seedOfFilter(and(cond('tag', 'includes', ['a']), cond('tag', 'excludes', ['a/b']))).tags)
                 .toMatchObject({ required: ['a'], offered: ['a'] });
+        });
+
+        it('gives the tags of "only" alone, which the other conditions are met by, and none where they are not', () => {
+            // `a/b` is under `a`: the task has `a/b` and no other.
+            const under = and(cond('tag', 'only', ['a/b']), cond('tag', 'includes', ['a']));
+            expect(seedOfFilter(under).tags).toMatchObject({ exactly: ['a/b'], required: ['a/b'], offered: ['a/b'] });
+            expect(evaluateFilter(made(under), under)).toBe(true);
+            const none = { exactly: null, required: [], offered: [] };
+            expect(seedOfFilter(and(cond('tag', 'only', ['a', 'b']), cond('tag', 'includes', ['c']))).tags).toMatchObject(none);
+            expect(seedOfFilter(and(cond('tag', 'only', ['a']), cond('tag', 'excludes', ['A']))).tags).toMatchObject(none);
+            expect(seedOfFilter(and(cond('tag', 'only', ['a']), cond('tag', 'only', ['a', 'b']))).tags).toMatchObject(none);
+            expect(seedOfFilter(and(cond('tag', 'only', ['a', 'b']), cond('tag', 'only', ['B', 'A']))).tags).toMatchObject({ required: ['a', 'b'] });
+        });
+
+        it('keeps the tags of "only" through an "or" as tags the task has, and as the only ones where both items name them', () => {
+            const either = or(cond('tag', 'only', ['a', 'b']), and(cond('tag', 'includes', ['a']), cond('tag', 'includes', ['c'])));
+            expect(seedOfFilter(either).tags).toMatchObject({ exactly: null, required: ['a'] });
+            const both = or(cond('tag', 'only', ['a']), and(cond('tag', 'only', ['A']), cond('status', 'includes', ['x'])));
+            expect(seedOfFilter(both).tags).toMatchObject({ exactly: ['a'], required: ['a'] });
         });
     });
 

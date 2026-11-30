@@ -40,7 +40,11 @@ export interface TagLiteral {
  * - `clauses`: what the tags meet, each clause where one of its literals
  *   is. None is any tags; an empty clause is none, as two conditions ask
  *   what no task has
- * - `required`: the tags it has each of (or one below it)
+ * - `exactly`: the tags it has and no other (`only`), its case aside; null
+ *   where the filter does not say. Where it does, the clauses are each met
+ *   by them
+ * - `required`: the tags it has each of (or one below it); where `exactly`
+ *   says, those
  * - `offered`: every tag a clause asks it to have one of, those required
  *   too
  *
@@ -50,6 +54,7 @@ export interface TagLiteral {
  */
 export interface PossibleTags {
     readonly clauses: readonly (readonly TagLiteral[])[];
+    readonly exactly: readonly string[] | null;
     readonly required: readonly string[];
     readonly offered: readonly string[];
 }
@@ -110,8 +115,8 @@ export interface DecidedSeed {
  * - the status, the color, the line style and the note: `includes`, and
  *   `excludes` as any value but those; a task without one holds `''`
  * - a tag: the tags it has one of (`includes`, one below too; `equals`),
- *   each of (`only`, which keeping every other tag off is not counted of),
- *   and those it has none of, nor one below (`excludes`)
+ *   those it has and no other (`only`), and those it has none of, nor one
+ *   below (`excludes`)
  * - a custom property: `equals`, read as one value as a line writes one; a
  *   number or a boolean the condition gives unquoted, which finds the text
  *   of its spelling too, is counted as the number or the boolean alone
@@ -182,7 +187,7 @@ function shapeOfSeed(seed: FilterSeed): Shape {
     for (const slot of TEXT_SLOTS) put(slot, seed[slot], sameText);
     for (const slot of DATE_SLOTS) put(slot, seed[slot], sameMoment);
     for (const [folded, p] of seed.properties) put(PROPERTY + folded, p, meetsProperty);
-    if (seed.tags.clauses.length > 0) out.set('tags', new Clauses(seed.tags.clauses));
+    if (seed.tags.clauses.length > 0 || seed.tags.exactly) out.set('tags', new Clauses(seed.tags.clauses, seed.tags.exactly));
     return out;
 }
 
@@ -308,7 +313,7 @@ function shapeOfAtom(atom: FilterAtom, yes: boolean, ctx: WindowContext | undefi
             return only('tags', yes ? new Clauses([literals]) : new Clauses(literals.map(l => [{ ...l, yes: false }])));
         }
         case 'tagsExactly':
-            return yes ? only('tags', new Clauses(atom.tags.map(tag => [{ tag, under: false, yes: true }]))) : ANY;
+            return yes ? only('tags', new Clauses([], atom.tags)) : ANY;
         case 'date': {
             const moment = atom.op === 'equals' ? momentOf(atom.value, ctx) : null;
             return moment ? only(slotOfDate(atom.property), ValueSet.of<Moment | null>(yes, [moment], sameMoment)) : ANY;
@@ -414,45 +419,82 @@ class Clauses {
     static readonly NONE = new Clauses([[]]);
 
     readonly clauses: readonly (readonly TagLiteral[])[];
+    /** The tags the task has and no other, where a condition says so. */
+    readonly exactly: readonly string[] | null;
 
-    constructor(clauses: readonly (readonly TagLiteral[])[]) {
+    /**
+     * Where `exactly` names the tags, each clause is met by them or by none
+     * at all: a clause they do not meet leaves no task. Those that are met
+     * stand beside a clause of each tag, which an "or" keeps of them.
+     */
+    constructor(clauses: readonly (readonly TagLiteral[])[], exactly: readonly string[] | null = null) {
+        if (exactly && !clauses.every(c => c.some(l => metBy(exactly, l)))) {
+            this.clauses = [[]];
+            this.exactly = null;
+            return;
+        }
         const out: TagLiteral[][] = [];
-        for (const clause of clauses.map(dedupe)) {
+        for (const clause of [...clauses, ...(exactly ?? []).map(tag => [written(tag)])].map(dedupe)) {
             // A clause that holds another adds nothing to it.
             if (out.some(had => holds(clause, had))) continue;
             for (let i = out.length - 1; i >= 0; i--) if (holds(out[i], clause)) out.splice(i, 1);
             out.push(clause);
         }
         this.clauses = out;
+        this.exactly = exactly && keysOnce(exactly);
     }
 
+    /** Both's clauses; two sets of tags each the only ones, where they differ, leave none. */
     meet(other: Clauses): Clauses {
-        return new Clauses([...this.clauses, ...other.clauses]);
+        const [a, b] = [this.exactly, other.exactly];
+        if (a && b && !sameTags(a, b)) return Clauses.NONE;
+        return new Clauses([...this.clauses, ...other.clauses], a ?? b);
     }
 
-    /** Either's clauses: each clause of one with each of the other. */
+    /** Either's clauses: each clause of one with each of the other; the only tags where both name them alike. */
     join(other: Clauses): Clauses {
-        return new Clauses(this.clauses.flatMap(a => other.clauses.map(b => [...a, ...b])));
+        const [a, b] = [this.exactly, other.exactly];
+        return new Clauses(this.clauses.flatMap(c => other.clauses.map(d => [...c, ...d])), a && b && sameTags(a, b) ? a : null);
     }
 
     /**
      * The tags required (a clause of one tag the task has) and offered (one
      * of any clause), but none a clause of one tag it has not keeps it from
      * having as written. A required tag the task cannot have at all leaves
-     * none: no task is shown.
+     * none: no task is shown. Where the only tags are named, they are both.
      */
     tags(): PossibleTags {
-        const units = this.clauses.filter(c => c.length === 1).map(c => c[0]);
+        const { clauses, exactly } = this;
+        if (clauses.some(c => c.length === 0)) return { clauses, exactly, required: [], offered: [] };
+        if (exactly) {
+            const words = exactly.filter(TagRule.isWord);
+            return { clauses, exactly, required: words, offered: words };
+        }
+        const units = clauses.filter(c => c.length === 1).map(c => c[0]);
         const forbidden = units.filter(l => !l.yes).map(l => ({ ...l, yes: true }));
         const asked = units.filter(l => l.yes);
-        const { clauses } = this;
-        if (clauses.some(c => c.length === 0) || asked.some(l => forbidden.some(n => implies(l, n)))) return { clauses, required: [], offered: [] };
-        const written = (tag: string): TagLiteral => ({ tag, under: false, yes: true });
+        if (asked.some(l => forbidden.some(n => implies(l, n)))) return { clauses, exactly, required: [], offered: [] };
         const writable = (tag: string): boolean => TagRule.isWord(tag) && !forbidden.some(n => implies(written(tag), n));
         const required = keysOnce(asked.map(l => l.tag)).filter(writable);
-        const offered = keysOnce(this.clauses.flatMap(c => c.filter(l => l.yes).map(l => l.tag))).filter(writable);
-        return { clauses, required, offered };
+        const offered = keysOnce(clauses.flatMap(c => c.filter(l => l.yes).map(l => l.tag))).filter(writable);
+        return { clauses, exactly, required, offered };
     }
+}
+
+/** The literal of having `tag` itself. */
+function written(tag: string): TagLiteral {
+    return { tag, under: false, yes: true };
+}
+
+/** Whether a task having `tags` and no other meets `l`. */
+function metBy(tags: readonly string[], l: TagLiteral): boolean {
+    return tags.some(tag => implies(written(tag), { ...l, yes: true })) === l.yes;
+}
+
+/** Whether two sets of tags are one, their case aside. */
+function sameTags(a: readonly string[], b: readonly string[]): boolean {
+    const keys = new Set(a.map(TagRule.key));
+    return keysOnce(b).length === keys.size && b.every(tag => keys.has(TagRule.key(tag)));
 }
 
 function sameLiteral(a: TagLiteral, b: TagLiteral): boolean {
