@@ -254,6 +254,8 @@ describe('seedOfFilter', () => {
             expect(seedOfFilter(and(cond('due', 'isNotSet'))).due).toEqual(possible('in', null));
             expect(decided(and(cond('due', 'isNotSet'))).given).toEqual({});
             expect(seedOfFilter(and(cond('due', 'isNotSet'), cond('due', 'equals', '2026-12-01'))).due).toEqual(possible('in'));
+            const set = and(cond('due', 'isSet'), or(cond('due', 'equals', '2026-12-01'), cond('due', 'isNotSet')));
+            expect(decided(set).given).toEqual({ due: '2026-12-01' });
             expect(seedOfFilter(and(cond('due', 'isSet'), cond('due', 'equals', '2026-12-01'))).due)
                 .toEqual(possible('in', { date: '2026-12-01' }));
             expect(seedOfFilter(and(cond('startDate', 'after', '2026-12-01'), cond('startDate', 'equals', { from: '2026-12-01' }))).start)
