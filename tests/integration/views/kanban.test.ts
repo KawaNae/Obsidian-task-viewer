@@ -2,7 +2,9 @@
  * Kanban's board, in the running E2E vault, driven as the user clicks it: a
  * column for each status, the other column last, each column's ⋯ menu
  * (sort, hide, take out), the toolbar's filter, a card's status at its top
- * right, a restart, a reset and the image export. What the board shows is
+ * right, a restart, a reset, the column settings opened from the gear's
+ * menu (their rows, a checkbox, a handle dragged, an eye, the value's name)
+ * and the image export. What the board shows is
  * read from its DOM, what the view keeps from `getState` (`board`,
  * `filterState`).
  *
@@ -292,6 +294,178 @@ describe("Kanban's board", () => {
         `);
         expect(r.board).toBeNull();
         expect(values(r).slice(0, 3)).toEqual([' ', '/', 'x']);
+    });
+});
+
+/**
+ * Open the column settings from the gear's menu, run `body` in them
+ * (`dlg`, the dialog's panel; `row(v)`, the row of the status `v`, null for
+ * the other column, found anew at each call, as a change draws the rows
+ * anew), and close them.
+ */
+function columnSettings(body: string): string {
+    return `
+        el.querySelector('button:has(> svg.lucide-settings)').click();
+        await wait(100);
+        menuItem(it => it.titleEl?.textContent === ${JSON.stringify(tr('kanban.columnSettings'))});
+        await wait(300);
+        const dlg = [...document.querySelectorAll('.tv-overlay__panel.board-columns')].pop();
+        if (!dlg) throw new Error('no column settings');
+        const row = (v) => {
+            const r = [...dlg.querySelectorAll('.board-columns__row')].find(r => v === null ? 'boardOther' in r.dataset : r.dataset.boardValue === v);
+            if (!r) throw new Error('no row ' + JSON.stringify(v));
+            return r;
+        };
+        const check = (v) => { row(v).querySelector('.board-columns__check').click(); };
+        const eye = (v) => { row(v).querySelector('.board-columns__eye').click(); };
+        // Drag the row of v by its handle onto the upper half of the row of w.
+        const drag = (v, w) => {
+            const handle = row(v).querySelector('.board-columns__handle');
+            const from = handle.getBoundingClientRect();
+            const to = row(w).getBoundingClientRect();
+            handle.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, clientY: from.top + from.height / 2 }));
+            document.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientY: to.top + 1 }));
+            document.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, clientY: to.top + 1 }));
+        };
+        ${body}
+        await wait(100);
+        closeOverlays();
+    `;
+}
+
+interface SettingsRow {
+    /** The status of the row; null for the other column. */
+    value: string | null;
+    name: string;
+    /** Whether its checkbox is checked; null for the other column, which has none. */
+    checked: boolean | null;
+    handle: boolean;
+    /** Its eye: open, struck through (hidden), or none. */
+    eye: 'eye' | 'eye-off' | null;
+}
+
+/** The rows of the column settings of the view `name`, in order, and whether its cards name their value; the dialog closed after. */
+function settingsRows(name: string): { rows: SettingsRow[]; valueName: boolean } {
+    return ev<{ rows: SettingsRow[]; valueName: boolean }>(`(async () => {
+        ${PRELUDE}
+        const el = V(${JSON.stringify(name)}).contentEl;
+        let out;
+        ${columnSettings(`
+            out = {
+                rows: [...dlg.querySelectorAll('.board-columns__row')].map(r => {
+                    const check = r.querySelector('.board-columns__check:not(.is-placeholder)');
+                    const eye = r.querySelector('.board-columns__eye svg');
+                    return {
+                        value: r.dataset.boardValue ?? null,
+                        name: r.querySelector('.board-columns__name')?.textContent ?? '',
+                        checked: check ? check.checked : null,
+                        handle: !!r.querySelector('.board-columns__handle:not(.is-placeholder)'),
+                        eye: eye ? (eye.classList.contains('lucide-eye-off') ? 'eye-off' : 'eye') : null,
+                    };
+                }),
+                valueName: dlg.querySelector('.board-columns__value-name input').checked,
+            };
+        `)}
+        return JSON.stringify(out);
+    })()`);
+}
+
+describe("Kanban's column settings", () => {
+    it('offer the columns, then the statuses no column has, then the other column, and write nothing when opened and closed', () => {
+        openView('kbs-open', 'kanban-view', { filterState: TAGGED });
+        const { rows, valueName } = settingsRows('kbs-open');
+        expect(rows).toEqual([
+            { value: ' ', name: 'Todo', checked: true, handle: true, eye: 'eye' },
+            { value: '/', name: 'Doing', checked: true, handle: true, eye: 'eye' },
+            { value: 'x', name: 'Done', checked: true, handle: true, eye: 'eye' },
+            { value: '-', name: 'Cancelled', checked: false, handle: false, eye: null },
+            { value: '?', name: 'Question', checked: false, handle: false, eye: null },
+            { value: null, name: tr('kanban.other'), checked: null, handle: false, eye: 'eye' },
+        ]);
+        expect(valueName).toBe(false);
+        expect(op('kbs-open', '', 0).board).toBeNull();
+    });
+
+    it("make a status a column by its checkbox, after the others, and take one out by it, its tasks going to the other column", () => {
+        openView('kbs-check', 'kanban-view', { filterState: TAGGED });
+        let r = op('kbs-check', columnSettings(`check('?');`));
+        expect(r.board).toEqual(board([' ', '/', 'x', '?']));
+        expect(values(r)).toEqual([' ', '/', 'x', '?', null]);
+        expect(counts(r)).toEqual([2, 1, 1, 1, 1]);
+
+        r = op('kbs-check', columnSettings(`check('/');`));
+        expect(r.board).toEqual(board([' ', 'x', '?']));
+        expect(values(r)).toEqual([' ', 'x', '?', null]);
+        expect(counts(r)).toEqual([2, 1, 1, 2]);
+        expect(settingsRows('kbs-check').rows.map(row => [row.value, row.checked])).toEqual([
+            [' ', true], ['x', true], ['?', true], ['/', false], ['-', false], [null, null],
+        ]);
+    });
+
+    it("move a column by its handle, and the board's columns follow", () => {
+        openView('kbs-drag', 'kanban-view', { filterState: TAGGED });
+        const r = op('kbs-drag', columnSettings(`drag('x', ' ');`));
+        expect(r.board).toEqual(board(['x', ' ', '/']));
+        expect(values(r)).toEqual(['x', ' ', '/', null]);
+    });
+
+    it("hide a column by its eye, its tasks showing nowhere, and show it again", () => {
+        openView('kbs-eye', 'kanban-view', { filterState: TAGGED });
+        let r = op('kbs-eye', columnSettings(`eye('/');`));
+        expect(r.board?.columns).toEqual([{ value: ' ' }, { value: '/', hidden: true }, { value: 'x' }]);
+        expect(values(r)).toEqual([' ', 'x', null]);
+        expect(counts(r)).toEqual([2, 1, 2]);
+        expect(settingsRows('kbs-eye').rows[1].eye).toBe('eye-off');
+
+        r = op('kbs-eye', columnSettings(`eye('/');`));
+        expect(r.board?.columns).toEqual([{ value: ' ' }, { value: '/' }, { value: 'x' }]);
+        expect(values(r)).toEqual([' ', '/', 'x', null]);
+    });
+
+    it('hide the other column by its eye, and show it again', () => {
+        openView('kbs-other', 'kanban-view', { filterState: TAGGED });
+        let r = op('kbs-other', columnSettings(`eye(null);`));
+        expect(r.board?.other).toEqual({ hidden: true });
+        expect(values(r)).toEqual([' ', '/', 'x']);
+
+        r = op('kbs-other', columnSettings(`eye(null);`));
+        expect(r.board?.other).toEqual({});
+        expect(values(r)).toEqual([' ', '/', 'x', null]);
+    });
+
+    it("have each card say its status at its top right by the value's name checkbox, and stop", () => {
+        openView('kbs-name', 'kanban-view', { filterState: TAGGED, board: board([' ', '/']) });
+        const turn = columnSettings(`dlg.querySelector('.board-columns__value-name input').click();`);
+        let r = op('kbs-name', turn);
+        expect(r.board?.showValueName).toBe(true);
+        expect(r.columns[0].labels).toEqual(['Todo', 'Todo']);
+
+        r = op('kbs-name', turn);
+        expect(r.board?.showValueName).toBe(false);
+        expect(r.columns[0].labels).toEqual(['', '']);
+    });
+
+    it('are kept on restart', () => {
+        openView('kbs-keep', 'kanban-view', { filterState: TAGGED });
+        op('kbs-keep', columnSettings(`
+            check('?');
+            await wait(100);
+            drag('?', ' ');
+            await wait(100);
+            eye('x');
+            await wait(100);
+            eye(null);
+            await wait(100);
+            dlg.querySelector('.board-columns__value-name input').click();
+        `));
+        restartView('kbs-keep', 'kbs-keep-2');
+        const r = op('kbs-keep-2', '', 0);
+        expect(r.board).toEqual(board([], {
+            columns: [{ value: '?' }, { value: ' ' }, { value: '/' }, { value: 'x', hidden: true }],
+            other: { hidden: true },
+            showValueName: true,
+        }));
+        expect(values(r)).toEqual(['?', ' ', '/']);
     });
 });
 
