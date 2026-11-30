@@ -20,11 +20,14 @@
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { deleteNotesUnder } from '../helpers/markdown-frames';
+import { writeIndexedTestFile } from '../helpers/test-file-manager';
 import { PRELUDE, SETTLE_MS, closeViews, ev, openView } from '../helpers/view-helper';
 
 /** Every file of the test is under this: nothing else is written to or deleted. */
 const PREFIX = 'test-int-bottom-spacing';
 const FOLDER = `${PREFIX}-images`;
+/** A task to do, so that the first column of Kanban's board, a new board's, holds a card. */
+const TASKS = `${PREFIX}-tasks.md`;
 
 /** The room a phone with the floating navigation bar asks for. */
 const SPACING = 76;
@@ -43,6 +46,7 @@ const AREAS = [
     { name: 'timeline', view: 'bs-timeline', selector: '.timeline-grid' },
     { name: 'schedule', view: 'bs-schedule', selector: '.schedule-view__body-scroll' },
     { name: 'calendar', view: 'bs-calendar', selector: '.cal-grid__body' },
+    // The first column, of the task the test writes (TASKS).
     { name: 'kanban', view: 'bs-kanban', selector: '.kanban-board__column-body' },
     { name: 'log', view: 'bs-log', selector: '.tv-log-list' },
 ] as const;
@@ -109,8 +113,9 @@ function readAreas(value: string | null): Record<string, AreaReading> {
     })()`);
 }
 
-beforeAll(() => {
+beforeAll(async () => {
     deleteNotesUnder(PREFIX);
+    await writeIndexedTestFile(TASKS, '- [ ] bottom spacing task\n');
     openView('bs-timeline', 'timeline-view', { showSidebar: true, sidebar: [] });
     openView('bs-schedule', 'schedule-view');
     openView('bs-calendar', 'calendar-view');

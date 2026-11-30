@@ -70,6 +70,8 @@ interface Column {
     cards: string[];
     /** What each card says at its top right. */
     labels: string[];
+    /** Whether its ⋯ button says the column has a sort. */
+    sorted: boolean;
 }
 
 interface Reading {
@@ -112,6 +114,7 @@ function op(name: string, body: string, settleMs = SETTLE_MS): Reading {
                 count: Number((c.querySelector('.' + C.count)?.textContent ?? '').replace(/[()]/g, '')),
                 cards: cards.map(card => card.querySelector('.task-card__content')?.textContent?.trim() ?? card.textContent.trim()),
                 labels: cards.map(card => card.querySelector('.task-card__time')?.textContent ?? ''),
+                sorted: c.querySelector('.' + C.button)?.classList.contains('is-sorted') ?? false,
             };
         });
         return JSON.stringify({ board: state.board ?? null, filterState: state.filterState ?? null, columns });
@@ -236,7 +239,7 @@ describe("Kanban's board", () => {
         expect(counts(r)).toEqual([2, 1, 3]);
     });
 
-    it("sorts a column by its sort menu's rule, and leaves the others as they were", () => {
+    it("sorts a column by its sort menu's rule, its ⋯ button saying so, and leaves the others as they were", () => {
         openView('kb-sort', 'kanban-view', { filterState: TAGGED });
         let r = op('kb-sort', more(' ', tr('kanban.sort')) + `
             await wait(200);
@@ -246,6 +249,7 @@ describe("Kanban's board", () => {
         `);
         expect(r.board?.columns[0]).toEqual({ value: ' ', sortState: { rules: [{ property: 'due', direction: 'asc' }] } });
         expect(r.board?.columns.slice(1)).toEqual([{ value: '/' }, { value: 'x' }]);
+        expect(r.columns.map(c => c.sorted)).toEqual([true, false, false, false]);
 
         r = op('kb-sort', more(' ', tr('kanban.sort')) + `
             await wait(200);
@@ -254,6 +258,7 @@ describe("Kanban's board", () => {
             closeOverlays();
         `);
         expect(r.board?.columns[0]).toEqual({ value: ' ' });
+        expect(r.columns.some(c => c.sorted)).toBe(false);
     });
 
     it("has each card say its status at its top right when the board names its values", () => {
