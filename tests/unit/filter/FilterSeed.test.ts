@@ -5,6 +5,7 @@ import type { FilterExpr } from '../../../src/services/filter/FilterExpr';
 import { compileFilter } from '../../../src/services/filter/FilterExpr';
 import type { FilterItem, FilterState } from '../../../src/services/filter/FilterTypes';
 import { PropertyMatch } from '../../../src/services/filter/PropertyMatch';
+import { PropertyValues } from '../../../src/services/parsing/utils/PropertyValues';
 import { TagRule } from '../../../src/services/parsing/utils/TagRule';
 import { cond, evaluateFilter } from '../helpers/filterContext';
 import { makeTask } from '../helpers/makeTask';
@@ -279,11 +280,31 @@ describe('seedOfFilter', () => {
         it('keeps the text of each spelling of a number apart, as a filter tells them', () => {
             const either = or(prop('k', 'equals', '3'), prop('k', 'equals', '3.0'));
             expect(seedOfFilter(either).properties.get('k')).toEqual(possible('in', num('3'), quoted('3'), quoted('3.0')));
-            expect(decided(either).given).toEqual({});
             expect(seedOfFilter(and(either, prop('k', 'equals', '"3.0"'))).properties.get('k')).toEqual(possible('in', quoted('3.0')));
-            const spelled = and(or(prop('k', 'equals', '3'), prop('k', 'equals', '"3.0"')), prop('k', 'equals', '3.0'));
-            expect(decided(spelled).given).toEqual({ properties: { k: num('3.0') } });
-            expect(evaluateFilter(made(spelled), spelled)).toBe(true);
+        });
+
+        it('gives the number or the boolean of one and texts each a spelling of it, whatever the order, and nothing of more', () => {
+            const p = (value: string) => prop('k', 'equals', value);
+            const gives = [
+                [or(p('3'), p('3.0')), or(p('3.0'), p('3'))],
+                [and(or(p('3'), p('"3.0"')), p('3.0')), and(p('3.0'), or(p('"3.0"'), p('3')))],
+                [or(p('3'), p('"3"'), p('"+3"')), or(p('"+3"'), p('"3"'), p('3'))],
+                [or(p('true'), p('"TRUE"')), or(p('"TRUE"'), p('true'))],
+            ];
+            for (const orders of gives) {
+                const written = orders.map(filter => {
+                    const property = decided(filter).given.properties?.k;
+                    const values = seedOfFilter(filter).properties.get('k')?.values ?? [];
+                    // The value written is one the field may hold, and a task holding it is shown.
+                    expect({ filter, kept: values.some(v => property && PropertyValues.same(v.value, property.value)) }).toEqual({ filter, kept: true });
+                    expect({ filter, shown: evaluateFilter(made(filter), filter) }).toEqual({ filter, shown: true });
+                    return property?.value;
+                });
+                expect(PropertyValues.same(written[0]!, written[1]!)).toBe(true);
+            }
+            for (const filter of [or(p('3'), p('4')), or(p('3'), p('true')), or(p('3'), p('x')), or(p('"3"'), p('"3.0"'))]) {
+                expect({ filter, given: decided(filter).given }).toEqual({ filter, given: {} });
+            }
         });
 
         it('keeps the text of a spelling a negation of another spelling leaves', () => {
