@@ -26,13 +26,13 @@ export interface CaptureResult {
  * masked/unmasked state the live DOM has.
  */
 export class ViewExporter {
-    /**
-     * Clone (with the pictures of its canvases), expand scroll areas, and
-     * capture to Blob.
-     * Throws on failure — caller handles UX (Notice, logging).
-     */
     static readonly MAX_EXPORT_ELEMENTS = 20000;
 
+    /**
+     * Clone (with the pictures of its canvases, without what the image
+     * leaves out), expand scroll areas, and capture to Blob.
+     * Throws on failure — caller handles UX (Notice, logging).
+     */
     static async captureExpanded(container: HTMLElement, spec: ExportTargetSpec): Promise<CaptureResult> {
         const elementCount = container.querySelectorAll('*').length + 1;
         if (elementCount > ViewExporter.MAX_EXPORT_ELEMENTS) {
@@ -45,6 +45,7 @@ export class ViewExporter {
 
         const clone = container.cloneNode(true) as HTMLElement;
         ExportUtils.copyCanvases(container, clone);
+        ExportUtils.leaveOutOfImage(clone);
         clone.style.position = 'absolute';
         clone.style.left = '-99999px';
         clone.style.top = '0';

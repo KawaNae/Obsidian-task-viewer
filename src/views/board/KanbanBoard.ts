@@ -13,7 +13,7 @@
 
 import { setIcon } from 'obsidian';
 import { t } from '../../i18n';
-import type { BoardConfig } from '../../types';
+import type { BoardConfig, Task } from '../../types';
 import type { PluginContext } from '../../PluginContext';
 import type { TaskReadService } from '../../services/data/TaskReadService';
 import type { FilterState } from '../../services/filter/FilterTypes';
@@ -26,6 +26,7 @@ import { TaskPagingController } from '../sharedUI/TaskPagingController';
 import { PixelScrollRestorer } from '../sharedUI/PixelScrollRestorer';
 import { drawCardBatch, type CardBatchSpec } from '../sharedUI/CardBatch';
 import type { CardReconciler } from '../sharedUI/CardReconciler';
+import { HandleRenderer } from '../sharedUI/handles/HandleRenderer';
 import { BoardColumnsModal } from './BoardColumnsModal';
 
 /** What the board reads and draws with. */
@@ -51,6 +52,20 @@ export interface BoardHost {
  * to another column keeps what it had opened.
  */
 export const BOARD_CARD_SCOPE = 'kb';
+
+/** The handle a board's card is moved by to another column: a strip down its right edge. */
+const MOVE_HANDLE = 'task-card__handle--move-right';
+
+/**
+ * Give `card` the handle it is moved by, always shown, or take it away for a
+ * read-only task, which nothing may write. A card is kept across draws, and
+ * the task it shows may have become read-only, or stopped being so, since.
+ */
+export function placeMoveHandle(card: HTMLElement, task: Task): void {
+    const handle = card.querySelector(`:scope > .${MOVE_HANDLE}`);
+    if (task.isReadOnly) handle?.remove();
+    else if (!handle) HandleRenderer.createMove(card, 'right');
+}
 
 export class KanbanBoard {
     private readonly paging: TaskPagingController;
@@ -96,6 +111,7 @@ export class KanbanBoard {
             settings: this.deps.plugin.settings,
             scope: BOARD_CARD_SCOPE,
             topRight: this.topRightOf(board),
+            decorate: placeMoveHandle,
         };
         for (const lane of lanes) {
             const tasks = this.deps.readService.getFilteredTasks(lane.query.filter, lane.query.sort);

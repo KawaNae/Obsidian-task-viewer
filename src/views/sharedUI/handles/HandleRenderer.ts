@@ -1,7 +1,8 @@
 import { HANDLE_GRIP_CLASS } from '../../../interaction/drag/constants';
 
 export type ResizePosition = 'top' | 'bottom' | 'left' | 'right';
-export type MovePosition = 'top-right' | 'bottom-right' | 'bottom-left';
+/** A corner of the card, or `right`: a strip down the card's right edge, all of it the grip (a board's card). */
+export type MovePosition = 'top-right' | 'bottom-right' | 'bottom-left' | 'right';
 
 /**
  * Handle DOM 生成の共通ユーティリティ。Strategy 各実装はここを呼ぶだけで、

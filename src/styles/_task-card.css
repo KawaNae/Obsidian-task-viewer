@@ -553,6 +553,33 @@
     cursor: move;
 }
 
+/* --- The strip a board's card is moved by ---
+   Down the card's right edge, inside the card, always shown, the whole
+   strip its grip. It looks as Timeline's move handle, as wide, drawn as
+   part of the card: no shadow, a line on its inner side alone, the card's
+   right corners. The card's text and its top right keep clear of it, the
+   ghost's too (a clone of the card, outside the board). */
+.task-card__handle--move-right {
+    top: 0;
+    bottom: 0;
+    right: 0;
+}
+
+.task-card__handle--move-right .task-card__handle-btn {
+    height: 100%;
+    border-width: 0 0 0 1px;
+    border-radius: 0 var(--task-card-border-radius) var(--task-card-border-radius) 0;
+    box-shadow: none;
+}
+
+.task-card:has(> .task-card__handle--move-right) {
+    padding-right: calc(var(--handle-size) + 2px);
+}
+
+.task-card:has(> .task-card__handle--move-right) > .task-card__time {
+    right: calc(var(--handle-size) + 6px);
+}
+
 /* ==========================================================================
    5. SCROLLBAR
    ========================================================================== */

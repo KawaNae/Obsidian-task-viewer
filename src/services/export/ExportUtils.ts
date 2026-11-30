@@ -1,9 +1,13 @@
 
 type RestoreFn = () => void;
 
+/** What the image leaves out, by a part of its class: a card's handles, the toolbar, the current time's line. */
+const LEFT_OUT = ['task-card__handle', 'current-time-indicator', 'toolbar-host'];
+
 /**
- * Shared export utilities: make the clone show what the view shows and expand
- * it so the full content is captured, plus capture/download helpers. The previous visible-area simulation
+ * Shared export utilities: make the clone show what the view shows, without
+ * what the image leaves out, and expand it so the full content is captured,
+ * plus capture/download helpers. The previous visible-area simulation
  * (margin-top trick on the first non-sticky child) is gone — OS screenshot is
  * the right tool for "the pixels currently on screen", and masking is now a
  * render-time concern handled by TaskCardRenderer rather than a clone-walk.
@@ -94,24 +98,26 @@ export class ExportUtils {
         });
     }
 
-    /** html-to-image filter: excludes handles, toolbar, time indicator, expand bar. */
-    static getExportFilter(): (node: Element) => boolean {
-        return (node: Element) => {
-            if (!(node instanceof HTMLElement)) return true;
-            const cls = node.className;
-            if (typeof cls === 'string') {
-                if (cls.includes('task-card__handle') ||
-                    cls.includes('current-time-indicator') ||
-                    cls.includes('task-card__expand-bar') ||
-                    cls.includes('toolbar-host')) {
-                    return false;
-                }
+    /**
+     * Take out of `clone`, a clone of a view not yet laid out for the
+     * capture, what the image leaves out: a card's handles, the toolbar and the
+     * current time's line, and the selection of a card.
+     * Taken out before the clone is measured and captured, what keeps clear
+     * of them keeps clear no more: a card that keeps room for a handle always
+     * shown (a board's strip down its right edge) has its text and its top
+     * right as wide as a card without one.
+     */
+    static leaveOutOfImage(clone: HTMLElement): void {
+        for (const el of Array.from(clone.querySelectorAll<HTMLElement>('*'))) {
+            const cls = el.className;
+            // An SVG element's className is not a string, and none of these is one.
+            if (typeof cls !== 'string') continue;
+            if (LEFT_OUT.some(name => cls.includes(name))) {
+                el.remove();
+                continue;
             }
-            if (node.classList?.contains('is-selected') && node.classList?.contains('task-card')) {
-                node.classList.remove('is-selected');
-            }
-            return true;
-        };
+            if (el.classList.contains('task-card')) el.classList.remove('is-selected');
+        }
     }
 
     /** Capture a container to a Blob using html-to-image. */
@@ -120,7 +126,6 @@ export class ExportUtils {
         const blob = await toBlob(container, {
             pixelRatio: 2,
             backgroundColor: undefined,
-            filter: this.getExportFilter(),
             style: {
                 position: 'static',
                 left: 'auto',
