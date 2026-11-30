@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import type { Property, Task } from '../../../src/types';
-import { decidedSeed, meetSeeds as meetIn, seedOfExpr as seedOfExprIn, seedOfFilter as seedIn, type FilterSeed, type Possible, type TagLiteral } from '../../../src/services/filter/FilterSeed';
+import { decidedSeed, laySeeds as layIn, meetSeeds as meetIn, seedOfExpr as seedOfExprIn, seedOfFilter as seedIn, type FilterSeed, type Possible, type TagLiteral } from '../../../src/services/filter/FilterSeed';
 import type { FilterExpr } from '../../../src/services/filter/FilterExpr';
 import { compileFilter } from '../../../src/services/filter/FilterExpr';
 import type { FilterItem, FilterState } from '../../../src/services/filter/FilterTypes';
@@ -21,6 +21,7 @@ const CTX = { weekStartDay: 1 as const, startHour: 0, now: new Date(2026, 11, 1,
 const seedOfFilter = (filter: FilterState | undefined, ctx = CTX) => seedIn(filter, ctx);
 const seedOfExpr = (expr: FilterExpr, ctx = CTX) => seedOfExprIn(expr, ctx);
 const meetSeeds = (a: FilterSeed, b: FilterSeed, ctx = CTX) => meetIn(a, b, ctx);
+const laySeeds = (a: FilterSeed, b: FilterSeed, ctx = CTX) => layIn(a, b, ctx);
 
 /** What a task made to meet `filter` opens with. */
 function decided(filter: FilterState | undefined, ctx = CTX) {
@@ -462,6 +463,33 @@ describe('seedOfFilter', () => {
         it('takes a seed of no filter as one that lets any be held', () => {
             const seed = seedOfFilter(or(and(cond('status', 'includes', ['x']), cond('tag', 'equals', ['a'])), cond('due', 'isNotSet')), CTX);
             expect(meetSeeds(seed, seedOfFilter(undefined))).toEqual(seed);
+        });
+    });
+
+    describe('one laid over another', () => {
+        it('gives what both give where they agree, as "and" does', () => {
+            const base = seedOfFilter(and(cond('status', 'includes', ['x', '/']), cond('color', 'includes', ['red'])));
+            const over = seedOfFilter(and(cond('status', 'includes', ['/'])));
+            expect(laySeeds(base, over)).toEqual(meetSeeds(base, over));
+            expect(decidedSeed(laySeeds(base, over))).toEqual({ seed: { statusChar: '/' }, given: { color: 'red' }, notePath: null });
+        });
+
+        it("takes the one laid over where the two leave a field no value, the other fields kept", () => {
+            const base = seedOfFilter(and(cond('status', 'includes', ['x']), cond('tag', 'includes', ['a']), cond('file', 'includes', ['a.md'])));
+            const laid = laySeeds(base, seedOfFilter(and(cond('status', 'includes', ['/']))));
+            expect(laid.status).toEqual(possible('in', '/'));
+            expect(decidedSeed(laid)).toEqual({ seed: { statusChar: '/' }, given: { tags: ['a'] }, notePath: 'a.md' });
+        });
+
+        it('keeps of a value the one laid over keeps out only what is left, and that one where nothing is', () => {
+            const over = seedOfFilter(and(cond('status', 'excludes', [' ', 'x'])));
+            expect(laySeeds(seedOfFilter(and(cond('status', 'includes', ['x', '?']))), over).status).toEqual(possible('in', '?'));
+            expect(laySeeds(seedOfFilter(and(cond('status', 'includes', ['x']))), over).status).toEqual(possible('notIn', ' ', 'x'));
+        });
+
+        it('takes the tags laid over where the two name different tags each the only ones', () => {
+            const laid = laySeeds(seedOfFilter(and(cond('tag', 'only', ['a']))), seedOfFilter(and(cond('tag', 'only', ['b']))));
+            expect(laid.tags).toMatchObject({ exactly: ['b'], required: ['b'] });
         });
     });
 
