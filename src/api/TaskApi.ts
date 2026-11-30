@@ -10,7 +10,7 @@ import { splitTasks } from '../services/display/TaskSplitter';
 import { categorizeTasksByDate } from '../services/display/TaskDateCategorizer';
 import { normalizeTask } from './TaskNormalizer';
 import { API_REFERENCE } from './Reference';
-import { apiIdOf, readApiId, type TaskLookup } from './TaskIds';
+import { readApiId, type TaskLookup } from './TaskIds';
 import type { SortState } from '../services/sort/SortTypes';
 import { createEmptyFilterState } from '../services/filter/FilterTypes';
 import { SortSerializer, sortIssueText } from '../services/sort/SortSerializer';
@@ -478,10 +478,13 @@ export class TaskApi {
 
     /**
      * Subscribe to task changes. Returns an unsubscribe function.
+     *
+     * The callback is told only that tasks changed, with no arguments: the
+     * index merges the changes of a frame into one telling, so no one task
+     * can be named. A caller reads again (`list`, `get`) to learn what changed.
      */
-    onChange(callback: (taskId?: string) => void): () => void {
-        // The ID given is the API's (`apiIdOf`), like every other it hands out.
-        return this.index.onChange(taskId => callback(taskId === undefined ? undefined : apiIdOf(taskId, this.lookup)));
+    onChange(callback: () => void): () => void {
+        return this.index.onChange(() => callback());
     }
 
     /**
