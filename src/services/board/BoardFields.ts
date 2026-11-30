@@ -7,6 +7,7 @@
 
 import type { BoardField, TaskViewerSettings } from '../../types';
 import type { FilterCondition } from '../filter/FilterTypes';
+import { statusName } from '../../constants/statusOptions';
 
 export interface BoardFieldDef {
     /** The values the settings offer, in their order: the first ones are a new board's columns. */
@@ -26,7 +27,7 @@ const STATUS: BoardFieldDef = {
     // A status is the one character between a checkbox's brackets.
     takes: (value) => [...value].length === 1,
     condition: (operator, values) => ({ property: 'status', operator, value: values }),
-    name: (value, settings) => settings.statusDefinitions.find(d => d.char === value)?.label || `[${value}]`,
+    name: (value, settings) => statusName(value, settings.statusDefinitions),
     topRightField: 'status',
 };
 

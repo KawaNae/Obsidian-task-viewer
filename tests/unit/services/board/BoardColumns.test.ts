@@ -1,6 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import { DEFAULT_SETTINGS, type BoardConfig, type StatusDefinition, type TaskViewerSettings } from '../../../../src/types';
-import { boardLanes, laneKey, resolveBoard, withLook, withoutColumn } from '../../../../src/services/board/BoardColumns';
+import { boardLanes, boardTopRight, laneKey, resolveBoard, withLook, withoutColumn } from '../../../../src/services/board/BoardColumns';
+import { composeTopRight, topRightText } from '../../../../src/views/taskcard/TopRightFieldResolver';
+import { NO_TASK_LOOKUP, toDisplayTask } from '../../../../src/services/display/DisplayTaskConverter';
 import { boardFieldDef } from '../../../../src/services/board/BoardFields';
 import type { FilterState } from '../../../../src/services/filter/FilterTypes';
 import { cond, evaluateFilter } from '../../helpers/filterContext';
@@ -101,6 +103,19 @@ describe('boardLanes', () => {
 
     it('a column taken out sends its tasks to the other column', () => {
         expect(split(withoutColumn(board([' ', '/']), '/'))).toEqual({ 'value: ': ['todo'], other: ['doing', 'done', 'asked'] });
+    });
+});
+
+describe("a card's top right on a board", () => {
+    const doing = toDisplayTask(makeTask({ statusChar: '/' }), 0, NO_TASK_LOOKUP);
+
+    it("says the task's status when the board names its values", () => {
+        const config = boardTopRight(board([' ', '/'], { showValueName: true }));
+        expect(config && topRightText(composeTopRight(doing, config, DEFAULT_SETTINGS))).toBe('Doing');
+    });
+
+    it('says nothing when the board does not', () => {
+        expect(boardTopRight(board([' ', '/']))).toBeUndefined();
     });
 });
 

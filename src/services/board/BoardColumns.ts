@@ -5,7 +5,7 @@
  * menu, the board's settings) writes what an edit here gives back.
  */
 
-import type { BoardColumnLook, BoardConfig, TaskViewerSettings } from '../../types';
+import type { BoardColumnLook, BoardConfig, TaskViewerSettings, TopRightConfig } from '../../types';
 import { allOf, type FilterState } from '../filter/FilterTypes';
 import type { ListQuery } from '../filter/PinnedListQuery';
 import { boardFieldDef } from './BoardFields';
@@ -79,6 +79,12 @@ export function boardLanes(board: BoardConfig, filter: FilterState | undefined):
         lanes.push({ id, key: laneKey(id), look: board.other, query: ask(condition, board.other) });
     }
     return lanes;
+}
+
+/** What a card of `board` says at its top right: its value's name when the board names them, else nothing. */
+export function boardTopRight(board: BoardConfig): TopRightConfig | undefined {
+    if (!board.showValueName) return undefined;
+    return { fields: [boardFieldDef(board.field).topRightField], separator: '' };
 }
 
 /** `board` with the look of the column `id` changed by `patch`; a key set to undefined is taken out. */

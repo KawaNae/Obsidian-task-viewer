@@ -21,6 +21,15 @@ export function getStatusLabel(char: string, defs: StatusDefinition[]): string {
 }
 
 /**
+ * The name a status is shown by apart from its checkbox (a board's column,
+ * a card's top right): its label, or its character in brackets (`[~]`) when
+ * the settings give it none, so a blank status shows too.
+ */
+export function statusName(char: string, defs: StatusDefinition[]): string {
+    return defs.find(d => d.char === char)?.label || `[${char}]`;
+}
+
+/**
  * Create a DocumentFragment with a checkbox preview + label for use in Menu.setTitle().
  * Renders an actual checkbox input element so CSS styles (data-task) are applied.
  */
