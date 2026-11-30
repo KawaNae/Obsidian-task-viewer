@@ -28,7 +28,7 @@ import { SortSerializer, sortIssueText } from '../sort/SortSerializer';
 import { unicodeBtoa, unicodeAtob } from '../../utils/base64';
 import { listFrame, type MarkdownFrame, type PinnedListDefinition, type SidebarFrame, type AstronomyDisplay, type BoardColumn, type BoardColumnLook, type BoardConfig } from '../../types';
 import { frameTarget } from '../data/MarkdownFrames';
-import { boardFieldDef, readBoardField } from '../board/BoardFields';
+import { boardFieldDef, readBoardField, writeBoardField } from '../board/BoardFields';
 import { newListId, newMarkdownFrameId } from './ListIds';
 
 interface FieldOptions {
@@ -527,12 +527,8 @@ function parsePinnedList(obj: Record<string, unknown>, report?: ReportIssue): Pi
 function parseBoard(raw: unknown, report?: ReportIssue): BoardConfig | undefined {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
     const obj = raw as Record<string, unknown>;
-    const field = readBoardField(obj.field);
-    if (!field) {
-        const kind = (obj.field as Record<string, unknown> | undefined)?.kind;
-        report?.(`field: ${typeof kind === 'string' ? `kind "${kind}" is not known` : 'missing'}`);
-        return undefined;
-    }
+    const field = readBoardField(obj.field, report);
+    if (!field) return undefined;
     const def = boardFieldDef(field);
     const columns: BoardColumn[] = [];
     (Array.isArray(obj.columns) ? obj.columns : []).forEach((entry: unknown, i: number) => {
@@ -569,7 +565,7 @@ function parseColumnLook(obj: Record<string, unknown>, where: string, report?: R
 
 function serializeBoard(board: BoardConfig): Record<string, unknown> {
     return {
-        field: { kind: board.field.kind },
+        field: writeBoardField(board.field),
         columns: board.columns.map(c => ({ value: c.value, ...serializeColumnLook(c) })),
         other: serializeColumnLook(board.other),
         showValueName: board.showValueName,
