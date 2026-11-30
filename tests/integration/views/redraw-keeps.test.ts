@@ -74,12 +74,14 @@ function tasksNote(): string {
 
 /**
  * The Kanban view of the tests: the day's tasks on a board of eight columns,
- * wider than the pane. The tasks are all to do, so the first column holds
+ * wider than the pane, its sidebar open and empty. The tasks are all to do, so the first column holds
  * them all, taller than the pane once every page of it is shown.
  */
 function kanbanState(): Record<string, unknown> {
     return {
         filterState: { logic: 'and', filters: [{ property: 'tag', operator: 'includes', value: [TAG] }] },
+        showSidebar: true,
+        sidebar: [],
         board: {
             field: { kind: 'status' },
             columns: [' ', '/', 'x', '-', '?', '>', '!', '*'].map(value => ({ value })),
@@ -272,7 +274,7 @@ describe('The sidebar\'s panel stays in the document while the view draws again'
         add: '.tv-sidebar__panel-add-btn',
     };
 
-    for (const type of ['timeline-view', 'calendar-view']) {
+    for (const type of ['timeline-view', 'calendar-view', 'kanban-view']) {
         it(`${type}: the same elements are there after the draw, none was taken out meanwhile, and the focus in the panel stays`, async () => {
             const name = `rk-panel-${type}`;
             openView(name, type, stateFor(type));
@@ -353,7 +355,7 @@ describe('The toolbar\'s place and the body stay in the document while the view 
         })()`);
     }
 
-    for (const type of ['schedule-view', 'kanban-view', 'mini-calendar-view', 'timer-view']) {
+    for (const type of ['schedule-view', 'mini-calendar-view', 'timer-view']) {
         it(`${type}: the same elements are there after the draw, and none was taken out meanwhile`, async () => {
             const name = `rk-outer-${type}`;
             openView(name, type, stateFor(type));
@@ -402,7 +404,7 @@ describe('The cards of the sidebar\'s list frame stay while the view alone draws
     /** A list frame of the day's tasks, so that the panel holds task cards of its own. */
     const LIST = { kind: 'list', id: 'rk-frame-list', name: 'rk-frame-list', filterState: { logic: 'and', filters: [{ property: 'tag', operator: 'includes', value: [TAG] }] } };
 
-    for (const type of ['timeline-view', 'calendar-view']) {
+    for (const type of ['timeline-view', 'calendar-view', 'kanban-view']) {
         it(`${type}: a change of the view's name draws the view and not the panel, and the panel's cards are the same elements, in the document`, () => {
             const name = `rk-frame-${type}`;
             openView(name, type, { ...stateFor(type), sidebar: [LIST] });
@@ -473,7 +475,7 @@ const OPEN: SidebarLook = { panelHidden: false, mainOpen: true, backdropVisible:
 const CLOSED: SidebarLook = { panelHidden: true, mainOpen: false, backdropVisible: false, toggleOpen: false };
 
 describe('The sidebar looks as the showSidebar handed in says', () => {
-    for (const type of ['timeline-view', 'calendar-view']) {
+    for (const type of ['timeline-view', 'calendar-view', 'kanban-view']) {
         it(`${type}: opened with it false, the panel is hidden`, () => {
             const name = `rk-sb-open-${type}`;
             openView(name, type, { ...stateFor(type), showSidebar: false });

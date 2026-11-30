@@ -1,5 +1,5 @@
 /**
- * The pinned lists of Timeline's and Calendar's sidebar, in the running Dev
+ * The pinned lists of the sidebar of Timeline, Calendar and Kanban, in the running Dev
  * vault, driven as the user clicks them: the add button's Add List, each list's
  * header (collapse), its sort, filter and ⋯ buttons, the menus and popovers
  * they open, and Show more. What a list shows is read from its DOM, what the
@@ -193,6 +193,7 @@ afterAll(() => teardown.run());
 describe.each([
     ['Timeline', 'timeline-view', 'pl-tl'],
     ['Calendar', 'calendar-view', 'pl-cal'],
+    ['Kanban', 'kanban-view', 'pl-kb'],
 ])("%s's pinned lists", (_label, type, name) => {
     let alpha: string;
 
@@ -637,6 +638,7 @@ describe.each([
 describe.each([
     ['Timeline', 'timeline-view', 'pl-tl-ev'],
     ['Calendar', 'calendar-view', 'pl-cal-ev'],
+    ['Kanban', 'kanban-view', 'pl-kb-ev'],
 ])("%s's pinned lists, told of saved settings and a new day", (_label, type, name) => {
     /** Read the lists' counts and cards, run `body` in the plugin (`P`), and read them again once drawn; `undo` runs after, whatever happens. */
     function around(body: string, undo: string): { before: Section[]; after: Section[] } {

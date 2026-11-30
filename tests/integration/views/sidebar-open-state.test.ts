@@ -1,5 +1,5 @@
 /**
- * Whether the sidebar of Timeline and Calendar is open, beside the view and
+ * Whether the sidebar of Timeline, Calendar and Kanban is open, beside the view and
  * over it, in the running E2E vault. Beside the view (wide) it is the view's
  * `showSidebar`, written by the toggle alone. Over the view (narrow) it is a
  * value the sidebar holds and saves nowhere: the toggle, the backdrop and the
@@ -57,6 +57,7 @@ const look = (shown: boolean, saved: boolean, over: boolean): Sidebar => ({ show
 describe.each([
     ['Timeline', 'timeline-view'],
     ['Calendar', 'calendar-view'],
+    ['Kanban', 'kanban-view'],
 ])("%s's sidebar, beside the view and over it", (_label, type) => {
     const name = `open-state-${type}`;
 
