@@ -2,7 +2,11 @@ import { obsidianEval } from './cli-helper';
 
 /**
  * Close every timer on the board without recording it, and wait until the
- * board is empty: the cleanup after each test that starts a timer.
+ * board is empty: the cleanup after each test that starts a timer. The
+ * suggestion of the next task that a close puts up ("idle") is taken down
+ * too, so the widget goes from the window: left there, it stays over the
+ * views of the files that run later, where a drag aimed at a point it covers
+ * is let go on the widget.
  *
  * Every timer is closed, not only the one the test was answered: the CLI
  * call that starts a timer can time out after the timer started, and the
@@ -25,6 +29,8 @@ export function closeEveryTimer(): void {
             await new Promise(r => setTimeout(r, 100));
         }
         await new Promise(r => setTimeout(r, 500));
+        widget.board.setIdle(null);
+        widget.board.flush();
         return JSON.stringify(widget.board.values().map(t => t.id));
     })()`);
     if (!Array.isArray(answer)) {
