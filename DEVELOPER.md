@@ -1272,7 +1272,7 @@ A board (`views/board/KanbanBoard.ts`) shows the tasks its host hands it in colu
 - The codec (`F.board`) reads a field of a kind it does not know as no board, and says so; a column of a value the field cannot take, or of one a column before it has, is skipped and reported; a sort is read as a list's
 - The image export takes the board alone (`.kanban-board`), not Kanban's sidebar beside it: each column's body grown to its cards, and the board to the width of its columns
 
-The E2E suite drives the board and its column settings in the E2E vault (`tests/integration/views/kanban.test.ts`).
+The E2E suite drives the board, its column settings, the sidebar beside it, the lists of a Kanban template named by `list` and the image in the E2E vault (`tests/integration/views/kanban.test.ts`); the sidebar's lists and its open state are driven in Kanban as in Timeline and Calendar (`pinned-lists.test.ts`, `sidebar-open-state.test.ts`, `redraw-keeps.test.ts`).
 
 ---
 

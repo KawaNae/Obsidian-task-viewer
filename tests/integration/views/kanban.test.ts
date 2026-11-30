@@ -3,10 +3,11 @@
  * column for each status, the other column last, each column's ⋯ menu
  * (sort, hide, take out), the toolbar's filter, a card's status at its top
  * right, a restart, a reset, the column settings opened from the gear's
- * menu (their rows, a checkbox, a handle dragged, an eye, the value's name)
- * and the image export. What the board shows is
- * read from its DOM, what the view keeps from `getState` (`board`,
- * `filterState`).
+ * menu (their rows, a checkbox, a handle dragged, an eye, the value's name),
+ * the sidebar beside the board (its toggle, its lists), the lists of a Kanban
+ * template named by the CLI's `list=` and the API's `list`, and the image
+ * export. What the board and the sidebar show is read from the DOM, what
+ * the view keeps from `getState` (`board`, `filterState`, `showSidebar`).
  *
  * Each test opens a view of its own with the state it needs, so none
  * depends on what another did. The statuses are the test's own, put in the
@@ -21,7 +22,8 @@
  * Run:  npx vitest run --config vitest.config.e2e.ts tests/integration/views/kanban.test.ts
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { deleteTestFile, writeIndexedTestFile } from '../helpers/test-file-manager';
+import { cliList } from '../helpers/cli-helper';
+import { deleteTestFile, writeIndexedTestFile, writeTestFile } from '../helpers/test-file-manager';
 import { PRELUDE, SETTLE_MS, closeViews, ev, openView, overrideSettings, restartView, saveSettings, tr, type HeldSettings } from '../helpers/view-helper';
 import { waitForFileDeindexed } from '../helpers/waits';
 
@@ -533,7 +535,187 @@ describe("Kanban's column settings", () => {
     });
 });
 
+/** A width at which the sidebar stands beside the board, not over it. */
+const WIDE = 1000;
+
+/** A list of the sidebar, of the tagged tasks of `status`. */
+function statusList(id: string, name: string, status: string) {
+    return {
+        id, name, applyViewFilter: false,
+        filterState: { logic: 'and', filters: [
+            { property: 'tag', operator: 'includes', value: [TAG] },
+            { property: 'status', operator: 'includes', value: [status] },
+        ] },
+    };
+}
+
+interface SidebarReading {
+    /** Whether the panel shows, the toggle says it is open, and the view saves it open. */
+    shown: boolean;
+    button: boolean;
+    saved: boolean;
+    /** Whether the toggle is the toolbar's last button. */
+    toggleLast: boolean;
+    /** The lists of the panel: their names, counts and the text of their cards. */
+    lists: { name: string; count: number; cards: string[] }[];
+    /** Whether the board stands in the sidebar's main area, and how many cards it shows. */
+    boardInMain: boolean;
+    boardCards: number;
+}
+
+/** Run `body` in the view `name` at `WIDE` (with `toggle()`, a click of the sidebar's toggle), and read its sidebar. */
+function side(name: string, body = ''): SidebarReading {
+    return ev<SidebarReading>(`(async () => {
+        ${PRELUDE}
+        const el = V(${JSON.stringify(name)}).contentEl;
+        el.style.width = '${WIDE}px';
+        await wait(200);
+        const toggle = async () => { el.querySelector('.sidebar-toggle-button-icon').click(); await wait(400); };
+        ${body}
+        await wait(${SETTLE_MS});
+        const toggleBtn = el.querySelector('.sidebar-toggle-button-icon');
+        const buttons = [...el.querySelectorAll('.view-toolbar button')].filter(b => b.offsetParent !== null);
+        const board = el.querySelector('.kanban-board');
+        const out = {
+            shown: !el.querySelector('.tv-sidebar__panel').classList.contains('tv-sidebar__panel--hidden'),
+            button: toggleBtn.classList.contains('is-open'),
+            saved: V(${JSON.stringify(name)}).getState().showSidebar ?? true,
+            toggleLast: buttons[buttons.length - 1] === toggleBtn,
+            lists: [...el.querySelectorAll('.tv-sidebar__panel .pinned-list')].map(s => ({
+                name: s.querySelector('.sidebar-frame__name')?.textContent ?? '',
+                count: Number((s.querySelector('.pinned-list__count')?.textContent ?? '').replace(/[()]/g, '')),
+                cards: [...s.querySelectorAll('.pinned-list__body > .task-card')].map(c => c.querySelector('.task-card__content')?.textContent?.trim() ?? ''),
+            })),
+            boardInMain: !!board?.parentElement?.classList.contains('tv-sidebar__main'),
+            boardCards: board ? board.querySelectorAll('.task-card').length : 0,
+        };
+        el.style.width = '';
+        return JSON.stringify(out);
+    })()`);
+}
+
+describe("Kanban's sidebar", () => {
+    it("is open in a new view, beside the board, and its toggle is the toolbar's last button", () => {
+        openView('kbsb-new', 'kanban-view', { filterState: TAGGED });
+        const r = side('kbsb-new');
+        expect(r).toMatchObject({ shown: true, button: true, saved: true, toggleLast: true, boardInMain: true, lists: [] });
+        expect(r.boardCards).toBe(6);
+    });
+
+    it('is closed and opened by its toggle, which writes showSidebar, kept on restart', () => {
+        openView('kbsb-toggle', 'kanban-view', { filterState: TAGGED });
+        let r = side('kbsb-toggle', 'await toggle();');
+        expect(r).toMatchObject({ shown: false, button: false, saved: false });
+
+        restartView('kbsb-toggle', 'kbsb-toggle-2');
+        r = side('kbsb-toggle-2');
+        expect(r).toMatchObject({ shown: false, button: false, saved: false });
+        expect(r.boardCards).toBe(6);
+
+        r = side('kbsb-toggle-2', 'await toggle();');
+        expect(r).toMatchObject({ shown: true, button: true, saved: true });
+        restartView('kbsb-toggle-2', 'kbsb-toggle-3');
+        expect(side('kbsb-toggle-3')).toMatchObject({ shown: true, saved: true });
+    });
+
+    it('shows the tasks of its lists, by their own filters, and leaves the board as it was', () => {
+        const sidebar = [statusList('kb-sb-done', 'Finished', 'x'), statusList('kb-sb-todo', 'To do', ' ')];
+        openView('kbsb-lists', 'kanban-view', { filterState: TAGGED, board: board(['/']), sidebar });
+        const r = side('kbsb-lists');
+        // A list's card shows its tags and its note after its name.
+        expect(r.lists).toEqual([
+            { name: 'Finished', count: 1, cards: ['kb done #tvkb : test-int-kanban'] },
+            { name: 'To do', count: 2, cards: expect.arrayContaining(['kb todo 1 #tvkb : test-int-kanban', 'kb todo 2 #tvkb : test-int-kanban']) },
+        ]);
+        // The board's column of Doing and its other column, which holds the five tasks of the other statuses.
+        expect(r.boardCards).toBe(6);
+        expect(op('kbsb-lists', '', 0).columns.map(c => [c.value, c.count])).toEqual([['/', 1], [null, 5]]);
+
+        restartView('kbsb-lists', 'kbsb-lists-2');
+        expect(side('kbsb-lists-2').lists.map(l => [l.name, l.count])).toEqual([['Finished', 1], ['To do', 2]]);
+    });
+});
+
+/** A Kanban template of the test's own: the tagged tasks on its board, a list of Doing in its sidebar. */
+const TEMPLATE = 'test-int-kanban-template.md';
+
+describe("A Kanban template's lists", () => {
+    beforeAll(() => {
+        writeTestFile(TEMPLATE, [
+            '---', '_tv-view: kanban', '_tv-name: "E2E kanban template"', '---', '',
+            '```json', JSON.stringify({ filterState: TAGGED, sidebar: [statusList('kb-tpl-doing', 'Doing now', '/')] }, null, 2), '```', '',
+        ].join('\n'));
+        const read = ev<boolean>(`(async () => {
+            ${PRELUDE}
+            for (let i = 0; i < 50; i++) {
+                const f = app.vault.getAbstractFileByPath(${JSON.stringify(TEMPLATE)});
+                if (f && app.metadataCache.getFileCache(f)?.frontmatter?.['_tv-view']) return JSON.stringify(true);
+                await wait(100);
+            }
+            return JSON.stringify(false);
+        })()`);
+        if (!read) throw new Error('the template was not read');
+    });
+
+    afterAll(() => {
+        deleteTestFile(TEMPLATE);
+    });
+
+    /** The text of the tasks of the test's note among `tasks`, their tags left out. */
+    const contents = (tasks: Record<string, unknown>[]) => tasks
+        .filter(t => t.file === FILE)
+        .map(t => String(t.content).replace(/\s*#\S+/g, '').trim())
+        .sort();
+
+    it("are its sidebar's lists, which the CLI's list= names", () => {
+        const fields = { 'filter-file': TEMPLATE, 'output-fields': 'id,content,file', limit: 'all' };
+        expect(contents(cliList({ ...fields, list: 'Doing now' }).tasks)).toEqual(['kb doing']);
+        expect(cliList(fields)).toMatchObject({ error: "Template has pinned lists. Name one with 'list': Doing now" });
+        expect(cliList({ ...fields, list: 'Doing' })).toMatchObject({ error: 'Pinned list "Doing" not found. Available: Doing now' });
+    });
+
+    it("are its sidebar's lists, which the API's list names", () => {
+        const tasks = ev<Record<string, unknown>[]>(`(async () => {
+            const api = app.plugins.plugins['obsidian-task-viewer'].api;
+            const r = await api.list({ filterFile: ${JSON.stringify(TEMPLATE)}, list: 'Doing now', limit: Infinity });
+            return JSON.stringify(r.tasks);
+        })()`);
+        expect(contents(tasks)).toEqual(['kb doing']);
+    });
+});
+
 describe("Kanban's image", () => {
+    it('is the board alone, not the sidebar open beside it', async () => {
+        await closeViews();
+        // One column, so the board does not scroll across and is as wide as the image of it.
+        openView('kb-image-sidebar', 'kanban-view', {
+            filterState: TAGGED,
+            board: board(['/'], { other: { hidden: true } }),
+            sidebar: [statusList('kb-img-done', 'Finished', 'x')],
+        });
+        const result = ev<{ shown: boolean; viewWidth: number; boardWidth: number; width: number }>(`(async () => {
+            ${PRELUDE}
+            const el = V('kb-image-sidebar').contentEl;
+            el.style.width = '${WIDE}px';
+            await wait(${SETTLE_MS});
+            const shown = !el.querySelector('.tv-sidebar__panel').classList.contains('tv-sidebar__panel--hidden');
+            const viewWidth = el.getBoundingClientRect().width;
+            const boardWidth = el.querySelector('.kanban-board').getBoundingClientRect().width;
+            let out;
+            try {
+                out = await P.exportService.exportOpenView('kanban-view', { folder: ${JSON.stringify(FOLDER)}, filename: 'board-beside-sidebar.png' });
+            } finally {
+                el.style.width = '';
+            }
+            return JSON.stringify({ shown, viewWidth, boardWidth, width: out.width });
+        })()`);
+        expect(result.shown).toBe(true);
+        // The sidebar takes 300px of the view beside the board; the image has none of them.
+        expect(result.boardWidth).toBeLessThanOrEqual(result.viewWidth - 300);
+        expect(result.width).toBeGreaterThanOrEqual(result.boardWidth);
+        expect(result.width).toBeLessThan(result.boardWidth + 300);
+    });
+
     it('is the board alone, every column across and every card down', async () => {
         await closeViews();
         openView('kb-image', 'kanban-view', { filterState: TAGGED, board: board([' ', '/', 'x', '?', '~', '-']) });
