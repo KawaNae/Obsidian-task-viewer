@@ -42,7 +42,10 @@ const EXPORT_DESCRIPTORS: Record<ExportableViewType, ViewExportDescriptor> = {
             overflowParents: '.kanban-board',
             extraExpand: (container, restoreFns) => {
                 const origWidth = container.style.width;
-                container.style.width = `${container.scrollWidth}px`;
+                // Its scroll is lifted by now, and a box that does not scroll
+                // counts no padding past its last column in its scrollWidth.
+                const endPadding = parseFloat(getComputedStyle(container).paddingRight) || 0;
+                container.style.width = `${container.scrollWidth + endPadding}px`;
                 restoreFns.push(() => { container.style.width = origWidth; });
             },
         },
