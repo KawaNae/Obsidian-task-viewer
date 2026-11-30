@@ -120,6 +120,7 @@ const copyStaticFiles = {
           '_timer-offset-dialog.css',
           '_filter-popover.css',
           '_sort-popover.css',
+          '_board.css',
           '_kanban.css',
           '_log-view.css',
           '_settings.css'
