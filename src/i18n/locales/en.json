@@ -412,6 +412,48 @@
       "tasks": "Tasks",
       "dayplanner": "DayPlanner"
     },
+    "sentence": {
+      "ofAncestor": "An ancestor's {{sentence}}",
+      "ofEveryAncestor": "Each ancestor's {{sentence}}",
+      "file": {
+        "includes": { "one": "{{property}} is {{values}}", "many": "{{property}} is one of {{values}}" },
+        "excludes": { "one": "{{property}} is not {{values}}", "many": "{{property}} is none of {{values}}" }
+      },
+      "tag": {
+        "includes": { "one": "{{property}} includes {{values}}", "many": "{{property}} includes one of {{values}}" },
+        "excludes": { "one": "{{property}} excludes {{values}}", "many": "{{property}} includes none of {{values}}" },
+        "equals": { "one": "{{property}} has {{values}}", "many": "{{property}} has one of {{values}}" },
+        "only": { "one": "{{property}} has only {{values}}", "many": "{{property}} has only {{values}}" }
+      },
+      "status": {
+        "includes": { "one": "{{property}} is {{values}}", "many": "{{property}} is one of {{values}}" },
+        "excludes": { "one": "{{property}} is not {{values}}", "many": "{{property}} is none of {{values}}" }
+      },
+      "content": { "contains": "{{property}} contains \"{{value}}\"", "notContains": "{{property}} does not contain \"{{value}}\"" },
+      "startDate": { "isSet": "{{property}} is set", "isNotSet": "{{property}} is not set", "equals": "{{property}} is {{value}}", "before": "{{property}} is before {{value}}", "after": "{{property}} is after {{value}}", "onOrBefore": "{{property}} is on or before {{value}}", "onOrAfter": "{{property}} is on or after {{value}}" },
+      "endDate": { "isSet": "{{property}} is set", "isNotSet": "{{property}} is not set", "equals": "{{property}} is {{value}}", "before": "{{property}} is before {{value}}", "after": "{{property}} is after {{value}}", "onOrBefore": "{{property}} is on or before {{value}}", "onOrAfter": "{{property}} is on or after {{value}}" },
+      "due": { "isSet": "{{property}} is set", "isNotSet": "{{property}} is not set", "equals": "{{property}} is {{value}}", "before": "{{property}} is before {{value}}", "after": "{{property}} is after {{value}}", "onOrBefore": "{{property}} is on or before {{value}}", "onOrAfter": "{{property}} is on or after {{value}}" },
+      "period": { "overlaps": "{{property}} overlaps {{value}}", "within": "{{property}} is within {{value}}", "notOverlaps": "{{property}} does not overlap {{value}}", "notWithin": "{{property}} is not within {{value}}" },
+      "anyDate": { "isSet": "A date is set", "isNotSet": "No date is set" },
+      "color": {
+        "includes": { "one": "{{property}} is {{values}}", "many": "{{property}} is one of {{values}}" },
+        "excludes": { "one": "{{property}} is not {{values}}", "many": "{{property}} is none of {{values}}" }
+      },
+      "linestyle": {
+        "includes": { "one": "{{property}} is {{values}}", "many": "{{property}} is one of {{values}}" },
+        "excludes": { "one": "{{property}} is not {{values}}", "many": "{{property}} is none of {{values}}" }
+      },
+      "length": { "lessThan": "{{property}} is less than {{value}}", "lessThanOrEqual": "{{property}} is at most {{value}}", "greaterThan": "{{property}} is greater than {{value}}", "greaterThanOrEqual": "{{property}} is at least {{value}}", "equals": "{{property}} is {{value}}", "isSet": "{{property}} is set", "isNotSet": "{{property}} is not set" },
+      "notation": {
+        "includes": { "one": "{{property}} is {{values}}", "many": "{{property}} is one of {{values}}" },
+        "excludes": { "one": "{{property}} is not {{values}}", "many": "{{property}} is none of {{values}}" }
+      },
+      "parent": { "isSet": "{{property}} is set", "isNotSet": "{{property}} is not set" },
+      "children": { "isSet": "{{property}} is set", "isNotSet": "{{property}} is not set" },
+      "property": { "isSet": "{{property}} {{key}} is set", "isNotSet": "{{property}} {{key}} is not set", "equals": "{{property}} {{key}} is {{value}}", "contains": "{{property}} {{key}} contains {{value}}", "notContains": "{{property}} {{key}} does not contain {{value}}" },
+      "amount": { "hours": { "one": "{{n}} hour", "many": "{{n}} hours" }, "minutes": { "one": "{{n}} minute", "many": "{{n}} minutes" } },
+      "range": { "both": "{{from}} – {{to}}", "from": "{{from}} or later", "to": "{{to}} or earlier" }
+    },
     "glue": {
       "afterTarget": { "self": "", "parent": "" },
       "beforeProperty": {

@@ -1,5 +1,6 @@
 import type { StatusDefinition, Task } from '../../types';
-import type { FilterProperty, FilterOperator, FilterCondition } from '../../services/filter/FilterTypes';
+import type { FilterProperty, FilterOperator, FilterCondition, PresetValue } from '../../services/filter/FilterTypes';
+import { DEFAULT_NEXT_N_DAYS, getRelativeDateLabel } from '../../services/filter/FilterTypes';
 import { getStatusLabel } from '../../constants/statusOptions';
 import { FilterValueCollector } from '../../services/filter/FilterValueCollector';
 import { t } from '../../i18n';
@@ -20,6 +21,13 @@ export function getValueDisplay(property: FilterProperty, value: string, statusD
         const key = `filter.notation.${value}`; return t(key) !== key ? t(key) : value;
     }
     return value;
+}
+
+/** The name of a preset, `nextNDays` with its N. */
+export function presetLabel(value: PresetValue): string {
+    return value.preset === 'nextNDays'
+        ? t('filter.relativeDate.nextNDaysValue', { n: value.n ?? DEFAULT_NEXT_N_DAYS })
+        : getRelativeDateLabel(value.preset);
 }
 
 export function getAvailableValues(property: FilterProperty, tasks: Task[]): string[] {
