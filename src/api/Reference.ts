@@ -209,7 +209,8 @@ the same days as its start and end; a copy on the clock keeps the due.`,
     },
     onChange: {
         summary: 'Subscribe to task changes; returns the function that unsubscribes',
-        api: { signature: 'onChange(callback: (taskId?: string) => void): () => void' },
+        notes: 'The callback is told only that tasks changed and takes no arguments; read again (list, get) to learn which changed.',
+        api: { signature: 'onChange(callback: () => void): () => void' },
     },
     exportImage: {
         summary: 'Export a view as a PNG image',
@@ -511,7 +512,7 @@ ${heading('Examples')}
   await api.insertChildTask({ parentId: 'daily/2026-03-15.md#^review', content: 'Sub-task' });
 
   // Changes
-  const unsubscribe = api.onChange((taskId) => console.log('Task changed:', taskId));
+  const unsubscribe = api.onChange(() => console.log('Tasks changed'));
   unsubscribe();`;
 
 export const API_REFERENCE = `
