@@ -13,7 +13,7 @@ export interface ExportTargetSpec {
     scrollAreas: string[];
     /** Selector for ancestors whose overflow constraints should be lifted. */
     overflowParents: string;
-    /** Optional per-view extra expansion (e.g. Kanban cell minHeight reset). */
+    /** Optional per-view extra expansion (e.g. Kanban's board grown to the width of its columns). */
     extraExpand?: (container: HTMLElement, restoreFns: (() => void)[]) => void;
 }
 
