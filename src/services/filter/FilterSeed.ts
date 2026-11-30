@@ -3,8 +3,9 @@ import type { DraftGiven, DraftSeed } from '../data/TaskDraft';
 import { DateUtils } from '../../utils/DateUtils';
 import { daysOfValue, instantAt, type WindowContext } from '../../utils/DayWindow';
 import { PropertyKey } from '../parsing/utils/PropertyKey';
+import { PropertyValues } from '../parsing/utils/PropertyValues';
 import { TagRule } from '../parsing/utils/TagRule';
-import { PropertyMatch } from './PropertyMatch';
+import { PropertyMatch, type PropertyQuery } from './PropertyMatch';
 import { TaskFilterEngine } from './TaskFilterEngine';
 import { compileFilter, type FilterAtom, type FilterExpr } from './FilterExpr';
 import { isDateRange, isDateTimeText, isPresetValue, type DateFilterValue, type FilterState } from './FilterTypes';
@@ -110,7 +111,7 @@ export interface DecidedSeed {
  * that does not ask of a field lets it hold any. A negation is read through
  * by De Morgan's laws. A value is told apart from another as the filter
  * tells it: a text field's as it is (a color normalized), a custom
- * property's as `PropertyMatch.equals` compares it, a date's as the engine
+ * property's as `PropertyMatch.equals` compares two of one type, a date's as the engine
  * compares a moment with the window a value names in `ctx`
  * (`TaskFilterEngine.compareDate`), a tag as `TagRule` reads it.
  *
@@ -119,9 +120,10 @@ export interface DecidedSeed {
  * - a tag: the tags it has one of (`includes`, one below too; `equals`),
  *   those it has and no other (`only`), and those it has none of, nor one
  *   below (`excludes`)
- * - a custom property: `equals`, read as one value as a line writes one; a
- *   number or a boolean the condition gives unquoted, which finds the text
- *   of its spelling too, is counted as the number or the boolean alone
+ * - a custom property: `equals`, each value it finds as a line writes one.
+ *   A number or a boolean the condition gives unquoted finds the text of its
+ *   spelling too, so it is two values: `3` is the number 3 and the text
+ *   `"3"`, and `3.0` the number 3 and the text `"3.0"`
  * - the start, the end and the due: `equals` a date, a date and a time, or
  *   a preset that names one day as `ctx` counts it, and whether one is set
  *   at all. A date is its visual day, every moment in it; a date and a time
@@ -190,7 +192,7 @@ function shapeOfSeed(seed: FilterSeed, ctx: WindowContext): Shape {
     };
     for (const slot of TEXT_SLOTS) put(slot, seed[slot], sameText);
     for (const slot of DATE_SLOTS) put(slot, seed[slot], momentWithin(slot, ctx));
-    for (const [folded, p] of seed.properties) put(PROPERTY + folded, p, meetsProperty);
+    for (const [folded, p] of seed.properties) put(PROPERTY + folded, p, sameProperty);
     if (seed.tags.clauses.length > 0 || seed.tags.exactly) out.set('tags', new Clauses(seed.tags.clauses, seed.tags.exactly));
     return out;
 }
@@ -200,9 +202,11 @@ function shapeOfSeed(seed: FilterSeed, ctx: WindowContext): Shape {
  * with them (see {@link DecidedSeed}): a field that may hold more, or none,
  * gives nothing, nor one whose one value is no value (no status, no color,
  * no date, a custom property's value that reads as none or a key a line
- * cannot hold). The tags given are the required ones. An end with a time is
- * given only with a start with a time, which a line writing an end's time
- * needs.
+ * cannot hold). A custom property that may hold the values one number or
+ * boolean given unquoted finds, it and the text of its spelling, is given
+ * the number or the boolean. The tags given are the required ones. An end
+ * with a time is given only with a start with a time, which a line writing
+ * an end's time needs.
  */
 export function decidedSeed(seed: FilterSeed): DecidedSeed {
     const out: DraftSeed = {};
@@ -229,7 +233,7 @@ export function decidedSeed(seed: FilterSeed): DecidedSeed {
     if (due) given.due = DateUtils.joinDateTime(due.date, due.time) ?? due.date;
     const properties: Properties = {};
     for (const [folded, possible] of seed.properties) {
-        const property = oneOf(possible);
+        const property = onePropertyOf(possible);
         if (property && property.value.type !== 'null' && PropertyKey.charsNotIn(property.key).length === 0) properties[folded] = property;
     }
     if (Object.keys(properties).length > 0) given.properties = properties;
@@ -240,6 +244,25 @@ export function decidedSeed(seed: FilterSeed): DecidedSeed {
 /** The one value `possible` holds, where it holds one alone. */
 function oneOf<T>(possible: Possible<T>): T | undefined {
     return possible.kind === 'in' && possible.values.length === 1 ? possible.values[0] : undefined;
+}
+
+/**
+ * The one value a custom property may hold, as a line writes it: one alone,
+ * or the values one value given unquoted finds, a number or a boolean and
+ * the text of its spelling ({@link valuesNamed}), as the number or the
+ * boolean.
+ */
+function onePropertyOf(possible: Possible<Property>): Property | undefined {
+    const one = oneOf(possible);
+    if (one || possible.kind !== 'in') return one;
+    const { values } = possible;
+    for (const { value } of values) {
+        if (value.type !== 'text') continue;
+        const query = PropertyMatch.query(value.text);
+        const named = valuesNamed(query).map((v): Property => ({ key: values[0].key, value: v }));
+        if (named.length === values.length && named.every(n => values.some(v => sameProperty(n, v)))) return named[0];
+    }
+    return undefined;
 }
 
 const PROPERTY = 'prop:';
@@ -328,8 +351,10 @@ function shapeOfAtom(atom: FilterAtom, yes: boolean, ctx: WindowContext): Shape 
             const slot = slotOfDate(atom.property);
             return only(slot, ValueSet.of<Moment | null>(!yes, [null], momentWithin(slot, ctx)));
         }
-        case 'propertyEquals':
-            return only(PROPERTY + PropertyKey.fold(atom.key), ValueSet.of<Property>(yes, [{ key: atom.key, value: atom.value }], meetsProperty));
+        case 'propertyEquals': {
+            const values = valuesNamed(atom.value).map((value): Property => ({ key: atom.key, value }));
+            return only(PROPERTY + PropertyKey.fold(atom.key), ValueSet.of<Property>(yes, values, sameProperty));
+        }
         default:
             return ANY;
     }
@@ -437,17 +462,30 @@ function momentWithin(slot: typeof DATE_SLOTS[number], ctx: WindowContext): With
 }
 
 /**
- * Whether a property holding `value` meets a condition that it equals
- * `named` (`PropertyMatch.equals`). A condition's value that reads as no
- * value names the text of its spelling, and is held so. A value is read as
- * the one a line writes of it, though unquoted it names its spelling's text
- * too.
+ * The values a condition's value finds (`PropertyMatch.equals`), each as a
+ * line writes it: a number or a boolean given unquoted is it and the text of
+ * its spelling (`3` the number 3 and the text `"3"`); any other value is one.
+ * So two values are one, or nothing alike: the number 3 is one value of `3`
+ * and of `3.0`, the texts `"3"` and `"3.0"` two others.
  */
-function meetsProperty(value: Property, named: Property): boolean {
-    const held: PropertyValue = value.value.type === 'null'
-        ? { type: 'text', text: value.value.spelling, spelling: value.value.spelling }
-        : value.value;
-    return PropertyMatch.equals(held, named.value as Parameters<typeof PropertyMatch.equals>[1]);
+function valuesNamed(query: PropertyQuery): PropertyValue[] {
+    if (query.type !== 'number' && query.type !== 'boolean') return [query];
+    return [query, PropertyValues.fromYaml(query.spelling) as PropertyValue];
+}
+
+/**
+ * Whether two values {@link valuesNamed} gives are one: of one type, and
+ * equal as the filter compares them (`PropertyMatch.equals`), so `3` and
+ * `3.0`, or `"Home"` and `home`, are one. A value that reads as no value
+ * names the text of its spelling, and is that text.
+ */
+function sameProperty(a: Property, b: Property): boolean {
+    const [x, y] = [asText(a.value), asText(b.value)];
+    return x.type === y.type && PropertyMatch.equals(x, y as PropertyQuery);
+}
+
+function asText(value: PropertyValue): PropertyValue {
+    return value.type === 'null' ? { type: 'text', text: value.spelling, spelling: value.spelling } : value;
 }
 
 /**
@@ -472,11 +510,12 @@ class Clauses {
 
     /**
      * Where `exactly` names the tags, each clause is met by them or by none
-     * at all: a clause they do not meet leaves no task. Those that are met
-     * stand beside a clause of each tag, which an "or" keeps of them.
+     * at all: a clause they do not meet leaves no task, as a word that is no
+     * tag among them does, which no task has. Those that are met stand beside
+     * a clause of each tag, which an "or" keeps of them.
      */
     constructor(clauses: readonly (readonly TagLiteral[])[], exactly: readonly string[] | null = null) {
-        if (exactly && !clauses.every(c => c.some(l => metBy(exactly, l)))) {
+        if (exactly && !(exactly.every(TagRule.isWord) && clauses.every(c => c.some(l => metBy(exactly, l))))) {
             this.clauses = [[]];
             this.exactly = null;
             return;
@@ -520,10 +559,7 @@ class Clauses {
     tags(): PossibleTags {
         const { clauses, exactly } = this;
         if (clauses.some(c => c.length === 0)) return { clauses, exactly, required: [], offered: [] };
-        if (exactly) {
-            const words = exactly.filter(TagRule.isWord);
-            return { clauses, exactly, required: words, offered: words };
-        }
+        if (exactly) return { clauses, exactly, required: exactly, offered: exactly };
         const units = clauses.filter(c => c.length === 1).map(c => c[0]);
         const forbidden = units.filter(l => !l.yes).map(l => ({ ...l, yes: true }));
         const asked = units.filter(l => l.yes);

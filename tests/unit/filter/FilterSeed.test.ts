@@ -263,6 +263,35 @@ describe('seedOfFilter', () => {
         });
     });
 
+    describe('custom properties', () => {
+        const k = (value: Property['value']): Property => ({ key: 'k', value });
+        const num = (spelling: string) => k({ type: 'number', number: Number(spelling), spelling });
+        const quoted = (t: string) => k({ type: 'text', text: t, spelling: `"${t}"` });
+        const equals = (value: string): FilterExpr => ({ kind: 'propertyEquals', key: 'k', value: PropertyMatch.query(value) });
+
+        it('reads a number given unquoted as the number and the text of its spelling, and gives the number of the two', () => {
+            expect(seedOfFilter(and(prop('k', 'equals', '3'))).properties.get('k')).toEqual(possible('in', num('3'), quoted('3')));
+            expect(decided(and(prop('k', 'equals', '3'))).given).toEqual({ properties: { k: num('3') } });
+            expect(seedOfFilter(and(prop('k', 'equals', 'TRUE'))).properties.get('k'))
+                .toEqual(possible('in', k({ type: 'boolean', boolean: true, spelling: 'TRUE' }), quoted('TRUE')));
+        });
+
+        it('keeps the text of each spelling of a number apart, as a filter tells them', () => {
+            const either = or(prop('k', 'equals', '3'), prop('k', 'equals', '3.0'));
+            expect(seedOfFilter(either).properties.get('k')).toEqual(possible('in', num('3'), quoted('3'), quoted('3.0')));
+            expect(decided(either).given).toEqual({});
+            expect(seedOfFilter(and(either, prop('k', 'equals', '"3.0"'))).properties.get('k')).toEqual(possible('in', quoted('3.0')));
+            const spelled = and(or(prop('k', 'equals', '3'), prop('k', 'equals', '"3.0"')), prop('k', 'equals', '3.0'));
+            expect(decided(spelled).given).toEqual({ properties: { k: num('3.0') } });
+            expect(evaluateFilter(made(spelled), spelled)).toBe(true);
+        });
+
+        it('keeps the text of a spelling a negation of another spelling leaves', () => {
+            const expr: FilterExpr = { kind: 'all', items: [equals('3'), { kind: 'not', item: equals('3.0') }] };
+            expect(seedOfExpr(expr).properties.get('k')).toEqual(possible('in', quoted('3')));
+        });
+    });
+
     describe('dates', () => {
         const day = { date: '2026-12-01' };
         const nine = { date: '2026-12-01', time: '09:00' };
@@ -353,6 +382,7 @@ describe('seedOfFilter', () => {
             expect(seedOfFilter(and(cond('tag', 'only', ['a']), cond('tag', 'excludes', ['A']))).tags).toMatchObject(none);
             expect(seedOfFilter(and(cond('tag', 'only', ['a']), cond('tag', 'only', ['a', 'b']))).tags).toMatchObject(none);
             expect(seedOfFilter(and(cond('tag', 'only', ['a', 'b']), cond('tag', 'only', ['B', 'A']))).tags).toMatchObject({ required: ['a', 'b'] });
+            expect(seedOfFilter(and(cond('tag', 'only', ['a', '123']))).tags).toEqual({ clauses: [[]], exactly: null, required: [], offered: [] });
         });
 
         it('reads an "or" of tags into its clauses up to some, and any tags beyond them', () => {
@@ -417,14 +447,17 @@ describe('seedOfFilter', () => {
     describe('agrees with the filter', () => {
         /**
          * A field: what the calculation lets it hold, a task holding a probe
-         * of it, and the condition naming a value the calculation gives, so
-         * the engine says whether a task holding the probe holds that value.
+         * of it, and whether a task holds a value the calculation gives, as
+         * the engine says by the conditions naming the value.
          */
         interface Field<T> {
             possible(seed: FilterSeed): Possible<T>;
             task(probe: string): Task;
-            naming(value: T): FilterItem;
+            holds(task: Task, value: T, clock: Clock): boolean;
         }
+        type Clock = { startHour: number; now: Date };
+        /** Whether a task holds a value, as the condition naming it says. */
+        const named = <T>(naming: (value: T) => FilterItem) => (task: Task, value: T, clock: Clock) => evaluateFilter(task, and(naming(value)), clock);
         /**
          * Probes of a field under a filter. Where `exact` is false, the
          * calculation may let the field hold more than the filter does, as a
@@ -442,23 +475,29 @@ describe('seedOfFilter', () => {
                 const [date, time] = probe.split('T');
                 return makeTask(property === 'startDate' ? { startDate: date, startTime: time } : { endDate: date, endTime: time });
             },
-            naming: value => (value === null ? cond(property, 'isNotSet') : cond(property, 'equals', momentText(value))),
+            holds: named(value => (value === null ? cond(property, 'isNotSet') : cond(property, 'equals', momentText(value)))),
         });
         const propertyValue = (probe: string) => (probe.startsWith('[')
             ? { type: 'list' as const, items: probe.slice(1, -1).split(',').map(item => PropertyMatch.query(item.trim()) as never) }
             : PropertyMatch.query(probe));
 
         const fields = {
-            status: { possible: s => s.status, task: probe => makeTask({ statusChar: probe }), naming: v => cond('status', 'includes', [v]) } as Field<string>,
-            color: { possible: s => s.color, task: probe => makeTask(probe === '' ? {} : { color: probe }), naming: v => cond('color', 'includes', [v]) } as Field<string>,
-            note: { possible: s => s.note, task: probe => makeTask({ file: probe }), naming: v => cond('file', 'includes', [v]) } as Field<string>,
+            status: { possible: s => s.status, task: probe => makeTask({ statusChar: probe }), holds: named(v => cond('status', 'includes', [v])) } as Field<string>,
+            color: { possible: s => s.color, task: probe => makeTask(probe === '' ? {} : { color: probe }), holds: named(v => cond('color', 'includes', [v])) } as Field<string>,
+            note: { possible: s => s.note, task: probe => makeTask({ file: probe }), holds: named(v => cond('file', 'includes', [v])) } as Field<string>,
             property: {
                 possible: s => s.properties.get('k') ?? possible<never>('notIn'),
                 task: probe => {
                     const value = propertyValue(probe);
                     return makeTask(value.type === 'null' ? {} : { properties: { k: { key: 'k', value } } });
                 },
-                naming: v => prop('k', 'equals', v.value.type === 'list' ? '' : v.value.spelling),
+                // Unquoted, a number or a boolean names the text of its spelling too, which the number alone is not.
+                holds: (task, { value }, clock) => {
+                    const equals = (spelling: string) => evaluateFilter(task, and(prop('k', 'equals', spelling)), clock);
+                    if (value.type === 'list') return false;
+                    if (value.type !== 'number' && value.type !== 'boolean') return equals(value.spelling);
+                    return equals(value.spelling) && !equals(`"${value.spelling}"`);
+                },
             } as Field<Property>,
             start: dateField('startDate', 'start'),
             end: dateField('endDate', 'end'),
@@ -482,6 +521,10 @@ describe('seedOfFilter', () => {
                 { filter: and(prop('k', 'equals', 'Home'), prop('K', 'equals', 'home')), probes: ['home', 'HOME', 'work', '', '"home"', '[home, x]', '[x, y]'] },
                 { filter: or(prop('k', 'equals', '3'), prop('k', 'equals', '"3"')), probes: ['3', '3.0', '"3"', '4', '', '[3]', '["3", 4]'] },
                 { filter: and(prop('k', 'equals', '"3"')), probes: ['3', '"3"', '4', '[3]'] },
+                { filter: or(prop('k', 'equals', '3'), prop('k', 'equals', '3.0')), probes: ['3', '3.0', '"3"', '"3.0"', '"3.00"', '4', '', '["3.0"]'] },
+                { filter: and(or(prop('k', 'equals', '3'), prop('k', 'equals', '3.0')), prop('k', 'equals', '"3.0"')), probes: ['3', '3.0', '"3"', '"3.0"', '4', ''] },
+                { filter: and(prop('k', 'equals', '3'), prop('k', 'equals', '3.0')), probes: ['3', '3.0', '"3"', '"3.0"', '4', ''] },
+                { filter: or(prop('k', 'equals', 'true'), and(prop('k', 'equals', 'TRUE'), prop('k', 'equals', '"True"'))), probes: ['true', 'True', '"true"', '"TRUE"', 'false', ''] },
                 {
                     filter: and(cond('status', 'includes', [' ']), prop('k', 'equals', '3'), { property: 'property', operator: 'notContains', key: 'k', value: '4' }),
                     probes: ['3', '3.0', '"3"', '4', '', '[3, 5]', '[3, 4]'],
@@ -513,16 +556,16 @@ describe('seedOfFilter', () => {
                     const p = field.possible(seedOfFilter(filter, ctx));
                     for (const probe of probes) {
                         const task = field.task(probe);
-                        const listed = p.values.some(v => evaluateFilter(task, and(field.naming(v)), clock));
+                        const listed = p.values.some(v => field.holds(task, v, clock));
                         const shown = evaluateFilter(task, filter, clock);
                         const held = (p.kind === 'in') === listed;
                         // A task the filter shows holds a value the calculation lets the field hold.
                         if (shown) expect({ filter, probe, held }).toEqual({ filter, probe, held: true });
                         if (exact !== false) expect({ filter, probe, shown }).toEqual({ filter, probe, shown: held });
                     }
-                    // A task made with the one value, where it is given (an end's time is not without a start's), is shown.
+                    // A task made of what the calculation gives, where it holds a value of the field (an end's time is not given without a start's), is shown.
                     const task = made(filter, ctx);
-                    if (p.kind === 'in' && p.values.length === 1 && evaluateFilter(task, and(field.naming(p.values[0])), clock)) {
+                    if (p.kind === 'in' && p.values.some(v => field.holds(task, v, clock))) {
                         expect(evaluateFilter(task, filter, clock)).toBe(true);
                     }
                 }
@@ -544,6 +587,7 @@ describe('seedOfFilter', () => {
                 { filter: and(cond('tag', 'only', ['a/b']), cond('tag', 'includes', ['a'])), probes: [['a/b'], ['a/b', 'a'], ['a'], ['A/B'], []] },
                 { filter: and(cond('tag', 'only', ['a', 'b']), cond('tag', 'includes', ['c'])), probes: [['a', 'b'], ['a', 'b', 'c'], ['c']] },
                 { filter: and(cond('tag', 'only', ['a', 'b']), cond('tag', 'excludes', ['c'])), probes: [['a', 'b'], ['b', 'A'], ['a'], ['a', 'b', 'c'], ['a', 'b', 'd']] },
+                { filter: and(cond('tag', 'only', ['a', '123'])), probes: [['a'], ['a', 'b'], []] },
                 { filter: or(cond('tag', 'only', ['a', 'b']), and(cond('tag', 'includes', ['a']), cond('tag', 'includes', ['c']))), probes: [['a', 'b'], ['a', 'c'], ['a', 'b', 'x'], ['b']], exact: false },
             ];
             for (const { filter, probes, exact } of tagCases) {
