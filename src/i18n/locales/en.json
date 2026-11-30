@@ -998,6 +998,7 @@
   },
   "kanban": {
     "other": "Other",
+    "createTask": "Create a task with this column's conditions",
     "sort": "Sort",
     "hideColumn": "Hide column",
     "showColumnNamed": "Show column {{name}}",

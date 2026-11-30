@@ -8,6 +8,9 @@
 import type { BoardColumn, BoardColumnLook, BoardConfig, BoardField, TaskViewerSettings, TopRightConfig } from '../../types';
 import { allOf, type FilterState } from '../filter/FilterTypes';
 import type { ListQuery } from '../filter/PinnedListQuery';
+import { laySeeds, seedOfFilter, type FilterSeed } from '../filter/FilterSeed';
+import type { DraftWants } from '../data/TaskDraft';
+import type { WindowContext } from '../../utils/DayWindow';
 import { boardFieldDef } from './BoardFields';
 
 /** How many of the field's first values a board stored by no one makes columns of. */
@@ -22,6 +25,8 @@ export interface BoardLane {
     /** The column as one text, unique on its board: the key of its page and its scroll. */
     key: string;
     look: BoardColumnLook;
+    /** The column's condition alone: the tasks of its value, or for the other column of no column's value. */
+    condition: FilterState;
     /** The board's filter and the column's condition, in the column's order. */
     query: ListQuery;
 }
@@ -93,15 +98,36 @@ export function boardLanes(board: BoardConfig, filter: FilterState | undefined):
         if (column.hidden) continue;
         const id: BoardLaneId = { kind: 'value', value: column.value };
         const condition: FilterState = { filters: [def.condition('includes', [column.value])], logic: 'and' };
-        lanes.push({ id, key: laneKey(id), look: column, query: ask(condition, column) });
+        lanes.push({ id, key: laneKey(id), look: column, condition, query: ask(condition, column) });
     }
     if (!board.other.hidden) {
         const id: BoardLaneId = { kind: 'other' };
         // With no column, the condition names no value and constrains nothing.
         const condition: FilterState = { filters: [def.condition('excludes', board.columns.map(c => c.value))], logic: 'and' };
-        lanes.push({ id, key: laneKey(id), look: board.other, query: ask(condition, board.other) });
+        lanes.push({ id, key: laneKey(id), look: board.other, condition, query: ask(condition, board.other) });
     }
     return lanes;
+}
+
+/** What a task made in a column opens with, as a list's "+" makes one (`createToMeet`). */
+export interface LaneDraft {
+    seed: FilterSeed;
+    wants: DraftWants | undefined;
+}
+
+/**
+ * A task made in the column of `lane` under the board's `filter`: its fields
+ * may hold what the filter lets them, the column's condition laid over it
+ * (`laySeeds`), so the column's value is taken where the filter names
+ * another, and the other column, which names none, takes the filter's. It is
+ * warned of while it does not meet the filter alone: a task given another
+ * column's value shows on the board, in that column.
+ */
+export function laneDraft(lane: BoardLane, filter: FilterState | undefined, ctx: WindowContext): LaneDraft {
+    return {
+        seed: laySeeds(seedOfFilter(filter, ctx), seedOfFilter(lane.condition, ctx), ctx),
+        wants: filter && { filter, from: 'kanban' },
+    };
 }
 
 /** What a card of `board` says at its top right: its value's name when the board names them, else nothing. */

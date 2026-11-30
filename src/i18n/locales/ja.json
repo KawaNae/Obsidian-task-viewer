@@ -998,6 +998,7 @@
   },
   "kanban": {
     "other": "その他",
+    "createTask": "この列の条件でタスクを作成",
     "sort": "並べ替え",
     "hideColumn": "列を非表示",
     "showColumnNamed": "列 {{name}} を表示",

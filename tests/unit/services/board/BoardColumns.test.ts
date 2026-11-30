@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { DEFAULT_SETTINGS, type BoardConfig, type StatusDefinition, type TaskViewerSettings } from '../../../../src/types';
-import { boardChoices, boardLanes, boardTopRight, laneKey, resolveBoard, withColumnAt, withLook, withoutColumn, withValueName } from '../../../../src/services/board/BoardColumns';
+import { boardChoices, boardLanes, boardTopRight, laneDraft, laneKey, resolveBoard, withColumnAt, withLook, withoutColumn, withValueName } from '../../../../src/services/board/BoardColumns';
+import { decidedSeed } from '../../../../src/services/filter/FilterSeed';
 import { composeTopRight, topRightText } from '../../../../src/views/taskcard/TopRightFieldResolver';
 import { NO_TASK_LOOKUP, toDisplayTask } from '../../../../src/services/display/DisplayTaskConverter';
 import { boardFieldDef } from '../../../../src/services/board/BoardFields';
@@ -107,6 +108,50 @@ describe('boardLanes', () => {
 
     it('a value made a column takes its tasks from the other column', () => {
         expect(split(withColumnAt(board([' ']), { value: '?' }, 1))).toEqual({ 'value: ': ['todo'], 'value:?': ['asked'], other: ['doing', 'done'] });
+    });
+});
+
+describe('laneDraft', () => {
+    /** A clock at noon of 2026-12-01, the day starting at midnight. */
+    const CTX = { weekStartDay: 1 as const, startHour: 0, now: new Date(2026, 11, 1, 12, 0) };
+    const b = board([' ', '/', 'x']);
+    const lane = (key: string, filter?: FilterState) => {
+        const found = boardLanes(b, filter).find(l => l.key === key);
+        if (!found) throw new Error(`no column ${key}`);
+        return laneDraft(found, filter, CTX);
+    };
+    const opened = (key: string, filter?: FilterState) => decidedSeed(lane(key, filter).seed);
+    const and = (...filters: FilterState['filters']): FilterState => ({ filters, logic: 'and' });
+
+    it("gives a task made in a value's column that value", () => {
+        expect(opened('value:/')).toEqual({ seed: { statusChar: '/' }, given: {}, notePath: null });
+    });
+
+    it("gives the column's value where the board's filter names another, or keeps it out", () => {
+        expect(opened('value:/', and(cond('status', 'includes', ['x'])))).toMatchObject({ seed: { statusChar: '/' } });
+        expect(opened('value:/', and(cond('status', 'excludes', ['/'])))).toMatchObject({ seed: { statusChar: '/' } });
+    });
+
+    it("gives the values the board's filter names one of, beside the column's", () => {
+        const filter = and(cond('tag', 'includes', ['work']), cond('color', 'includes', ['red']), cond('file', 'includes', ['Projects/A.md']));
+        expect(opened('value:x', filter)).toEqual({ seed: { statusChar: 'x' }, given: { color: 'red', tags: ['work'] }, notePath: 'Projects/A.md' });
+    });
+
+    it('gives a task made in the other column no status of a column, the filter\'s values given', () => {
+        expect(opened('other')).toEqual({ seed: {}, given: {}, notePath: null });
+        expect(opened('other', and(cond('status', 'includes', ['/']), cond('tag', 'includes', ['work'])))).toEqual({ seed: {}, given: { tags: ['work'] }, notePath: null });
+    });
+
+    it('gives a task made in the other column the status the filter names, where no column has it', () => {
+        expect(opened('other', and(cond('status', 'includes', ['?'])))).toMatchObject({ seed: { statusChar: '?' } });
+        expect(opened('other', and(cond('status', 'includes', ['x', '?'])))).toMatchObject({ seed: { statusChar: '?' } });
+    });
+
+    it("warns of a task that does not meet the board's filter, from Kanban; of none with no filter", () => {
+        const filter = and(cond('tag', 'includes', ['work']));
+        expect(lane('value:/', filter).wants).toEqual({ filter, from: 'kanban' });
+        expect(lane('other', filter).wants).toEqual({ filter, from: 'kanban' });
+        expect(lane('value:/').wants).toBeUndefined();
     });
 });
 
