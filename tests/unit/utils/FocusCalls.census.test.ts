@@ -152,8 +152,8 @@ const PLACES: Array<{ file: string; line: string; why: string }> = [
     },
     {
         file: 'views/board/BoardColumnsModal.ts',
-        line: 'if (focusKey) body.querySelector<HTMLElement>(`[data-focus-key="${CSS.escape(focusKey)}"]`)?.focus();',
-        why: 'the column settings\' rows drawn anew after a change: the checkbox or the eye the focus was on takes it again, which raises no keyboard',
+        line: 'if (focusKey) (body.querySelector<HTMLElement>(`[data-focus-key="${CSS.escape(focusKey)}"]`) ?? this.overlay.getPanel())?.focus({ preventScroll: true });',
+        why: 'the column settings\' rows drawn anew: the checkbox or the eye the focus was on takes it again, or the panel when its row is gone, neither of which raises a keyboard',
     },
     {
         file: 'views/sharedUI/NativePicker.ts',

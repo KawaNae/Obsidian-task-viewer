@@ -129,7 +129,10 @@ export class BoardColumnsModal {
         show.addEventListener('change', () => this.write(withValueName(this.host.board(), show.checked)), { signal: rows.signal });
         valueName.createSpan({ text: t('kanban.showValueName') });
 
-        if (focusKey) body.querySelector<HTMLElement>(`[data-focus-key="${CSS.escape(focusKey)}"]`)?.focus();
+        // A control gone with its row (the column of a value the settings no
+        // longer name, taken out) leaves the focus on the panel, where an
+        // overlay puts it when what it names is not there.
+        if (focusKey) (body.querySelector<HTMLElement>(`[data-focus-key="${CSS.escape(focusKey)}"]`) ?? this.overlay.getPanel())?.focus({ preventScroll: true });
     }
 
     /** A column's handle, dragged among the columns' rows; a value that is no column keeps the handle's room. */
