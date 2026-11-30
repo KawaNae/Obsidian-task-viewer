@@ -66,7 +66,6 @@ body.is-phone .kanban-board__column {
     padding: 6px;
     display: flex;
     flex-direction: column;
-    gap: var(--task-card-gap);
 }
 
 /* Column header buttons */
@@ -98,7 +97,8 @@ body.is-phone .kanban-board__column {
     color: var(--tv-text-accent);
 }
 
-/* Task cards in a column */
+/* Task cards in a column, apart by their own margin as in a list: a gap
+   would stand between the last card and the bottom room's spacer too. */
 .kanban-board__column-body .task-card {
     position: relative;
     top: auto;
@@ -107,7 +107,6 @@ body.is-phone .kanban-board__column {
     height: auto;
     min-height: auto;
     transform: none;
-    margin-bottom: 0;
     flex-shrink: 0;
     container-type: inline-size;
 }
