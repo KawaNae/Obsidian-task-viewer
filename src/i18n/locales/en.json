@@ -956,10 +956,11 @@
     "other": "Other",
     "sort": "Sort",
     "hideColumn": "Hide column",
-    "showColumn": "Show column",
+    "showColumnNamed": "Show column {{name}}",
+    "hideColumnNamed": "Hide column {{name}}",
     "removeColumn": "Remove column",
     "columnSettings": "Column settings",
-    "moveColumn": "Drag to reorder",
+    "moveColumn": "Drag to reorder column {{name}}",
     "showValueName": "Show the value's name on cards"
   },
   "calendar": {

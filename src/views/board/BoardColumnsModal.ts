@@ -96,7 +96,8 @@ export class BoardColumnsModal {
         for (const choice of choices) {
             const row = (choice.column ? columns : others).createDiv('board-columns__row');
             row.dataset.boardValue = choice.value;
-            this.drawHandle(row, columns, choice, rows.signal);
+            const name = def.name(choice.value, settings);
+            this.drawHandle(row, columns, choice, name, rows.signal);
             const label = row.createEl('label', { cls: 'board-columns__label' });
             const check = label.createEl('input', { type: 'checkbox', cls: 'board-columns__check' });
             check.checked = !!choice.column;
@@ -107,9 +108,9 @@ export class BoardColumnsModal {
                     ? withColumnAt(now, { value: choice.value }, now.columns.length)
                     : withoutColumn(now, choice.value));
             }, { signal: rows.signal });
-            label.createSpan({ cls: 'board-columns__name', text: def.name(choice.value, settings) });
+            label.createSpan({ cls: 'board-columns__name', text: name });
             // A value that is no column has nothing to hide.
-            if (choice.column) this.drawEye(row, { kind: 'value', value: choice.value }, !!choice.column.hidden, rows.signal);
+            if (choice.column) this.drawEye(row, { kind: 'value', value: choice.value }, name, !!choice.column.hidden, rows.signal);
         }
 
         body.createEl('hr', { cls: 'board-columns__rule' });
@@ -120,7 +121,7 @@ export class BoardColumnsModal {
         const otherLabel = other.createDiv('board-columns__label');
         otherLabel.createEl('input', { type: 'checkbox', cls: 'board-columns__check is-placeholder', attr: { tabindex: '-1', 'aria-hidden': 'true' } });
         otherLabel.createSpan({ cls: 'board-columns__name', text: t('kanban.other') });
-        this.drawEye(other, { kind: 'other' }, !!board.other.hidden, rows.signal);
+        this.drawEye(other, { kind: 'other' }, t('kanban.other'), !!board.other.hidden, rows.signal);
 
         const valueName = body.createEl('label', { cls: 'board-columns__value-name' });
         const show = valueName.createEl('input', { type: 'checkbox' });
@@ -136,7 +137,7 @@ export class BoardColumnsModal {
     }
 
     /** A column's handle, dragged among the columns' rows; a value that is no column keeps the handle's room. */
-    private drawHandle(row: HTMLElement, columns: HTMLElement, choice: BoardChoice, signal: AbortSignal): void {
+    private drawHandle(row: HTMLElement, columns: HTMLElement, choice: BoardChoice, name: string, signal: AbortSignal): void {
         const handle = row.createSpan('board-columns__handle');
         setIcon(handle, 'grip-vertical');
         const { column } = choice;
@@ -144,7 +145,7 @@ export class BoardColumnsModal {
             handle.addClass('is-placeholder');
             return;
         }
-        handle.setAttribute('aria-label', t('kanban.moveColumn'));
+        handle.setAttribute('aria-label', t('kanban.moveColumn', { name }));
         reorderByHandle(handle, row, columns, {
             from: columns.children.length - 1,
             moved: (_, to) => this.move(column.value, to),
@@ -159,12 +160,12 @@ export class BoardColumnsModal {
         if (column) this.write(withColumnAt(now, column, to));
     }
 
-    /** The eye of the column `id`: open while it shows, struck through while it is hidden; a press turns it. */
-    private drawEye(row: HTMLElement, id: BoardLaneId, hidden: boolean, signal: AbortSignal): void {
+    /** The eye of the column `id`, named `name`: open while it shows, struck through while it is hidden; a press turns it. */
+    private drawEye(row: HTMLElement, id: BoardLaneId, name: string, hidden: boolean, signal: AbortSignal): void {
         row.toggleClass('is-hidden', hidden);
         const eye = row.createEl('button', { cls: 'tv-icon-btn board-columns__eye' });
         setIcon(eye.createSpan(), hidden ? 'eye-off' : 'eye');
-        eye.setAttribute('aria-label', t(hidden ? 'kanban.showColumn' : 'kanban.hideColumn'));
+        eye.setAttribute('aria-label', t(hidden ? 'kanban.showColumnNamed' : 'kanban.hideColumnNamed', { name }));
         eye.dataset.focusKey = `eye:${laneKey(id)}`;
         eye.addEventListener('click', () => {
             const now = this.host.board();
