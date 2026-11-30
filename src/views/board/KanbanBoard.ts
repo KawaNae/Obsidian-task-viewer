@@ -12,7 +12,8 @@
  *
  * A card is moved to another column by the handle down its right edge
  * (`placeMoveHandle`), which writes the column's value to the task
- * (`listenForDrags`).
+ * (`listenForDrags`). A task is made in a column by the "+" of its header,
+ * as a list's "+" makes one (`createIn`).
  */
 
 import { setIcon } from 'obsidian';
@@ -23,7 +24,8 @@ import type { TaskReadService } from '../../services/data/TaskReadService';
 import type { FilterState } from '../../services/filter/FilterTypes';
 import { createEmptySortState, hasSortRules } from '../../services/sort/SortTypes';
 import { boardFieldDef } from '../../services/board/BoardFields';
-import { boardLanes, boardTopRight, withLook, withoutColumn, type BoardLane } from '../../services/board/BoardColumns';
+import { boardLanes, boardTopRight, laneDraft, withLook, withoutColumn, type BoardLane } from '../../services/board/BoardColumns';
+import { createToMeet } from '../sharedLogic/CreateToMeet';
 import type { TaskCardRenderer, TopRightSpec } from '../taskcard/TaskCardRenderer';
 import { SortMenuComponent } from '../customMenus/SortMenuComponent';
 import { TaskPagingController } from '../sharedUI/TaskPagingController';
@@ -73,6 +75,16 @@ export function placeMoveHandle(card: HTMLElement, task: Task): void {
     const handle = card.querySelector(`:scope > .${MOVE_HANDLE}`);
     if (task.isReadOnly) handle?.remove();
     else if (!handle) HandleRenderer.createMove(card, 'right');
+}
+
+/**
+ * A button of a column's header. The icon in a span: WebKit does not paint
+ * an SVG that is an immediate child of an inline-flex button.
+ */
+function headerButton(header: HTMLElement, icon: string): HTMLElement {
+    const btn = header.createEl('button', { cls: 'tv-icon-btn kanban-board__column-btn' });
+    setIcon(btn.createSpan(), icon);
+    return btn;
 }
 
 export class KanbanBoard {
@@ -191,15 +203,25 @@ export class KanbanBoard {
         const header = column.createDiv('kanban-board__column-header');
         header.createSpan({ cls: 'kanban-board__column-name', text: this.nameOf(board, lane) });
         header.createSpan({ cls: 'kanban-board__column-count', text: `(${count})` });
-        // The icon in a span: WebKit does not paint an SVG that is an
-        // immediate child of an inline-flex button.
-        const more = header.createEl('button', { cls: 'tv-icon-btn kanban-board__column-btn' });
-        setIcon(more.createSpan(), 'more-horizontal');
+        // The column's act on what it shows comes first, as a list's "+" does.
+        const create = headerButton(header, 'plus');
+        create.setAttribute('aria-label', t('kanban.createTask'));
+        create.addEventListener('click', () => this.createIn(lane));
+        const more = headerButton(header, 'more-horizontal');
         // The menu holds the column's sort, so its button says one is set, as a list's sort button does.
         if (lane.look.sortState && hasSortRules(lane.look.sortState)) more.addClass('is-sorted');
         more.addEventListener('click', (event) => this.showMenu(event, lane, more));
 
         return column.createDiv(BOARD_COLUMN_BODY_CLASS);
+    }
+
+    /**
+     * Open "Create new task" on a task of the column of `lane`, as a list's
+     * "+" opens one on what the list shows (`laneDraft`, `createToMeet`).
+     */
+    private createIn(lane: BoardLane): void {
+        const { seed, wants } = laneDraft(lane, this.host.filter(), this.deps.readService.windowContext());
+        createToMeet(this.deps.plugin, seed, wants);
     }
 
     private nameOf(board: BoardConfig, lane: BoardLane): string {
