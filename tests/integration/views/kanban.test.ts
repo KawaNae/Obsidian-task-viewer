@@ -463,6 +463,17 @@ describe("Kanban's column settings", () => {
         expect(r.columns[0].labels).toEqual(['', '']);
     });
 
+    it('keep the focus on their panel when the row it was on is gone', () => {
+        openView('kbs-gone', 'kanban-view', { filterState: TAGGED, board: board([' ', '~']) });
+        const reading = settingsRows('kbs-gone', `
+            const box = row('~').querySelector('.board-columns__check');
+            box.focus();
+            box.click();
+        `);
+        expect(reading.rows.map(r => r.value)).toEqual([' ', '/', 'x', '-', '?', null]);
+        expect(reading.focus).toBe('panel');
+    });
+
     it("show a status the settings' list gains while they are open, and a column hidden elsewhere meanwhile", () => {
         openView('kbs-live', 'kanban-view', { filterState: TAGGED });
         let reading: SettingsReading;
