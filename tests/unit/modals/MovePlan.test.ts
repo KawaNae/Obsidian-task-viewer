@@ -75,11 +75,11 @@ function placeIn(lines: readonly string[], heading?: string): MovePlace {
  * it put it). The plan reads the rows of the subtree as the draft holds
  * them (`RowDraft.byLine`).
  */
-function rig(lines: readonly string[], content: string) {
+function rig(lines: readonly string[], content: string, keys: ReadonlySet<MoveKey> | null = null) {
     const saved = FileParsePipeline.parse(FILE, [...lines], S, namesOutsideIndex(FILE)).tasks.find(task => task.content === content)!;
     const draft = RowDraft.of({ task: saved, lines }, S, '\t');
     const rows = () => draft.byLine();
-    let plan: MovePlan = MovePlans.start(rows());
+    let plan: MovePlan = MovePlans.start(rows(), keys);
     const take = (step: MoveStep): MoveUpdates | null => {
         if (step.updates) expect(draft.applyRows(step.updates)).toBeNull();
         plan = step.plan;
@@ -755,6 +755,39 @@ describe('a custom property spelled otherwise', () => {
         m.moved(placeIn(['## U', ''], 'U'));
         m.moved(placeIn(['## H', '- n:: 3', ''], 'H'));
         expect(m.children()).toEqual([]);
+    });
+});
+
+describe('a plan of some keys alone', () => {
+    it('makes rows of the keys it compares alone, and fills nothing of any other the place gives otherwise', () => {
+        const m = rig(HERE, 'Row', new Set<MoveKey>(['color', 'prop:team', 'tag:lost']));
+        m.moved(placeIn(THERE, 'There'));
+        expect(brief(m.shown().rows)).toEqual([['color', 'choice', 'current'], ['prop:team', 'choice', 'current'], ['tag:lost', 'fact', true]]);
+        expect(m.children()).toEqual(['- tv-color:: red', '- tags:: #lost', '- team:: a']);
+    });
+
+    it('fills no value of a key it does not compare where the row had none and the place gives one', () => {
+        const m = rig(HERE, 'Plain', new Set<MoveKey>(['prop:other']));
+        m.moved(placeIn(THERE, 'There'));
+        expect(m.shown().rows).toEqual([]);
+        expect(m.children()).toEqual([]);
+    });
+
+    it('takes a key out where the place it goes to gives the same, and writes it back where the next does not', () => {
+        const m = rig(HERE, 'Row', new Set<MoveKey>(['color']));
+        m.moved(placeIn(THERE, 'There'));
+        expect(m.children()).toEqual(['- tv-color:: red']);
+        m.moved(placeIn(['## Red', '- tv-color:: red', ''], 'Red'));
+        expect(m.children()).toEqual([]);
+        m.moved(placeIn(['## None', ''], 'None'));
+        expect(m.children()).toEqual(['- tv-color:: red']);
+    });
+
+    it('names the keys of the values a line inherits', () => {
+        expect([...MovePlans.keysOf({
+            startDate: '2026-12-01', due: '2026-12-02', color: 'red', mask: 'm',
+            tags: ['a'], properties: { team: { key: 'Team', value: { type: 'text', text: 'x', spelling: 'x' } } },
+        })]).toEqual(['startDate', 'due', 'color', 'mask', 'prop:team', 'tag:a']);
     });
 });
 

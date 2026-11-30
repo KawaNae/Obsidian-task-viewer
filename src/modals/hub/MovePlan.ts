@@ -170,6 +170,11 @@ type Written = Exclude<OwnSide<Value>, { kind: 'none' }>;
  */
 export interface MovePlan {
     readonly saved: MoveRows;
+    /**
+     * The keys the plan compares: no other key is a row, whatever the place
+     * gives, and the draft is filled with nothing of it. Null, every key.
+     */
+    readonly keys: ReadonlySet<MoveKey> | null;
     readonly place: MovePlace;
     /** The choice of each key the row made a row of; "current" before any. */
     readonly choices: ReadonlyMap<MoveKey, MoveChoice>;
@@ -212,17 +217,31 @@ const NO_VALUE: PropertyValue = { type: 'null', spelling: '' };
 const NOTHING_KEPT: ReadonlyMap<MoveKey, Held> = new Map();
 
 export const MovePlans = {
-    /** The plan of a move of `saved`, the rows of the subtree as the disk holds them, which stands where it is: no key is a row. */
-    start(saved: MoveRows): MovePlan {
+    /**
+     * The plan of a move of `saved`, the rows of the subtree as the disk
+     * holds them, which stands where it is: no key is a row. Of `keys`
+     * alone, where they are named (`keysOf`); of every key, where not.
+     */
+    start(saved: MoveRows, keys: ReadonlySet<MoveKey> | null = null): MovePlan {
         const row = rowOf(saved);
         return {
             saved,
+            keys,
             place: { inheritance: { inherits: row.cascadeContext ?? {}, inheritedFrom: row.inheritedFrom } },
             choices: new Map(),
             kept: new Map(),
             lines: new Map(),
             seen: saved,
         };
+    },
+
+    /** The keys of the values `inherits` holds: those a plan compares where it is to keep no other (`start`). */
+    keysOf(inherits: Inheritance['inherits']): ReadonlySet<MoveKey> {
+        const keys = new Set<MoveKey>();
+        for (const key of [...DATES, ...STYLES]) if (inherits[key] !== undefined) keys.add(key);
+        for (const folded of Object.keys(inherits.properties ?? {})) keys.add(`prop:${folded}`);
+        for (const tag of inherits.tags ?? []) keys.add(`tag:${tag}`);
+        return keys;
     },
 
     /**
@@ -240,7 +259,7 @@ export const MovePlans = {
     /** The row's rows at the plan's place, as the draft's rows `draft` hold the keys. */
     shown(plan: MovePlan, draft: MoveRows): MoveShown {
         const row = rowOf(draft);
-        const rows = [...outcomes(rowOf(plan.saved), plan.place).values()].flatMap(out => shownOf(plan, row, out) ?? []);
+        const rows = [...outcomes(rowOf(plan.saved), plan.place, plan.keys).values()].flatMap(out => shownOf(plan, row, out) ?? []);
         const allChosen = {
             current: MovePlans.chooseAll(plan, draft, 'current').updates === null,
             destination: MovePlans.chooseAll(plan, draft, 'destination').updates === null,
@@ -272,7 +291,7 @@ export const MovePlans = {
         let choices: Map<MoveKey, MoveChoice> | null = null;
         let kept: Map<number, ReadonlyMap<MoveKey, Held>> | null = null;
         const lines = new Map(plan.lines);
-        for (const [at, outs] of subtreeOutcomes(plan.saved, plan.place)) {
+        for (const [at, outs] of subtreeOutcomes(plan, plan.place)) {
             const now = draft.get(at);
             const was = plan.seen.get(at) ?? plan.saved.get(at);
             if (!now || !was) continue;
@@ -305,8 +324,8 @@ export const MovePlans = {
      */
     moved(plan: MovePlan, draft: MoveRows, place: MovePlace): MoveStep {
         const read = MovePlans.drafted(plan, draft);
-        const was = subtreeOutcomes(read.saved, read.place);
-        const now = subtreeOutcomes(read.saved, place);
+        const was = subtreeOutcomes(read, read.place);
+        const now = subtreeOutcomes(read, place);
         const choices = new Map(read.choices);
         const kept = new Map(read.kept);
         const chosen = now.get(ROW) ?? new Map<MoveKey, Outcome>();
@@ -346,7 +365,7 @@ export const MovePlans = {
      */
     choose(plan: MovePlan, draft: MoveRows, key: MoveKey, choice: MoveChoice): MoveStep {
         const read = MovePlans.drafted(plan, draft);
-        const outs = subtreeOutcomes(read.saved, read.place);
+        const outs = subtreeOutcomes(read, read.place);
         if (!outs.get(ROW)?.has(key)) return { plan: read, updates: null };
         return chosen(read, draft, outs, [key], choice);
     },
@@ -354,7 +373,7 @@ export const MovePlans = {
     /** Every row of the row set to `choice` for the subtree: "current" writes each remembered value (the tags put back); "destination" takes each own value out (the tags written taken out). */
     chooseAll(plan: MovePlan, draft: MoveRows, choice: MoveChoice): MoveStep {
         const read = MovePlans.drafted(plan, draft);
-        const outs = subtreeOutcomes(read.saved, read.place);
+        const outs = subtreeOutcomes(read, read.place);
         return chosen(read, draft, outs, [...(outs.get(ROW)?.keys() ?? [])], choice);
     },
 };
@@ -460,15 +479,26 @@ function rowOf(rows: MoveRows): Task {
     return row;
 }
 
-/** The keys that are rows of each saved row of the subtree where `place` is. */
-function subtreeOutcomes(saved: MoveRows, place: MovePlace): Outcomes {
+/** The keys that are rows of each saved row of the plan's subtree where `place` is, of the keys it compares. */
+function subtreeOutcomes(plan: Pick<MovePlan, 'saved' | 'keys'>, place: MovePlace): Outcomes {
     const found: Outcomes = new Map();
-    for (const [at, task] of saved) found.set(at, outcomes(task, place));
+    for (const [at, task] of plan.saved) found.set(at, outcomes(task, place, plan.keys));
     return found;
 }
 
-/** The keys that are rows of `saved` where `place` is, in the order the rows stand: dates, styles, custom properties, tags. */
-function outcomes(saved: Task, place: MovePlace): Map<MoveKey, Outcome> {
+/**
+ * The keys that are rows of `saved` where `place` is, in the order the rows
+ * stand: dates, styles, custom properties, tags. Of `keys` alone, where
+ * they are named.
+ */
+function outcomes(saved: Task, place: MovePlace, keys: ReadonlySet<MoveKey> | null): Map<MoveKey, Outcome> {
+    const found = new Map<MoveKey, Outcome>();
+    for (const [key, out] of allOutcomes(saved, place)) if (!keys || keys.has(key)) found.set(key, out);
+    return found;
+}
+
+/** The keys that are rows of `saved` where `place` is, whichever the plan compares. */
+function allOutcomes(saved: Task, place: MovePlace): Map<MoveKey, Outcome> {
     const found = new Map<MoveKey, Outcome>();
     const there = withPlace(saved, { file: saved.file, ...place.inheritance });
     for (const key of DATES) {

@@ -18,7 +18,7 @@ import { RowPlace } from './RowPlace';
 import { DraftHost } from './DraftHost';
 import type { HubForm, HubPlace, PlaceMaker, PanelHost } from './HubHost';
 import type { CreatePlace, CreatePlaces } from '../../services/data/CreatePlaces';
-import type { DraftSeed } from '../../services/data/TaskDraft';
+import type { DraftGiven, DraftSeed } from '../../services/data/TaskDraft';
 import { indentUnit } from '../../utils/ObsidianConfig';
 import type { DestinationAsk, NotePlaces } from '../../services/data/NotePlaces';
 import { NoteName } from '../../services/data/NoteName';
@@ -257,9 +257,10 @@ export class TaskHubPanel {
         place: CreatePlace | null,
         seed: DraftSeed,
         deps: TaskHubDeps & DraftPlaceDeps,
+        opening: DraftOpening = {},
     ): Promise<void> {
         const source = hubSource(app, () => host.seat());
-        const { host, fields } = draftHostOf(app, place, seed, { ...deps, settings: () => deps.plugin.settings, source: source.link });
+        const { host, fields } = draftHostOf(app, place, seed, { ...deps, settings: () => deps.plugin.settings, source: source.link }, opening);
         const makePlace: PlaceMaker = fields
             ? (parent) => new PlacePane(app, parent, fields)
             : (parent) => new PlaceShown(parent, () => host.shown(), { why: t('modal.newTask.childFixed') });
@@ -489,6 +490,12 @@ export interface DraftPlaceDeps {
     notePlaces: Pick<NotePlaces, 'readPlace' | 'readPlaceAt'>;
 }
 
+/** What the hub on a task not written yet opens with besides its seed and its place. */
+export interface DraftOpening {
+    /** Values the place may give already: written where it does not, as a move fills its draft (`DraftHost`). */
+    given?: DraftGiven;
+}
+
 /**
  * The host of the hub on a task not written yet in `place` (`DraftHost`),
  * and, in a note or in none, what its place fields open on and whom they
@@ -503,6 +510,7 @@ export function draftHostOf(
     place: CreatePlace | null,
     seed: DraftSeed,
     deps: DraftPlaceDeps & { settings: () => TaskViewerSettings; source?: RowSourceLink },
+    opening: DraftOpening = {},
 ): { host: DraftHost; fields: PlacePaneOptions | null } {
     const newFolder = () => NoteName.defaultFolder(app, '');
     const opened = place ?? undefined;
@@ -513,7 +521,7 @@ export function draftHostOf(
         settings: deps.settings,
         indentUnit: () => indentUnit(app),
         ...(deps.source && { source: deps.source }),
-    });
+    }, opening.given ?? null);
     const initial: DestinationAsk | null = place === null
         ? { note: { text: '', picked: null }, heading: deps.settings().taskHeading }
         : place.kind === 'note' ? deps.places.askOf(place) : null;

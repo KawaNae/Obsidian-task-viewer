@@ -42,6 +42,12 @@ export interface DraftSeed {
  */
 export type DraftGiven = NonNullable<Task['cascadeContext']>;
 
+/** What a draft is opened with besides its seed and its place. */
+export interface DraftOptions {
+    /** Values the place the draft is put in may give already: written where it does not. */
+    given?: DraftGiven;
+}
+
 /**
  * The seed's values as a field's change of a task that has none
  * (`RowDraft.apply` of a blank draft): each value given, and its own tags

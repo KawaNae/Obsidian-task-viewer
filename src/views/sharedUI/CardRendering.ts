@@ -1,7 +1,7 @@
 import type { App, Component, HoverParent } from 'obsidian';
 import type { Task } from '../../types';
 import type { CreatePlace } from '../../services/data/CreatePlaces';
-import type { DraftSeed } from '../../services/data/TaskDraft';
+import type { DraftOptions, DraftSeed } from '../../services/data/TaskDraft';
 import type { PluginContext } from '../../PluginContext';
 import type { TimerHost } from '../../timer/TimerWidget';
 import { TaskCardRenderer } from '../taskcard/TaskCardRenderer';
@@ -87,7 +87,7 @@ export function createCardRendering(deps: CardRenderingDeps): CardRendering {
 export interface TaskHubOpenerHandle {
     open: TaskHubOpener;
     /** Open the hub on a task not written yet (`TaskHubPanel.openDraftHub`), its card drawn by the same renderer. */
-    openDraft(place: CreatePlace | null, seed: DraftSeed): void;
+    openDraft(place: CreatePlace | null, seed: DraftSeed, options?: DraftOptions): void;
     /** The renderer, menu and hub, made with the first open; null before it. */
     readonly cards: CardRendering | null;
 }
@@ -129,7 +129,7 @@ export function createTaskHubOpener(deps: {
         made().openTaskHub(task, options);
     };
 
-    const openDraft = (place: CreatePlace | null, seed: DraftSeed): void => {
+    const openDraft = (place: CreatePlace | null, seed: DraftSeed, options: DraftOptions = {}): void => {
         const { plugin } = deps;
         void TaskHubPanel.openDraftHub(deps.app, place, seed, {
             taskRenderer: made().taskRenderer,
@@ -138,6 +138,8 @@ export function createTaskHubOpener(deps: {
             plugin,
             places: plugin.getCreatePlaces(),
             notePlaces: plugin.getNotePlaces(),
+        }, {
+            ...(options.given && { given: options.given }),
         });
     };
 
