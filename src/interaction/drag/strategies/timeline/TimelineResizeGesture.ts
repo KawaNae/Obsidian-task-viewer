@@ -1,5 +1,5 @@
 import { BaseDragStrategy } from '../BaseDragStrategy';
-import type { DragContext } from '../../DragStrategy';
+import type { DateDragContext } from '../../DragStrategy';
 import type { Task } from '../../../../types';
 import { DateUtils } from '../../../../utils/DateUtils';
 import { instantText, visualDayAt } from '../../../../utils/DayWindow';
@@ -26,7 +26,7 @@ export class TimelineResizeGesture extends BaseDragStrategy {
     private initialHeight: number = 0;
     private initialBottom: number = 0;
 
-    onDown(e: PointerEvent, task: Task, el: HTMLElement, context: DragContext): void {
+    onDown(e: PointerEvent, task: Task, el: HTMLElement, context: DateDragContext): void {
         this.dragTask = task;
         this.dragEl = el;
         this.currentContext = context;
@@ -66,7 +66,7 @@ export class TimelineResizeGesture extends BaseDragStrategy {
         el.addClass('is-dragging');
     }
 
-    onMove(e: PointerEvent, _context: DragContext): void {
+    onMove(e: PointerEvent, _context: DateDragContext): void {
         if (!this.dragTask || !this.dragEl) return;
         const deltaX = e.clientX - this.initialX;
         const deltaY = e.clientY - this.initialY;
@@ -74,7 +74,7 @@ export class TimelineResizeGesture extends BaseDragStrategy {
         this.processResize(e.clientX, e.clientY);
     }
 
-    async onUp(_e: PointerEvent, context: DragContext): Promise<void> {
+    async onUp(_e: PointerEvent, context: DateDragContext): Promise<void> {
         if (!this.dragTask || !this.dragEl) return;
         this.clearHighlight();
 
@@ -143,7 +143,7 @@ export class TimelineResizeGesture extends BaseDragStrategy {
         return { logicalTop: newTop, logicalHeight: clampedHeight };
     }
 
-    private async finishResize(context: DragContext): Promise<void> {
+    private async finishResize(context: DateDragContext): Promise<void> {
         if (!this.dragTask || !this.dragEl || !this.currentDayDate) {
             this.cleanup();
             return;

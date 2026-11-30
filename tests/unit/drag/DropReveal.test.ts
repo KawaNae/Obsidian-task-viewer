@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DropReveal } from '../../../src/interaction/drag/DropReveal';
 import { BaseDragStrategy } from '../../../src/interaction/drag/strategies/BaseDragStrategy';
-import type { DragContext } from '../../../src/interaction/drag/DragStrategy';
+import type { DateDragContext } from '../../../src/interaction/drag/DragStrategy';
 import type { DragPlan } from '../../../src/interaction/drag/DragPlan';
 import type { Task } from '../../../src/types';
 import { makeTask as baseMakeTask } from '../helpers/makeTask';
@@ -126,7 +126,7 @@ class OrderProbeStrategy extends BaseDragStrategy {
     onMove(): void { /* unused */ }
     async onUp(): Promise<void> { /* unused */ }
 
-    async run(context: DragContext, plan: DragPlan | null, elements: HTMLElement[]): Promise<void> {
+    async run(context: DateDragContext, plan: DragPlan | null, elements: HTMLElement[]): Promise<void> {
         await this.commitAndReveal({
             context,
             plan,
@@ -141,7 +141,7 @@ class OrderProbeStrategy extends BaseDragStrategy {
     }
 }
 
-function makeContext(log: string[], onUpdate?: () => void, written = true): DragContext {
+function makeContext(log: string[], onUpdate?: () => void, written = true): DateDragContext {
     return {
         plugin: { settings: { startHour: 5 } },
         index: { getTask: () => undefined },
@@ -154,7 +154,7 @@ function makeContext(log: string[], onUpdate?: () => void, written = true): Drag
             },
         },
         onTaskClick: () => log.push('restoreSelection'),
-    } as unknown as DragContext;
+    } as unknown as DateDragContext;
 }
 
 describe('BaseDragStrategy.commitAndReveal', () => {

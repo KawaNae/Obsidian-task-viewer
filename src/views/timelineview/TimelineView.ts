@@ -4,6 +4,8 @@ import type { TaskCardRenderer } from '../taskcard/TaskCardRenderer';
 import { createCardRendering } from '../sharedUI/CardRendering';
 import { findOldestOverdueDate } from '../../services/display/OverdueTaskFinder';
 import { DragHandler } from '../../interaction/drag/DragHandler';
+import { DateDragRouter } from '../../interaction/drag/DateDragRouter';
+import type { DateDragContext } from '../../interaction/drag/DragStrategy';
 import type { MenuHandler } from '../../interaction/menu/MenuHandler';
 
 import type { TaskReadService } from '../../services/data/TaskReadService';
@@ -58,7 +60,7 @@ export class TimelineView extends TaskViewerView<TimelineConfig, TimelineTransie
     private readonly index: IndexReads;
     private operations: Operations;
     private taskRenderer: TaskCardRenderer;
-    private dragHandler: DragHandler;
+    private dragHandler: DragHandler<DateDragContext>;
     private menuHandler: MenuHandler;
     private handleManager: HandleManager;
     private selectionController!: SelectionController;
@@ -252,20 +254,24 @@ export class TimelineView extends TaskViewerView<TimelineConfig, TimelineTransie
         );
         this.moonRenderer = new MoonPhaseRenderer();
 
-        // Initialize DragHandler with selection callback, move callback, and the window drawn
-        this.dragHandler = new DragHandler(this.container, this.operations, this.plugin,
-            this.selectionController,
-            (taskId: string) => {
+        // The drag over the days: the selection, the window drawn and the zoom.
+        const dragContext: DateDragContext = {
+            container: this.container,
+            index: this.index,
+            operations: this.operations,
+            plugin: this.plugin,
+            onTaskClick: (taskId: string) => {
                 // Store base task id so split segments all share one selection and
                 // the selection survives a drag-move that regenerates segment ids.
                 const segInfo = parseSegmentId(taskId);
                 const baseId = segInfo?.baseId ?? taskId;
                 this.handleManager.selectTask(baseId);
             },
-            () => this.window().start,
-            () => windowEnd(this.window()),
-            () => this.zoom()
-        );
+            getViewStartDate: () => this.window().start,
+            getViewEndDate: () => windowEnd(this.window()),
+            getZoomLevel: () => this.zoom(),
+        };
+        this.dragHandler = new DragHandler(dragContext, (session) => new DateDragRouter(dragContext, session));
 
         // Background click → deselect、UI 経由 delete → deselect。両方 SelectionController に集約。
         // External-editor deletions are not tracked here by design — if that

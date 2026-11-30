@@ -1,5 +1,5 @@
 import { BaseDragStrategy } from '../BaseDragStrategy';
-import type { DragContext } from '../../DragStrategy';
+import type { DateDragContext } from '../../DragStrategy';
 import type { Task } from '../../../../types';
 import { DateUtils } from '../../../../utils/DateUtils';
 import { visualDayAt } from '../../../../utils/DayWindow';
@@ -44,7 +44,7 @@ export class TimelineMoveGesture extends BaseDragStrategy {
     private lastClientX: number = 0;
     private lastClientY: number = 0;
 
-    onDown(e: PointerEvent, task: Task, el: HTMLElement, context: DragContext): void {
+    onDown(e: PointerEvent, task: Task, el: HTMLElement, context: DateDragContext): void {
         this.dragTask = task;
         this.dragEl = el;
         this.currentContext = context;
@@ -122,7 +122,7 @@ export class TimelineMoveGesture extends BaseDragStrategy {
         el.addClass('is-dragging');
     }
 
-    onMove(e: PointerEvent, context: DragContext): void {
+    onMove(e: PointerEvent, context: DateDragContext): void {
         if (!this.dragTask || !this.dragEl) return;
         this.currentContext = context;
         this.lastClientX = e.clientX;
@@ -140,7 +140,7 @@ export class TimelineMoveGesture extends BaseDragStrategy {
         this.checkAutoScroll(e.clientY);
     }
 
-    async onUp(e: PointerEvent, context: DragContext): Promise<void> {
+    async onUp(e: PointerEvent, context: DateDragContext): Promise<void> {
         if (!this.dragTask || !this.dragEl) return;
 
         this.clearHighlight();
@@ -312,7 +312,7 @@ export class TimelineMoveGesture extends BaseDragStrategy {
         return plans;
     }
 
-    private async finishMove(context: DragContext): Promise<void> {
+    private async finishMove(context: DateDragContext): Promise<void> {
         if (!this.lastDragResult || !this.dragTask || !this.baseTask) {
             this.ghostRenderer?.clear();
             this.cleanup();
@@ -366,7 +366,7 @@ export class TimelineMoveGesture extends BaseDragStrategy {
      *    現行契約を崩す方が高くつく。旧位置フラッシュではなく「末尾セグメントが
      *    1 フレーム遅れて出る」という良性の欠落なので許容する（tv-lead 承認）。
      */
-    private applyCommittedGeometry(context: DragContext): void {
+    private applyCommittedGeometry(context: DateDragContext): void {
         if (!this.scrollContainer) return;
         const zoomLevel = context.getZoomLevel();
         const count = Math.min(this.hiddenElements.length, this.lastCandidates.length);
@@ -445,7 +445,7 @@ export class TimelineMoveGesture extends BaseDragStrategy {
         }
     }
 
-    private cleanupAndSelect(context: DragContext, taskId: string): void {
+    private cleanupAndSelect(context: DateDragContext, taskId: string): void {
         this.ghostRenderer?.clear();
         context.onTaskClick(taskId);
         this.cleanup();
