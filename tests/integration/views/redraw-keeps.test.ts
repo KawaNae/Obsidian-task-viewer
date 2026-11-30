@@ -152,7 +152,9 @@ describe('The toolbar\'s filter popover stays open while the view draws again', 
                 }
                 return JSON.stringify({ panels: panels.length, kept, filters: V(${JSON.stringify(name)}).getState().filterState?.filters?.length ?? 0 });
             })()`);
-            expect(after).toEqual({ panels: 1, kept: true, filters: 1 });
+            // One condition more than the view was opened with (Kanban's: its tag).
+            const opened = (stateFor(type).filterState as { filters?: unknown[] } | undefined)?.filters?.length ?? 0;
+            expect(after).toEqual({ panels: 1, kept: true, filters: opened + 1 });
         });
     }
 });
@@ -530,7 +532,8 @@ describe('The image export leaves the toolbar out', () => {
                 const painted = [toolbar, toolbar.parentElement];
                 for (const e of painted) e.style.setProperty('background', 'rgb(${TOOLBAR.join(',')})', 'important');
                 const strip = el.querySelector(${JSON.stringify(VIEW_BODY[type])}).createDiv();
-                strip.style.cssText = 'height: 20px; min-height: 20px; width: 100px; background: rgb(${CONTROL.join(',')});';
+                // Not shrunk away in a body that lays its children in a row past its width (Kanban's board).
+                strip.style.cssText = 'height: 20px; min-height: 20px; width: 100px; flex-shrink: 0; background: rgb(${CONTROL.join(',')});';
                 let path;
                 try {
                     path = (await P.exportService.exportOpenView(${JSON.stringify(type)}, { folder: ${JSON.stringify(FOLDER)}, filename: ${JSON.stringify(`${type}.png`)} })).path;
