@@ -94,6 +94,7 @@ export class KanbanView extends TaskViewerView<KanbanConfig, KanbanTransient> {
 
     protected openView(): void {
         this.contentEl.addClass('kanban-view');
+        this.board.listenForDrags(this.contentEl);
     }
 
     protected closeView(): void {

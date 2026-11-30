@@ -9,6 +9,10 @@
  * scrolls across. The board is made anew at each draw, the cards kept by
  * their key, so it reads its scroll before the host empties it
  * (`beforeEmpty`) and puts it back once drawn.
+ *
+ * A card is moved to another column by the handle down its right edge
+ * (`placeMoveHandle`), which writes the column's value to the task
+ * (`listenForDrags`).
  */
 
 import { setIcon } from 'obsidian';
@@ -27,7 +31,11 @@ import { PixelScrollRestorer } from '../sharedUI/PixelScrollRestorer';
 import { drawCardBatch, type CardBatchSpec } from '../sharedUI/CardBatch';
 import type { CardReconciler } from '../sharedUI/CardReconciler';
 import { HandleRenderer } from '../sharedUI/handles/HandleRenderer';
+import { DragHandler } from '../../interaction/drag/DragHandler';
+import type { BoardDragContext } from '../../interaction/drag/board/BoardDragContext';
+import { BoardDragRouter } from '../../interaction/drag/board/BoardDragRouter';
 import { BoardColumnsModal } from './BoardColumnsModal';
+import { BOARD_COLUMN_BODY_CLASS, BOARD_COLUMN_CLASS, markColumn } from './BoardColumnMark';
 
 /** What the board reads and draws with. */
 export interface BoardDeps {
@@ -78,6 +86,10 @@ export class KanbanBoard {
     private readonly boardScroll: PixelScrollRestorer;
     /** The scroll of each column shown, by its key. */
     private readonly columnScrolls = new Map<string, PixelScrollRestorer>();
+    /** The drag of a card to another column, once the board listens for it (`listenForDrags`). */
+    private drags: DragHandler<BoardDragContext> | null = null;
+    /** What is called once the board is drawn (`onDrawn`). */
+    private readonly drawnListeners = new Set<() => void>();
 
     constructor(
         private readonly deps: BoardDeps,
@@ -126,6 +138,13 @@ export class KanbanBoard {
         for (const scroll of this.columnScrolls.values()) scroll.restore();
         // The column settings, while open, show the board as it is drawn.
         this.columnSettings.redraw();
+        for (const listener of [...this.drawnListeners]) listener();
+    }
+
+    /** Call `listener` each time the board is drawn, until the function given back is called. */
+    onDrawn(listener: () => void): () => void {
+        this.drawnListeners.add(listener);
+        return () => this.drawnListeners.delete(listener);
     }
 
     /** Open the settings of the board's columns (`BoardColumnsModal`). */
@@ -133,8 +152,30 @@ export class KanbanBoard {
         this.columnSettings.open();
     }
 
-    /** Close the popovers and the dialog the board opened, and let go of the scroll's frames. */
+    /**
+     * Let a card of the board be dragged by its handle to another column,
+     * the pointer heard on `container`, the element the board is drawn in or
+     * one holding it, which outlasts the board's draws. Its drag is the
+     * board's alone (`BoardDragRouter`): a card in `container` that is not
+     * the board's is not grabbed.
+     */
+    listenForDrags(container: HTMLElement): void {
+        this.drags?.destroy();
+        const context: BoardDragContext = {
+            container,
+            index: this.deps.plugin.getIndex(),
+            operations: this.deps.plugin.getOperations(),
+            root: () => this.root,
+            onDrawn: (listener) => this.onDrawn(listener),
+            field: () => boardFieldDef(this.host.board().field),
+        };
+        this.drags = new DragHandler(context, (session) => new BoardDragRouter(context, session));
+    }
+
+    /** Close the popovers and the dialog the board opened, end a drag, and let go of the scroll's frames. */
     close(): void {
+        this.drags?.destroy();
+        this.drags = null;
         this.sortMenu.close();
         this.columnSettings.close();
         this.boardScroll.dispose();
@@ -144,9 +185,8 @@ export class KanbanBoard {
 
     /** The column of `lane`: its header, and its body, which is given back for the cards. */
     private drawColumn(root: HTMLElement, board: BoardConfig, lane: BoardLane, count: number): HTMLElement {
-        const column = root.createDiv('kanban-board__column');
-        if (lane.id.kind === 'value') column.dataset.boardValue = lane.id.value;
-        else column.dataset.boardOther = '';
+        const column = root.createDiv(BOARD_COLUMN_CLASS);
+        markColumn(column, lane.id);
 
         const header = column.createDiv('kanban-board__column-header');
         header.createSpan({ cls: 'kanban-board__column-name', text: this.nameOf(board, lane) });
@@ -159,7 +199,7 @@ export class KanbanBoard {
         if (lane.look.sortState && hasSortRules(lane.look.sortState)) more.addClass('is-sorted');
         more.addEventListener('click', (event) => this.showMenu(event, lane, more));
 
-        return column.createDiv('kanban-board__column-body');
+        return column.createDiv(BOARD_COLUMN_BODY_CLASS);
     }
 
     private nameOf(board: BoardConfig, lane: BoardLane): string {

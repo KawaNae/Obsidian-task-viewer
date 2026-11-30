@@ -7,7 +7,7 @@ import { makeTask } from '../../helpers/makeTask';
 
 /**
  * A board draws each card with the strip it is moved by, but a read-only
- * task's.
+ * task's, and tells those listening once it is drawn, until they stop.
  */
 
 const BOARD: BoardConfig = { field: { kind: 'status' }, columns: [{ value: ' ' }, { value: 'x' }], other: {}, showValueName: false };
@@ -39,5 +39,18 @@ describe('KanbanBoard.draw', () => {
 
         const cards = container.querySelectorAll('.kanban-board__column-body > .task-card');
         expect(cards.map(card => card.querySelectorAll(':scope > .task-card__handle--move-right').length)).toEqual([1, 0]);
+    });
+
+    it('tells those listening once drawn, until they stop', () => {
+        const b = board([]);
+        const heard = vi.fn();
+        const stop = b.onDrawn(heard);
+
+        draw(b);
+        expect(heard).toHaveBeenCalledTimes(1);
+
+        stop();
+        draw(b);
+        expect(heard).toHaveBeenCalledTimes(1);
     });
 });
