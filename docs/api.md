@@ -52,7 +52,7 @@ const api = app.plugins.plugins['obsidian-task-viewer'].api;
 
 ## タスク ID
 
-`id`、`parentId`、`childIds` と、`onChange` に渡る ID は、行ごとに次のどちらかの形をとります。
+`id`、`parentId`、`childIds` の ID は、行ごとに次のどちらかの形をとります。
 
 | 形 | 付く行 | 使える間 |
 |----|--------|----------|
@@ -434,8 +434,8 @@ const result = api.getStartHour();
 ## onChange
 
 ```javascript
-const unsubscribe = api.onChange((taskId) => {
-  console.log('Task changed:', taskId);
+const unsubscribe = api.onChange(() => {
+  console.log('Tasks changed');
 });
 // 購読解除
 unsubscribe();
@@ -443,7 +443,7 @@ unsubscribe();
 
 タスク変更を購読します。戻り値は購読解除関数です。
 
-callback が ID を受けるとは限りません。`update` でもノートの書き換えでも、`undefined` を受けることがあります。`undefined` のときは、要るタスクを `list` などで取り直してください。
+callback は、タスクが変わったことだけを知らせます。引数は渡りません。どのタスクが変わったかは、`list` などで読み直してください。
 
 ## help
 
