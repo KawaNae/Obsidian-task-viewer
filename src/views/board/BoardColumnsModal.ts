@@ -1,0 +1,153 @@
+import { setIcon, type App } from 'obsidian';
+import { t } from '../../i18n';
+import type { BoardConfig, TaskViewerSettings } from '../../types';
+import { boardFieldDef } from '../../services/board/BoardFields';
+import { boardChoices, withColumnAt, withLook, withoutColumn, withValueName, type BoardChoice, type BoardLaneId } from '../../services/board/BoardColumns';
+import { OverlayShell } from '../sharedUI/OverlayShell';
+import { reorderByHandle } from '../sharedUI/HandleReorder';
+import type { BoardHost } from './KanbanBoard';
+
+/**
+ * The settings of a board's columns, in a dialog: a row for each value the
+ * board may make a column of (`boardChoices`), named as its column is, then
+ * the other column, then whether a card names its value.
+ *
+ * - A row's checkbox makes its value a column, put after the columns, or
+ *   takes the column out, its tasks going to the other column
+ * - A column's row is dragged by its handle to another place among the
+ *   columns; a value that is no column has no order to keep, and no handle
+ * - A column's eye hides it or shows it again; the other column has its eye
+ *   alone
+ *
+ * Each change is an edit of `BoardColumns` of the board the host holds at
+ * that moment, written at once through the host, as a column's ⋯ menu
+ * writes; there is no button to save. Opened and closed with nothing
+ * changed, it writes nothing, so a board no one changed still follows the
+ * settings. The rows are drawn anew from the host's board after each
+ * write, the focus kept on the control it was on.
+ */
+export class BoardColumnsModal {
+    private readonly overlay = new OverlayShell();
+    private bodyEl: HTMLElement | null = null;
+    /** Aborts as the rows are drawn anew: their listeners, and a drag under way, end. */
+    private rows: AbortController | null = null;
+
+    constructor(
+        private readonly app: App,
+        private readonly settings: () => TaskViewerSettings,
+        private readonly host: BoardHost,
+    ) { }
+
+    open(): void {
+        if (this.overlay.isOpen()) return;
+        this.overlay.open({
+            mode: 'centered',
+            panelClass: 'tv-overlay__panel--dialog board-columns',
+            keymap: this.app.keymap,
+            build: (bodyEl, frame) => {
+                frame.head.createEl('h2', { text: t('kanban.columnSettings'), cls: 'tv-form__title' });
+                this.bodyEl = bodyEl;
+                this.render();
+            },
+            onClose: () => {
+                this.rows?.abort();
+                this.rows = null;
+                this.bodyEl = null;
+            },
+        });
+    }
+
+    close(): void {
+        this.overlay.close();
+    }
+
+    private write(next: BoardConfig): void {
+        this.host.writeBoard(next);
+        this.render();
+    }
+
+    private render(): void {
+        const body = this.bodyEl;
+        if (!body) return;
+        const focused = body.ownerDocument.activeElement;
+        const focusKey = focused instanceof HTMLElement && body.contains(focused) ? focused.dataset.focusKey : undefined;
+        this.rows?.abort();
+        const rows = new AbortController();
+        this.rows = rows;
+        body.empty();
+
+        const board = this.host.board();
+        const settings = this.settings();
+        const def = boardFieldDef(board.field);
+        const choices = boardChoices(board, settings);
+
+        const columns = body.createDiv('board-columns__list');
+        const others = body.createDiv('board-columns__list');
+        for (const choice of choices) {
+            const row = (choice.column ? columns : others).createDiv('board-columns__row');
+            row.dataset.boardValue = choice.value;
+            this.drawHandle(row, columns, choice, rows.signal);
+            const label = row.createEl('label', { cls: 'board-columns__label' });
+            const check = label.createEl('input', { type: 'checkbox', cls: 'board-columns__check' });
+            check.checked = !!choice.column;
+            check.dataset.focusKey = `check:${choice.value}`;
+            check.addEventListener('change', () => {
+                const now = this.host.board();
+                this.write(check.checked
+                    ? withColumnAt(now, { value: choice.value }, now.columns.length)
+                    : withoutColumn(now, choice.value));
+            }, { signal: rows.signal });
+            label.createSpan({ cls: 'board-columns__name', text: def.name(choice.value, settings) });
+            // A value that is no column has nothing to hide.
+            if (choice.column) this.drawEye(row, { kind: 'value', value: choice.value }, !!choice.column.hidden, rows.signal);
+        }
+
+        body.createEl('hr', { cls: 'board-columns__rule' });
+        const other = body.createDiv('board-columns__row board-columns__row--other');
+        other.dataset.boardOther = '';
+        // The other column is always last and always on the board: no handle and no checkbox, their room kept.
+        other.createSpan('board-columns__handle is-placeholder');
+        const otherLabel = other.createDiv('board-columns__label');
+        otherLabel.createEl('input', { type: 'checkbox', cls: 'board-columns__check is-placeholder', attr: { tabindex: '-1', 'aria-hidden': 'true' } });
+        otherLabel.createSpan({ cls: 'board-columns__name', text: t('kanban.other') });
+        this.drawEye(other, { kind: 'other' }, !!board.other.hidden, rows.signal);
+
+        const valueName = body.createEl('label', { cls: 'board-columns__value-name' });
+        const show = valueName.createEl('input', { type: 'checkbox' });
+        show.checked = board.showValueName;
+        show.dataset.focusKey = 'value-name';
+        show.addEventListener('change', () => this.write(withValueName(this.host.board(), show.checked)), { signal: rows.signal });
+        valueName.createSpan({ text: t('kanban.showValueName') });
+
+        if (focusKey) body.querySelector<HTMLElement>(`[data-focus-key="${CSS.escape(focusKey)}"]`)?.focus();
+    }
+
+    /** A column's handle, dragged among the columns' rows; a value that is no column keeps the handle's room. */
+    private drawHandle(row: HTMLElement, columns: HTMLElement, choice: BoardChoice, signal: AbortSignal): void {
+        const handle = row.createSpan('board-columns__handle');
+        setIcon(handle, 'grip-vertical');
+        const { column } = choice;
+        if (!column) {
+            handle.addClass('is-placeholder');
+            return;
+        }
+        handle.setAttribute('aria-label', t('kanban.moveColumn'));
+        reorderByHandle(handle, row, columns, {
+            from: columns.children.length - 1,
+            moved: (_, to) => this.write(withColumnAt(this.host.board(), column, to)),
+            signal,
+        });
+    }
+
+    /** The eye of the column `id`: open while it shows, struck through while it is hidden; a press turns it. */
+    private drawEye(row: HTMLElement, id: BoardLaneId, hidden: boolean, signal: AbortSignal): void {
+        row.toggleClass('is-hidden', hidden);
+        const eye = row.createEl('button', { cls: 'tv-icon-btn board-columns__eye' });
+        setIcon(eye.createSpan(), hidden ? 'eye-off' : 'eye');
+        eye.setAttribute('aria-label', t(hidden ? 'kanban.showColumn' : 'kanban.hideColumn'));
+        eye.dataset.focusKey = `eye:${id.kind === 'other' ? 'other' : id.value}`;
+        eye.addEventListener('click', () => {
+            this.write(withLook(this.host.board(), id, { hidden: hidden ? undefined : true }));
+        }, { signal });
+    }
+}

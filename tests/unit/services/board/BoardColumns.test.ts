@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { DEFAULT_SETTINGS, type BoardConfig, type StatusDefinition, type TaskViewerSettings } from '../../../../src/types';
-import { boardLanes, boardTopRight, laneKey, resolveBoard, withLook, withoutColumn } from '../../../../src/services/board/BoardColumns';
+import { boardChoices, boardLanes, boardTopRight, laneKey, resolveBoard, withColumnAt, withLook, withoutColumn, withValueName } from '../../../../src/services/board/BoardColumns';
 import { composeTopRight, topRightText } from '../../../../src/views/taskcard/TopRightFieldResolver';
 import { NO_TASK_LOOKUP, toDisplayTask } from '../../../../src/services/display/DisplayTaskConverter';
 import { boardFieldDef } from '../../../../src/services/board/BoardFields';
@@ -104,6 +104,10 @@ describe('boardLanes', () => {
     it('a column taken out sends its tasks to the other column', () => {
         expect(split(withoutColumn(board([' ', '/']), '/'))).toEqual({ 'value: ': ['todo'], other: ['doing', 'done', 'asked'] });
     });
+
+    it('a value made a column takes its tasks from the other column', () => {
+        expect(split(withColumnAt(board([' ']), { value: '?' }, 1))).toEqual({ 'value: ': ['todo'], 'value:?': ['asked'], other: ['doing', 'done'] });
+    });
 });
 
 describe("a card's top right on a board", () => {
@@ -129,6 +133,72 @@ describe('withLook', () => {
         const b = board([' ']);
         withLook(b, { kind: 'other' }, { hidden: true });
         expect(b.other).toEqual({});
+    });
+});
+
+describe('boardChoices', () => {
+    const settings = settingsWith([def(' '), def('/'), def('x'), def('-'), def(''), def('/', 'Again')]);
+    const rows = (b: BoardConfig) => boardChoices(b, settings).map(c => [c.value, !!c.column]);
+
+    it("gives the columns in their order, then the values the settings offer that no column has, in the settings' order", () => {
+        expect(rows(board(['x', ' ']))).toEqual([['x', true], [' ', true], ['/', false], ['-', false]]);
+    });
+
+    it('gives a column of a value the settings no longer name, as a column', () => {
+        expect(rows(board(['~']))).toEqual([['~', true], [' ', false], ['/', false], ['x', false], ['-', false]]);
+    });
+
+    it('gives each column with its look', () => {
+        const b = withLook(board([' ']), { kind: 'value', value: ' ' }, { hidden: true });
+        expect(boardChoices(b, settings)[0].column).toEqual({ value: ' ', hidden: true });
+    });
+});
+
+describe('withColumnAt', () => {
+    const values = (b: BoardConfig) => b.columns.map(c => c.value);
+
+    it('puts a value made a column at the place it is handed', () => {
+        expect(values(withColumnAt(board([' ', '/']), { value: 'x' }, 2))).toEqual([' ', '/', 'x']);
+        expect(values(withColumnAt(board([' ', '/']), { value: 'x' }, 0))).toEqual(['x', ' ', '/']);
+    });
+
+    it('moves a column, its place counted with it taken out, keeping its look', () => {
+        const b = withLook(board([' ', '/', 'x']), { kind: 'value', value: ' ' }, { hidden: true });
+        const moved = withColumnAt(b, b.columns[0], 2);
+        expect(moved.columns).toEqual([{ value: '/' }, { value: 'x' }, { value: ' ', hidden: true }]);
+        expect(values(withColumnAt(moved, moved.columns[2], 0))).toEqual([' ', '/', 'x']);
+    });
+
+    it('puts a place past the end at the end', () => {
+        expect(values(withColumnAt(board([' ']), { value: 'x' }, 9))).toEqual([' ', 'x']);
+    });
+
+    it('changes nothing of the board it is handed', () => {
+        const b = board([' ', '/']);
+        withColumnAt(b, b.columns[0], 1);
+        expect(values(b)).toEqual([' ', '/']);
+    });
+});
+
+describe('the hidden column turned', () => {
+    it('shows a hidden column again, the key taken out', () => {
+        const hidden = withLook(board([' ']), { kind: 'value', value: ' ' }, { hidden: true });
+        expect(withLook(hidden, { kind: 'value', value: ' ' }, { hidden: undefined }).columns).toEqual([{ value: ' ' }]);
+    });
+
+    it('hides the other column and shows it again', () => {
+        const hidden = withLook(board([' ']), { kind: 'other' }, { hidden: true });
+        expect(hidden.other).toEqual({ hidden: true });
+        expect(withLook(hidden, { kind: 'other' }, { hidden: undefined }).other).toEqual({});
+    });
+});
+
+describe('withValueName', () => {
+    it("turns whether a card names its value, and the card's top right with it", () => {
+        const named = withValueName(board([' ']), true);
+        expect(named.showValueName).toBe(true);
+        expect(boardTopRight(named)).toBeDefined();
+        expect(boardTopRight(withValueName(named, false))).toBeUndefined();
     });
 });
 

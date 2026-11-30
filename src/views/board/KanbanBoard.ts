@@ -26,6 +26,7 @@ import { TaskPagingController } from '../sharedUI/TaskPagingController';
 import { PixelScrollRestorer } from '../sharedUI/PixelScrollRestorer';
 import { drawCardBatch, type CardBatchSpec } from '../sharedUI/CardBatch';
 import type { CardReconciler } from '../sharedUI/CardReconciler';
+import { BoardColumnsModal } from './BoardColumnsModal';
 
 /** What the board reads and draws with. */
 export interface BoardDeps {
@@ -54,6 +55,7 @@ export const BOARD_CARD_SCOPE = 'kb';
 export class KanbanBoard {
     private readonly paging: TaskPagingController;
     private readonly sortMenu: SortMenuComponent;
+    private readonly columnSettings: BoardColumnsModal;
     /** The board's element as last drawn. */
     private root: HTMLElement | null = null;
     /** The body of each column as last drawn, by the column's key. */
@@ -68,6 +70,7 @@ export class KanbanBoard {
     ) {
         this.paging = new TaskPagingController(() => deps.plugin.settings.pinnedListPageSize);
         this.sortMenu = new SortMenuComponent(deps.plugin.app.keymap);
+        this.columnSettings = new BoardColumnsModal(deps.plugin.app, () => deps.plugin.settings, host);
         this.boardScroll = new PixelScrollRestorer(() => this.root, { axis: 'both' });
     }
 
@@ -107,9 +110,15 @@ export class KanbanBoard {
         for (const scroll of this.columnScrolls.values()) scroll.restore();
     }
 
-    /** Close the popovers the board opened, and let go of the scroll's frames. */
+    /** Open the settings of the board's columns (`BoardColumnsModal`). */
+    openColumnSettings(): void {
+        this.columnSettings.open();
+    }
+
+    /** Close the popovers and the dialog the board opened, and let go of the scroll's frames. */
     close(): void {
         this.sortMenu.close();
+        this.columnSettings.close();
         this.boardScroll.dispose();
         for (const scroll of this.columnScrolls.values()) scroll.dispose();
         this.columnScrolls.clear();

@@ -49,7 +49,10 @@ export class KanbanView extends TaskViewerView<KanbanConfig, KanbanTransient> {
             filter: () => this.state.filterState,
             writeBoard: (board) => this.update({ board }),
         });
-        this.toolbar = new KanbanToolbar({ context: this.toolbarContext() });
+        this.toolbar = new KanbanToolbar({
+            context: this.toolbarContext(),
+            openColumnSettings: () => this.board.openColumnSettings(),
+        });
     }
 
     protected frameToolbar(): KanbanToolbar {
