@@ -43,7 +43,7 @@ const AREAS = [
     { name: 'timeline', view: 'bs-timeline', selector: '.timeline-grid' },
     { name: 'schedule', view: 'bs-schedule', selector: '.schedule-view__body-scroll' },
     { name: 'calendar', view: 'bs-calendar', selector: '.cal-grid__body' },
-    { name: 'kanban', view: 'bs-kanban', selector: '.kanban-view__grid-host' },
+    { name: 'kanban', view: 'bs-kanban', selector: '.kanban-board__column-body' },
     { name: 'log', view: 'bs-log', selector: '.tv-log-list' },
 ] as const;
 

@@ -305,7 +305,7 @@ obsidian obsidian-task-viewer:export-image template="My Timeline"
 
 `width`、`wait`、`keep-open` は一時ビューにだけ効きます。開いているビューの書き出しは、ビューの今の幅で写します。既定のファイル名は書き出した日で決まるので、同じ日に同じビューを書き出すと、前のファイルを上書きします。
 
-対象ビュー自身の設定フラグもそのまま渡せます（例: timeline の `days-to-show`、1以上30以下の整数。calendar の `week-offset` は `anchor-date` の月の格子から送る週の数）。これを1つでも渡すと一時ビューでの書き出しになります。値が JSON の設定フラグ（`sidebar`、Kanban の `grid`、`astronomy-display`、`filter-state`）は、UTF-8 の JSON を base64 にして渡します。素の JSON を渡すと、`filter-state` はエラーになり、ほかのフラグは黙って無視されます。
+対象ビュー自身の設定フラグもそのまま渡せます（例: timeline の `days-to-show`、1以上30以下の整数。calendar の `week-offset` は `anchor-date` の月の格子から送る週の数）。これを1つでも渡すと一時ビューでの書き出しになります。値が JSON の設定フラグ（`sidebar`、Kanban の `board`、`astronomy-display`、`filter-state`）は、UTF-8 の JSON を base64 にして渡します。素の JSON を渡すと、`filter-state` はエラーになり、ほかのフラグは黙って無視されます。
 
 vault 相対のフォルダは vault を通して書くので、ファイルシステムでない vault でも書けます。絶対パスのフォルダはデスクトップ版でだけ書けます。テンプレートやフラグのフィルタに読めない条件があると、書き出さずにエラーを返します。
 

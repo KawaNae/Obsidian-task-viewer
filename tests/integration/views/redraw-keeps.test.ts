@@ -54,7 +54,7 @@ const FOLDER = `${PREFIX}-images`;
 const TAG = 'tvredraw';
 /** The task selected in the selection tests. */
 const SELECTED = 'redraw selected';
-/** How many tasks are put on the day: enough that Calendar's grid and Kanban's board scroll. */
+/** How many tasks are put on the day: enough that Calendar's grid and a column of Kanban's board scroll. */
 const MANY = 40;
 
 const teardown = createTeardown();
@@ -72,10 +72,21 @@ function tasksNote(): string {
     ].join('\n');
 }
 
-/** The Kanban board of the tests: 3 rows of 8 lists of the day's tasks, wider and taller than the pane. */
-function kanbanGrid(): Record<string, unknown>[][] {
-    const list = (id: string) => ({ id, name: id, filterState: { logic: 'and', filters: [{ property: 'tag', operator: 'includes', value: [TAG] }] } });
-    return [0, 1, 2].map(r => Array.from({ length: 8 }, (_, c) => list(`rk-${r}${c}`)));
+/**
+ * The Kanban view of the tests: the day's tasks on a board of eight columns,
+ * wider than the pane. The tasks are all to do, so the first column holds
+ * them all, taller than the pane once every page of it is shown.
+ */
+function kanbanState(): Record<string, unknown> {
+    return {
+        filterState: { logic: 'and', filters: [{ property: 'tag', operator: 'includes', value: [TAG] }] },
+        board: {
+            field: { kind: 'status' },
+            columns: [' ', '/', 'x', '-', '?', '>', '!', '*'].map(value => ({ value })),
+            other: {},
+            showValueName: false,
+        },
+    };
 }
 
 /** The state each view is opened with to look at DAY. */
@@ -84,7 +95,7 @@ function stateFor(type: string): Record<string, unknown> {
         case 'timeline-view': return { date: timelineDate, daysToShow: 3, showSidebar: true, sidebar: [] };
         case 'calendar-view': return { date: DAY, showSidebar: true, sidebar: [] };
         case 'schedule-view': return { date: DAY };
-        case 'kanban-view': return { grid: kanbanGrid() };
+        case 'kanban-view': return kanbanState();
         default: return {};
     }
 }
@@ -147,11 +158,23 @@ describe('The toolbar\'s filter popover stays open while the view draws again', 
 });
 
 describe('The scroll stays where it was while the view draws again', () => {
-    const AREAS: { type: string; area: string; both: boolean }[] = [
-        { type: 'timeline-view', area: '.timeline-grid', both: false },
-        { type: 'calendar-view', area: '.cal-grid__body', both: false },
-        { type: 'schedule-view', area: '.schedule-view__body-scroll', both: false },
-        { type: 'kanban-view', area: '.kanban-view__grid-host', both: true },
+    /** Statements that show every page of each column of the view `n`. */
+    const SHOW_ALL = `
+        for (let i = 0; i < 10; i++) {
+            const more = V(n).contentEl.querySelector('.kanban-board__column-body .task-paging__show-more');
+            if (!more) break;
+            more.click();
+            await wait(50);
+        }
+    `;
+    /** Each area, the offsets of it that scroll, and what is done to the view first. */
+    const AREAS: { type: string; area: string; top: boolean; left: boolean; prepare?: string }[] = [
+        { type: 'timeline-view', area: '.timeline-grid', top: true, left: false },
+        { type: 'calendar-view', area: '.cal-grid__body', top: true, left: false },
+        { type: 'schedule-view', area: '.schedule-view__body-scroll', top: true, left: false },
+        // The board scrolls across, and each column down: the first column is read.
+        { type: 'kanban-view', area: '.kanban-board', top: false, left: true },
+        { type: 'kanban-view', area: '.kanban-board__column-body', top: true, left: false, prepare: SHOW_ALL },
     ];
 
     /** Read the scroll of `name`'s area; with `to`, scroll it to the middle first. */
@@ -171,20 +194,29 @@ describe('The scroll stays where it was while the view draws again', () => {
         })()`);
     }
 
-    for (const { type, area, both } of AREAS) {
-        it(`${type}: ${both ? 'both offsets of' : 'the offset of'} ${area} are kept`, async () => {
-            const name = `rk-scroll-${type}`;
+    for (const [i, { type, area, top, left, prepare }] of AREAS.entries()) {
+        it(`${type}: the ${[top && 'top', left && 'left'].filter(Boolean).join(' and ')} offset of ${area} is kept`, async () => {
+            const name = `rk-scroll-${i}`;
             openView(name, type, stateFor(type));
+            if (prepare) {
+                ev(`(async () => {
+                    ${PRELUDE}
+                    const n = ${JSON.stringify(name)};
+                    ${prepare}
+                    await wait(${SETTLE_MS});
+                    return JSON.stringify(true);
+                })()`);
+            }
             const before = scrollOf(name, area, true);
             // The area scrolls, and was scrolled away from its start.
-            expect(before.top).toBeGreaterThan(0);
-            if (both) expect(before.left).toBeGreaterThan(0);
+            if (top) expect(before.top).toBeGreaterThan(0);
+            if (left) expect(before.left).toBeGreaterThan(0);
 
             await drawAgainByIndex(name, TOUCH);
 
             const after = scrollOf(name, area, false);
-            expect(Math.abs(after.top - before.top)).toBeLessThanOrEqual(1);
-            if (both) expect(Math.abs(after.left - before.left)).toBeLessThanOrEqual(1);
+            if (top) expect(Math.abs(after.top - before.top)).toBeLessThanOrEqual(1);
+            if (left) expect(Math.abs(after.left - before.left)).toBeLessThanOrEqual(1);
         });
     }
 });
