@@ -956,10 +956,11 @@
     "other": "その他",
     "sort": "並べ替え",
     "hideColumn": "列を非表示",
-    "showColumn": "列を表示",
+    "showColumnNamed": "列 {{name}} を表示",
+    "hideColumnNamed": "列 {{name}} を非表示",
     "removeColumn": "列から外す",
     "columnSettings": "列の設定",
-    "moveColumn": "ドラッグで並べ替え",
+    "moveColumn": "ドラッグで列 {{name}} を並べ替え",
     "showValueName": "カードに値の名前を表示"
   },
   "calendar": {
