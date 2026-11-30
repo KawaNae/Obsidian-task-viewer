@@ -308,6 +308,17 @@ describe('seedOfFilter', () => {
             expect(seedOfFilter(and(cond('tag', 'only', ['a', 'b']), cond('tag', 'only', ['B', 'A']))).tags).toMatchObject({ required: ['a', 'b'] });
         });
 
+        it('reads an "or" of tags into its clauses up to some, and any tags beyond them', () => {
+            // Each item keeps the task from five tags: an "or" of k is 5^k clauses of one tag of each.
+            const items = (k: number) => Array.from({ length: k }, (_, i) => and(cond('tag', 'excludes', [0, 1, 2, 3, 4].map(j => `t${i}${j}`))));
+            expect(seedOfFilter(or(...items(3))).tags.clauses).toHaveLength(125);
+            const many = or(...items(8));
+            const started = Date.now();
+            expect(seedOfFilter(many).tags).toEqual({ clauses: [], exactly: null, required: [], offered: [] });
+            expect(Date.now() - started).toBeLessThan(1000);
+            expect(evaluateFilter(makeTask({ tags: ['t00', 't10'] }), many)).toBe(true);
+        });
+
         it('keeps the tags of "only" through an "or" as tags the task has, and as the only ones where both items name them', () => {
             const either = or(cond('tag', 'only', ['a', 'b']), and(cond('tag', 'includes', ['a']), cond('tag', 'includes', ['c'])));
             expect(seedOfFilter(either).tags).toMatchObject({ exactly: null, required: ['a'] });
