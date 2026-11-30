@@ -24,6 +24,7 @@ import { describe, it, expect, beforeAll, beforeEach, afterAll } from 'vitest';
 import { deleteTestFile, readTestFile, writeIndexedTestFile } from '../helpers/test-file-manager';
 import { PRELUDE, closeViews, ev, openView, overrideSettings, type HeldSettings } from '../helpers/view-helper';
 import { UNTIL, waitForFileDeindexed } from '../helpers/waits';
+import { DROP_POINT } from '../helpers/drop-point';
 
 const FILE = 'test-int-kanban-drag.md';
 const TAG = 'tvkbd';
@@ -66,12 +67,15 @@ interface Drag {
  * of `to` (null: the other column), pressing `on`: the strip, or the card's
  * body. The card is the board's, or with `from` 'sidebar' one of a list of
  * the sidebar, the view wide enough that the sidebar stands beside the
- * board. Read the board once it is drawn after the drop.
+ * board. Read the board once it is drawn after the drop. Throws before the
+ * press when the middle of the column is covered by something else
+ * (`pointIn`), as a drop there would be on that thing.
  */
 function drag(view: string, name: string, to: string | null, on: 'strip' | 'body' = 'strip', from: 'board' | 'sidebar' = 'board'): Drag {
     return ev<Drag>(`(async () => {
         ${PRELUDE}
         ${UNTIL}
+        ${DROP_POINT}
         const el = V(${JSON.stringify(view)}).contentEl;
         if (${JSON.stringify(from)} === 'sidebar') {
             el.style.width = '1000px';
@@ -98,6 +102,7 @@ function drag(view: string, name: string, to: string | null, on: 'strip' | 'body
         const target = center(column);
         const hit = (p) => document.elementFromPoint(p.x, p.y)?.className ?? null;
         const seen = { from, target, pressed: hit(from), drop: hit(target) };
+        pointIn(column, target);
         fire('pointerdown', pressed, from);
         const steps = 6;
         for (let i = 1; i <= steps; i++) {
