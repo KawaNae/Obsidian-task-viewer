@@ -1,5 +1,5 @@
 /**
- * The markdown frames of Timeline's and Calendar's sidebar: what the list
+ * The markdown frames of the views' sidebar (`ViewSidebar`): what the list
  * frames' `TaskListSections` is to the lists. Each frame is a reader of its
  * note (`MarkdownFrameReader`) and a view that draws what was read
  * (`MarkdownFrameView`), kept by the frame's id while the frame is in the

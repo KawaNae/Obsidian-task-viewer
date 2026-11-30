@@ -39,10 +39,11 @@ describe("the lists of a view's config (listsOf)", () => {
     // A frame that shows something other than a list, as a later kind would be held.
     const other = { kind: 'note', id: 'n', name: 'N' } as unknown as SidebarFrame;
 
-    it("are the list frames of Timeline's and Calendar's sidebar, in their order", () => {
+    it("are the list frames of Timeline's, Calendar's and Kanban's sidebar, in their order", () => {
         const sidebar = [listFrame(a), other, listFrame(b)];
         expect(TimelineSchema.listsOf?.({ sidebar })).toEqual([listFrame(a), listFrame(b)]);
         expect(CalendarSchema.listsOf?.({ sidebar })).toEqual([listFrame(a), listFrame(b)]);
+        expect(KanbanSchema.listsOf?.({ sidebar })).toEqual([listFrame(a), listFrame(b)]);
         expect(TimelineSchema.listsOf?.({ sidebar: [other] })).toEqual([]);
     });
 
@@ -51,17 +52,22 @@ describe("the lists of a view's config (listsOf)", () => {
         const sidebar = [memo, listFrame(a), memo, listFrame(b)];
         expect(TimelineSchema.listsOf?.({ sidebar })).toEqual([listFrame(a), listFrame(b)]);
         expect(CalendarSchema.listsOf?.({ sidebar })).toEqual([listFrame(a), listFrame(b)]);
+        expect(KanbanSchema.listsOf?.({ sidebar })).toEqual([listFrame(a), listFrame(b)]);
         expect(TimelineSchema.listsOf?.({ sidebar: [memo] })).toEqual([]);
         expect(CalendarSchema.listsOf?.({ sidebar: [memo] })).toEqual([]);
+        expect(KanbanSchema.listsOf?.({ sidebar: [memo] })).toEqual([]);
     });
 
     it('are none where the sidebar holds nothing', () => {
         expect(TimelineSchema.listsOf?.({})).toEqual([]);
         expect(CalendarSchema.listsOf?.({})).toEqual([]);
+        expect(KanbanSchema.listsOf?.({})).toEqual([]);
     });
 
-    it('are none of Kanban, whose board is no list', () => {
-        expect(KanbanSchema.listsOf).toBeUndefined();
+    it("are not Kanban's board, which is no list", () => {
+        const board = { field: { kind: 'status' as const }, columns: [{ value: ' ' }], other: {}, showValueName: false };
+        expect(KanbanSchema.listsOf?.({ board })).toEqual([]);
+        expect(KanbanSchema.listsOf?.({ board, sidebar: [listFrame(a)] })).toEqual([listFrame(a)]);
     });
 });
 
@@ -70,7 +76,7 @@ describe('PinnedListQuery.fromTemplate', () => {
     const template = (viewType: string, sidebar: unknown[]): ViewTemplate =>
         ({ filePath: 'templates/t.md', name: 'T', viewType, config: { sidebar } });
 
-    it.each(['timeline', 'calendar'])('names the lists of a %s template whose sidebar holds a frame of another kind too', (viewType) => {
+    it.each(['timeline', 'calendar', 'kanban'])('names the lists of a %s template whose sidebar holds a frame of another kind too', (viewType) => {
         const t = template(viewType, [
             stored('first', 'a'),
             { kind: 'note', id: 'n', name: 'memo', path: 'Dashboard.md' },
@@ -85,7 +91,7 @@ describe('PinnedListQuery.fromTemplate', () => {
             .toBe('Pinned list "memo" not found. Available: first, second');
     });
 
-    it.each(['timeline', 'calendar'])('names the lists of a %s template whose sidebar holds markdown frames, and no markdown frame', (viewType) => {
+    it.each(['timeline', 'calendar', 'kanban'])('names the lists of a %s template whose sidebar holds markdown frames, and no markdown frame', (viewType) => {
         const memo = { kind: 'markdown', id: 'md-1', link: 'Folder/Note#first' };
         const t = template(viewType, [memo, stored('first', 'a'), { kind: 'markdown', id: 'md-2', link: 'Dashboard' }, stored('second', 'b')]);
         expect(PinnedListQuery.fromTemplate(t, 'first')).toEqual({ query: { filter: tagIs('a') } });

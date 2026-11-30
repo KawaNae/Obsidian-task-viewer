@@ -59,7 +59,7 @@ export interface BoardConfig {
 }
 
 /**
- * A frame of the sidebar of Timeline and Calendar that shows a saved list:
+ * A frame of the sidebar of Timeline, Calendar and Kanban that shows a saved list:
  * the list's definition itself, marked with its kind.
  */
 export interface ListFrame extends PinnedListDefinition {

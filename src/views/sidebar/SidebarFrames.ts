@@ -1,5 +1,5 @@
 /**
- * The frames of Timeline's and Calendar's sidebar: the sidebar's panel.
+ * The frames of the sidebar of Timeline, Calendar and Kanban: the sidebar's panel.
  *
  * The panel holds the frames (`SidebarFrame`): it stacks them down the
  * sidebar in the order of the view's state, adds one, moves and removes one,

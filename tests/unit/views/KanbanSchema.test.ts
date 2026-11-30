@@ -33,3 +33,37 @@ describe('KanbanSchema', () => {
         expect(issues).toEqual([]);
     });
 });
+
+describe("Kanban's sidebar", () => {
+    /** A list as it is stored: a frame's entry without a kind. */
+    const stored = { id: 'pl-a', name: 'Urgent', filterState: { logic: 'and', filters: [{ property: 'tag', operator: 'includes', value: ['a'] }] }, applyViewFilter: false };
+    const memo = { kind: 'markdown', id: 'md-1', link: 'Folder/Note#Memo' };
+
+    it('is open in a new view', () => {
+        expect(KanbanCodec.withDefaults({}).showSidebar).toBe(true);
+    });
+
+    it('keeps whether it is open, and its frames, in their order, written back as they were read', () => {
+        const raw = { showSidebar: false, sidebar: [stored, memo] };
+        const config = KanbanCodec.parseConfig(raw);
+
+        expect(config.showSidebar).toBe(false);
+        expect(config.sidebar).toEqual([{ kind: 'list', ...stored }, memo]);
+        expect(KanbanCodec.serializeConfig(config)).toEqual(raw);
+    });
+
+    it('keeps which frames are collapsed, by id, as a transient field', () => {
+        const transient = KanbanCodec.parseTransient({ sidebarCollapsed: { 'pl-a': true, 'md-1': false } });
+
+        expect(transient).toEqual({ sidebarCollapsed: { 'pl-a': true } });
+        expect(KanbanCodec.serializeTransient(transient)).toEqual({ sidebarCollapsed: { 'pl-a': true } });
+    });
+
+    it('is carried by a copied URI, and read back', () => {
+        const config = KanbanCodec.parseConfig({ showSidebar: false, sidebar: [memo, stored] });
+        const back = KanbanCodec.fromUriParams(KanbanCodec.toUriParams(config));
+
+        expect(back.showSidebar).toBe(false);
+        expect(back.sidebar).toEqual([memo, { kind: 'list', ...stored }]);
+    });
+});
