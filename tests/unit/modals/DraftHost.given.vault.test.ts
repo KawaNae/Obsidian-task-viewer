@@ -248,6 +248,18 @@ describe('the hub on a task made to meet a filter', () => {
         expect(r.form.filter.at(-1)).toEqual([]);
         expect(r.line()).toEqual([t('modal.newTask.noNote')]);
     });
+
+    it('says the warning after where the task goes, however often it comes and goes', async () => {
+        const BLUE = and(cond('color', 'includes', ['blue']));
+        const blue: DraftWanted = { fits: (task) => TaskFilterEngine.evaluate(task, compileFilter(BLUE), testContext()), why: 'not shown' };
+        const r = await rig({}, () => ({ kind: 'note', note: { kind: 'path', path: 'red.md' }, spot: { heading: 'Tasks', level: 2, side: 'head' } }), {}, blue);
+        const there = t('modal.newTask.toHead', { note: 'red.md', heading: 'Tasks' });
+        expect(r.line()).toEqual([there, 'not shown']);
+        await r.put(TaskUpdateBuilder.styleField(r.host.task(), 'color', 'blue'));
+        expect(r.line()).toEqual([there]);
+        await r.put(TaskUpdateBuilder.styleField(r.host.task(), 'color', 'green'));
+        expect(r.line()).toEqual([there, 'not shown']);
+    });
 });
 
 function and(...filters: FilterCondition[]): FilterState {
