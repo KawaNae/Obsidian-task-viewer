@@ -9,7 +9,7 @@ import type { ViewType } from '../../../../src/views/ViewDescriptors';
 import type { ConfigIssue } from '../../../../src/services/viewConfig/ViewConfigSchema';
 import type { FilterState } from '../../../../src/services/filter/FilterTypes';
 import { unicodeBtoa } from '../../../../src/utils/base64';
-import { listFrame, type PinnedListDefinition, type SidebarFrame, type AstronomyDisplay } from '../../../../src/types';
+import { listFrame, type BoardConfig, type PinnedListDefinition, type SidebarFrame, type AstronomyDisplay } from '../../../../src/types';
 
 interface TestConfig {
     name?: string;
@@ -19,7 +19,7 @@ interface TestConfig {
     span?: number;
     filter?: FilterState;
     pins?: SidebarFrame[];
-    grid?: PinnedListDefinition[][];
+    board?: BoardConfig;
     sky?: Partial<AstronomyDisplay>;
     cursor?: string;
 }
@@ -43,7 +43,7 @@ const SCHEMA: ViewSchema<TestConfig, TestTransient> = {
         span: F.int('span', { min: 1, max: 30, legacyKeys: ['spanLegacy'] }),
         filter: F.filter('filter', { legacyKeys: ['filterState'] }),
         pins: F.sidebarFrames('pins'),
-        grid: F.grid('grid'),
+        board: F.board('board'),
         sky: F.astronomyDisplay('sky', { legacyKeys: ['astronomyDisplay'] }),
         cursor: F.dateString('cursor'),
     },
@@ -73,12 +73,12 @@ const fullFixture: TestConfig = {
         filterState: { filters: [{ property: 'due', operator: 'equals', value: '2026-05-22' }], logic: 'and' },
         applyViewFilter: false,
     }],
-    grid: [[{
-        id: 'g-1',
-        name: 'Col A',
-        filterState: { filters: [{ property: 'status', operator: 'includes', value: [' '] }], logic: 'and' },
-        applyViewFilter: true,
-    }]],
+    board: {
+        field: { kind: 'status' },
+        columns: [{ value: ' ' }, { value: 'x', hidden: true, sortState: { rules: [{ property: 'due', direction: 'asc' }] } }],
+        other: { hidden: true },
+        showValueName: true,
+    },
     sky: { sunTimes: true, moonPhase: true },
     cursor: '2026-05-22',
 };
@@ -98,22 +98,23 @@ describe('ViewConfigCodec', () => {
                     { property: 'tag', operator: 'includes', value: ['x'] },
                     { property: 'tagg', operator: 'includes', value: ['x'] },
                 ] },
-                grid: [[{
+                pins: [{
                     id: 'g-1', name: 'A', applyViewFilter: false,
                     filterState: { logic: 'and', filters: [
                         { property: 'status', operator: 'equals', value: ' ' },
                         { property: 'due', operator: 'isSet' },
                     ] },
                     sortState: { rules: [{ property: 'due', direction: 'up' }, { id: 's-1', property: 'file', direction: 'desc' }] },
-                }]],
+                }],
             }, issues);
             expect(back.filter?.filters).toEqual([{ property: 'tag', operator: 'includes', value: ['x'] }]);
-            expect(back.grid?.[0][0].filterState.filters).toEqual([{ property: 'due', operator: 'isSet' }]);
-            expect(back.grid?.[0][0].sortState).toEqual({ rules: [{ property: 'file', direction: 'desc' }] });
+            const list = back.pins?.[0];
+            expect(list?.kind === 'list' && list.filterState.filters).toEqual([{ property: 'due', operator: 'isSet' }]);
+            expect(list?.kind === 'list' && list.sortState).toEqual({ rules: [{ property: 'file', direction: 'desc' }] });
             expect(issues).toEqual([
                 { field: 'filter', text: expect.stringMatching(/^filters\[1\]: Unknown filter property: tagg/) },
-                { field: 'grid', text: `list "A" filters[0]: Invalid operator 'equals' for filter property 'status'. Available: includes, excludes` },
-                { field: 'grid', text: 'list "A" sort rules[0]: Invalid sort direction: up. Use asc or desc' },
+                { field: 'pins', text: `list "A" filters[0]: Invalid operator 'equals' for filter property 'status'. Available: includes, excludes` },
+                { field: 'pins', text: 'list "A" sort rules[0]: Invalid sort direction: up. Use asc or desc' },
             ]);
         });
 
@@ -155,7 +156,6 @@ describe('ViewConfigCodec', () => {
 
         it('a list saved without the key reads as false', () => {
             expect(F.sidebarFrames('pins').parse([list])?.[0]).toMatchObject({ kind: 'list', applyViewFilter: false });
-            expect(F.grid('grid').parse([[list]])?.[0][0].applyViewFilter).toBe(false);
         });
 
         it('a value that is not a boolean reads as false', () => {
@@ -299,10 +299,6 @@ describe('ViewConfigCodec', () => {
                 const japanese = { kind: 'markdown', id: 'md-3', link: 'SyncIgnore/見本#メモ' };
                 expect(pins.fromUriParam!(pins.toUriParam!(pins.parse([japanese])!)!)).toEqual([japanese]);
             });
-
-            it("is no cell of Kanban's grid", () => {
-                expect(F.grid('grid').parse([[memo, today]])).toEqual([[today]]);
-            });
         });
 
         describe('ids', () => {
@@ -359,17 +355,6 @@ describe('ViewConfigCodec', () => {
                     expect(ids(frames)[0]).toBe('pl-1');
                 }
             });
-
-            it("leaves Kanban's cells as they are stored", () => {
-                expect(F.grid('grid').parse([[today, today]])).toEqual([[today, today]]);
-            });
-        });
-
-        it("Kanban's cells are lists, not frames: a cell is read without a kind, whatever the entry says", () => {
-            const cells = F.grid('grid').parse([[today, { ...next, kind: 'note' }]]);
-            expect(cells).toEqual([[today, next]]);
-            expect(cells?.[0][0]).not.toHaveProperty('kind');
-            expect(JSON.stringify(F.grid('grid').serialize(cells))).toBe(JSON.stringify([[today, next]]));
         });
     });
 

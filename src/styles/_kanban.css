@@ -12,55 +12,47 @@
     background-color: transparent;
 }
 
-.kanban-view__grid-host {
+/* ==========================================================================
+   Board — columns side by side. The board scrolls across, each column's
+   body scrolls down under its header.
+   ========================================================================== */
+
+.kanban-board {
     flex: 1;
     min-height: 0;
-    overflow: auto;
+    display: flex;
+    gap: 8px;
+    overflow-x: auto;
+    overflow-y: hidden;
     padding: 8px;
 }
 
-.kanban-view__grid {
-    display: grid;
-    gap: 8px;
-}
-
-.kanban-view__cell {
+.kanban-board__column {
+    flex: 1 0 250px;
+    min-width: 0;
+    min-height: 0;
     display: flex;
     flex-direction: column;
-    min-height: 120px;
-    border-radius: var(--tv-radius-m);
-    background-color: var(--tv-bg-muted);
-    overflow: hidden;
+    border-radius: var(--radius-m);
+    background-color: var(--tv-bg-secondary);
 }
 
-.kanban-view__cell--collapsed {
-    min-height: unset;
+/* A phone shows columns of one width, the board scrolled across to the others. */
+body.is-phone .kanban-board__column {
+    flex: 0 0 250px;
 }
 
-.kanban-view__cell-header {
+.kanban-board__column-header {
     display: flex;
     align-items: center;
     gap: 4px;
     padding: 6px 8px;
     border-bottom: 1px solid var(--tv-border);
-    cursor: pointer;
     user-select: none;
     flex-shrink: 0;
 }
 
-.kanban-view__cell--collapsed .kanban-view__cell-header {
-    border-bottom: none;
-}
-
-.kanban-view__cell-toggle {
-    flex-shrink: 0;
-    font-size: 0.75em;
-    color: var(--tv-text-muted);
-    width: 1em;
-    text-align: center;
-}
-
-.kanban-view__cell-name {
+.kanban-board__column-name {
     flex: 1;
     min-width: 0;
     overflow: hidden;
@@ -73,56 +65,25 @@
     color: var(--tv-text-muted);
 }
 
-.kanban-view__cell-header:hover .kanban-view__cell-name {
-    color: var(--tv-text);
-}
-
-.kanban-view__cell-name-input {
-    flex: 1;
-    min-width: 0;
-    font-size: 0.92em;
-    font-weight: 700;
-    text-transform: uppercase;
-    letter-spacing: 0.03em;
-    border: 1px solid var(--tv-accent);
-    border-radius: var(--tv-radius-s);
-    padding: 1px 4px;
-    background: var(--tv-bg);
-    color: var(--tv-text);
-    outline: none;
-}
-
-.kanban-view__cell-count {
+.kanban-board__column-count {
     flex-shrink: 0;
     font-size: 0.82em;
     color: var(--tv-text-muted);
 }
 
-/*
-   `overflow-y` never actually engages today: .kanban-view__grid declares no
-   row heights, so a row grows to fit its tallest cell and the cell always
-   fits its cards. Measured 2026-08-22 in the dev vault — with one column
-   expanded to 204 cards the cell reported clientHeight === scrollHeight
-   (11173px) while the grid host scrolled instead. Kept because it comes back
-   into play the moment a row height is capped, which is also why the view
-   restores the grid host's scroll offsets rather than each cell's.
-*/
-.kanban-view__cell-body {
+.kanban-board__column-body {
     flex: 1;
     min-height: 0;
     overflow-y: auto;
+    overscroll-behavior: contain;
     padding: 6px;
     display: flex;
     flex-direction: column;
     gap: var(--task-card-gap);
 }
 
-.kanban-view__cell--collapsed .kanban-view__cell-body {
-    display: none;
-}
-
-/* Cell header buttons */
-.kanban-view button.kanban-view__cell-btn {
+/* Column header buttons */
+.kanban-view button.kanban-board__column-btn {
     width: 22px;
     height: 22px;
     transition:
@@ -131,27 +92,22 @@
         color 120ms ease;
 }
 
-.kanban-view button.kanban-view__cell-btn svg {
+.kanban-view button.kanban-board__column-btn svg {
     width: 12px;
     height: 12px;
 }
 
-.kanban-view button.kanban-view__cell-btn:hover {
+.kanban-view button.kanban-board__column-btn:hover {
     border-color: var(--tv-border);
 }
 
-.kanban-view button.kanban-view__cell-btn:focus-visible {
+.kanban-view button.kanban-board__column-btn:focus-visible {
     outline: 2px solid rgba(var(--tv-accent-rgb), 0.35);
     outline-offset: 1px;
 }
 
-.kanban-view button.kanban-view__cell-btn.is-filtered,
-.kanban-view button.kanban-view__cell-btn.is-sorted {
-    color: var(--tv-accent);
-}
-
-/* Task cards in kanban cells */
-.kanban-view__cell-body .task-card {
+/* Task cards in a column */
+.kanban-board__column-body .task-card {
     position: relative;
     top: auto;
     left: auto;
@@ -160,5 +116,6 @@
     min-height: auto;
     transform: none;
     margin-bottom: 0;
+    flex-shrink: 0;
     container-type: inline-size;
 }

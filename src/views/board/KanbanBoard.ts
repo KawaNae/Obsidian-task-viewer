@@ -1,0 +1,192 @@
+/**
+ * A board: the tasks its host hands it, in columns side by side, one value
+ * of a field each, and the other column last (`BoardColumns`). It is a part
+ * a view draws where it wants it, as a saved list is: it holds no frame, no
+ * toolbar and no state, and is handed its board and its filter by its host
+ * (`BoardHost`), which writes a board it hands back and draws it again.
+ *
+ * Each column scrolls down by itself under its header, and the board
+ * scrolls across. The board is made anew at each draw, the cards kept by
+ * their key, so it reads its scroll before the host empties it
+ * (`beforeEmpty`) and puts it back once drawn.
+ */
+
+import { setIcon } from 'obsidian';
+import { t } from '../../i18n';
+import type { BoardConfig } from '../../types';
+import type { PluginContext } from '../../PluginContext';
+import type { TaskReadService } from '../../services/data/TaskReadService';
+import type { FilterState } from '../../services/filter/FilterTypes';
+import { createEmptySortState, hasSortRules } from '../../services/sort/SortTypes';
+import { boardFieldDef } from '../../services/board/BoardFields';
+import { boardLanes, withLook, withoutColumn, type BoardLane } from '../../services/board/BoardColumns';
+import type { TaskCardRenderer, TopRightSpec } from '../taskcard/TaskCardRenderer';
+import { SortMenuComponent } from '../customMenus/SortMenuComponent';
+import { TaskPagingController } from '../sharedUI/TaskPagingController';
+import { PixelScrollRestorer } from '../sharedUI/PixelScrollRestorer';
+import { drawCardBatch, type CardBatchSpec } from '../sharedUI/CardBatch';
+import type { CardReconciler } from '../sharedUI/CardReconciler';
+
+/** What the board reads and draws with. */
+export interface BoardDeps {
+    plugin: PluginContext;
+    readService: TaskReadService;
+    taskRenderer: TaskCardRenderer;
+}
+
+/** Where the board is: what it shows, and where a change of it goes. */
+export interface BoardHost {
+    /** The board drawn (`resolveBoard`). */
+    board(): BoardConfig;
+    /** The tasks the board is handed: those this filter passes. */
+    filter(): FilterState | undefined;
+    /** Write `next`, the board changed; the host draws it again. */
+    writeBoard(next: BoardConfig): void;
+}
+
+/**
+ * The place of every card of a board (`CardKey.scope`). A task is in one
+ * column of a board at most, so one place is enough, and a card that goes
+ * to another column keeps what it had opened.
+ */
+export const BOARD_CARD_SCOPE = 'kb';
+
+export class KanbanBoard {
+    private readonly paging: TaskPagingController;
+    private readonly sortMenu: SortMenuComponent;
+    /** The board's element as last drawn. */
+    private root: HTMLElement | null = null;
+    /** The body of each column as last drawn, by the column's key. */
+    private readonly bodies = new Map<string, HTMLElement>();
+    private readonly boardScroll: PixelScrollRestorer;
+    /** The scroll of each column shown, by its key. */
+    private readonly columnScrolls = new Map<string, PixelScrollRestorer>();
+
+    constructor(
+        private readonly deps: BoardDeps,
+        private readonly host: BoardHost,
+    ) {
+        this.paging = new TaskPagingController(() => deps.plugin.settings.pinnedListPageSize);
+        this.sortMenu = new SortMenuComponent(deps.plugin.app.keymap);
+        this.boardScroll = new PixelScrollRestorer(() => this.root, { axis: 'both' });
+    }
+
+    /** Read the scroll of the board and of its columns, before the element they are in is emptied. */
+    beforeEmpty(): void {
+        this.boardScroll.save();
+        for (const scroll of this.columnScrolls.values()) scroll.save();
+    }
+
+    /** Draw the board at the end of `container`, taking the cards `reconciler` kept. */
+    draw(container: HTMLElement, reconciler: CardReconciler): void {
+        const board = this.host.board();
+        const lanes = boardLanes(board, this.host.filter());
+        const keys = new Set(lanes.map(lane => lane.key));
+        this.paging.pruneRemovedLists(keys);
+        this.keepScrollsOf(keys);
+
+        const root = container.createDiv('kanban-board');
+        this.root = root;
+        this.bodies.clear();
+        const spec: CardBatchSpec = {
+            renderer: this.deps.taskRenderer,
+            settings: this.deps.plugin.settings,
+            scope: BOARD_CARD_SCOPE,
+            topRight: this.topRightOf(board),
+        };
+        for (const lane of lanes) {
+            const tasks = this.deps.readService.getFilteredTasks(lane.query.filter, lane.query.sort);
+            // The other column shows when it holds a task.
+            if (lane.id.kind === 'other' && tasks.length === 0) continue;
+            const body = this.drawColumn(root, board, lane, tasks.length);
+            this.bodies.set(lane.key, body);
+            this.paging.render(body, tasks, lane.key, reconciler, (el, batch, kept) => drawCardBatch(el, batch, spec, kept));
+        }
+
+        this.boardScroll.restore();
+        for (const scroll of this.columnScrolls.values()) scroll.restore();
+    }
+
+    /** Close the popovers the board opened, and let go of the scroll's frames. */
+    close(): void {
+        this.sortMenu.close();
+        this.boardScroll.dispose();
+        for (const scroll of this.columnScrolls.values()) scroll.dispose();
+        this.columnScrolls.clear();
+    }
+
+    /** The column of `lane`: its header, and its body, which is given back for the cards. */
+    private drawColumn(root: HTMLElement, board: BoardConfig, lane: BoardLane, count: number): HTMLElement {
+        const column = root.createDiv('kanban-board__column');
+        if (lane.id.kind === 'value') column.dataset.boardValue = lane.id.value;
+        else column.dataset.boardOther = '';
+
+        const header = column.createDiv('kanban-board__column-header');
+        header.createSpan({ cls: 'kanban-board__column-name', text: this.nameOf(board, lane) });
+        header.createSpan({ cls: 'kanban-board__column-count', text: `(${count})` });
+        // The icon in a span: WebKit does not paint an SVG that is an
+        // immediate child of an inline-flex button.
+        const more = header.createEl('button', { cls: 'tv-icon-btn kanban-board__column-btn' });
+        setIcon(more.createSpan(), 'more-horizontal');
+        more.addEventListener('click', (event) => this.showMenu(event, lane, more));
+
+        return column.createDiv('kanban-board__column-body');
+    }
+
+    private nameOf(board: BoardConfig, lane: BoardLane): string {
+        return lane.id.kind === 'other'
+            ? t('kanban.other')
+            : boardFieldDef(board.field).name(lane.id.value, this.deps.plugin.settings);
+    }
+
+    /** A card's top right: its value's name when the board says so, else nothing. */
+    private topRightOf(board: BoardConfig): TopRightSpec {
+        if (!board.showValueName) return { mode: 'none' };
+        return { mode: 'fields', config: { fields: [boardFieldDef(board.field).topRightField], separator: '' } };
+    }
+
+    /** A column's ⋯ menu: its sort, hide it, and for a value's column, take it out of the board. */
+    private showMenu(event: MouseEvent, lane: BoardLane, anchor: HTMLElement): void {
+        this.deps.plugin.menuPresenter.present((menu) => {
+            menu.addItem(item => item
+                .setTitle(t('kanban.sort'))
+                .setIcon('arrow-up-down')
+                .onClick(() => this.openSort(lane, anchor)));
+            menu.addItem(item => item
+                .setTitle(t('kanban.hideColumn'))
+                .setIcon('eye-off')
+                .onClick(() => this.host.writeBoard(withLook(this.host.board(), lane.id, { hidden: true }))));
+            const { id } = lane;
+            if (id.kind === 'value') {
+                menu.addItem(item => item
+                    .setTitle(t('kanban.removeColumn'))
+                    .setIcon('trash')
+                    .onClick(() => this.host.writeBoard(withoutColumn(this.host.board(), id.value))));
+            }
+        }, { kind: 'mouseEvent', event });
+    }
+
+    private openSort(lane: BoardLane, anchor: HTMLElement): void {
+        this.sortMenu.setSortState(lane.look.sortState ?? createEmptySortState());
+        this.sortMenu.showMenuAtElement(anchor, {
+            onSortChange: () => {
+                const sort = this.sortMenu.getSortState();
+                this.host.writeBoard(withLook(this.host.board(), lane.id, { sortState: hasSortRules(sort) ? sort : undefined }));
+            },
+        });
+    }
+
+    /** Keep the scroll of the columns `keys` names, one for a column new to the board; let go of the others. */
+    private keepScrollsOf(keys: ReadonlySet<string>): void {
+        for (const [key, scroll] of this.columnScrolls) {
+            if (keys.has(key)) continue;
+            scroll.dispose();
+            this.columnScrolls.delete(key);
+        }
+        for (const key of keys) {
+            if (!this.columnScrolls.has(key)) {
+                this.columnScrolls.set(key, new PixelScrollRestorer(() => this.bodies.get(key) ?? null));
+            }
+        }
+    }
+}

@@ -1,16 +1,15 @@
 /**
  * The saved lists of a view, drawn from their definitions: the list frames
- * of Timeline's and Calendar's sidebar (`SidebarFrames`) and the cells of
- * Kanban.
+ * of Timeline's and Calendar's sidebar (`SidebarFrames`).
  *
  * One list is one section (`ListSectionRenderer`): which tasks it shows
- * (`PinnedListQuery`), its pages, its cards, its sort and filter popovers,
- * its rename, the top-right editor and the items its ⋯ menu shares. What
- * differs is only where the lists sit, and that is the placement's: it holds
- * the lists, writes them, and adds its own menu items (reorder and remove in
- * the sidebar, rows and columns on the board). A placement that holds
- * nothing but lists draws them all at once (`draw`); one that draws other
- * things between them draws each where it stands (`drawList`).
+ * (`PinnedListQuery`), its pages, its cards (`drawCardBatch`, as a board's
+ * column draws its own), its sort and filter popovers, its rename, the
+ * top-right editor and the items its ⋯ menu shares. Where the lists sit is
+ * the placement's: it holds the lists, writes them, and adds its own menu
+ * items (reorder and remove in the sidebar). A placement that holds nothing
+ * but lists draws them all at once (`draw`); one that draws other things
+ * between them draws each where it stands (`drawList`).
  */
 
 import type { Menu } from 'obsidian';
@@ -32,6 +31,7 @@ import { TopRightConfigEditor } from '../customMenus/TopRightConfigEditor';
 import { renderListSection, startListSectionRename, type ListSectionClasses } from './ListSectionRenderer';
 import { TaskPagingController } from './TaskPagingController';
 import type { CardReconciler } from './CardReconciler';
+import { drawCardBatch } from './CardBatch';
 
 /** What the lists read and draw with: the view's card renderer, the tasks, the plugin's menus and settings. */
 export interface ListSectionDeps {
@@ -184,20 +184,14 @@ export class TaskListSections {
         list: PinnedListDefinition,
         reconciler: CardReconciler | null,
     ): void {
-        const settings = this.deps.plugin.settings;
-        const topRight = list.topRight
-            ? { mode: 'fields' as const, config: list.topRight }
-            : { mode: 'none' as const };
-        // Each list is its own place, so a task in several lists, or in a
-        // list and on the view's grid, is opened apart in each.
-        const scope = `${this.placement.scopePrefix}-${list.id}`;
-        for (const task of tasks) {
-            const key = { scope, name: task.id };
-            const reused = reconciler?.acquire(key, task);
-            const card = reused ?? body.createDiv('task-card');
-            if (reused) body.appendChild(reused);
-            this.deps.taskRenderer.render(card, task, settings, { key, topRight });
-        }
+        drawCardBatch(body, tasks, {
+            renderer: this.deps.taskRenderer,
+            settings: this.deps.plugin.settings,
+            // Each list is its own place, so a task in several lists, or in a
+            // list and in the view's body, is opened apart in each.
+            scope: `${this.placement.scopePrefix}-${list.id}`,
+            topRight: list.topRight ? { mode: 'fields', config: list.topRight } : { mode: 'none' },
+        }, reconciler);
     }
 
     /**

@@ -235,33 +235,6 @@ export const F = {
         };
     },
 
-    /** Kanban's rows of cells. A cell is a saved list, written as a list of a sidebar is. */
-    grid(key: string, opts: FieldOptions = {}): ConfigField<PinnedListDefinition[][]> {
-        return {
-            key,
-            legacyKeys: opts.legacyKeys,
-            parse(raw, report) {
-                if (!Array.isArray(raw)) return undefined;
-                const grid = parseGrid(raw, report);
-                return grid.length > 0 ? grid : undefined;
-            },
-            serialize(value) {
-                if (!Array.isArray(value) || value.length === 0) return undefined;
-                return value.map(row => row.map(serializePinnedList));
-            },
-            toUriParam(value) {
-                if (!Array.isArray(value) || value.length === 0) return undefined;
-                return encodeBase64Json(value.map(row => row.map(serializePinnedList)));
-            },
-            fromUriParam(raw, report) {
-                const decoded = tryDecodeBase64Json(raw);
-                if (!Array.isArray(decoded)) return undefined;
-                const grid = parseGrid(decoded, report);
-                return grid.length > 0 ? grid : undefined;
-            },
-        };
-    },
-
     /**
      * A board (`BoardConfig`): its field, its columns in order, the other
      * column and whether a card names its value. A field of a kind not known
@@ -548,16 +521,6 @@ function parsePinnedList(obj: Record<string, unknown>, report?: ReportIssue): Pi
         }
     }
     return def;
-}
-
-function parseGrid(raw: unknown[], report?: ReportIssue): PinnedListDefinition[][] {
-    const grid: PinnedListDefinition[][] = [];
-    for (const row of raw) {
-        if (!Array.isArray(row)) continue;
-        const parsedRow = parseEntries(row, obj => parsePinnedList(obj, report));
-        if (parsedRow.length > 0) grid.push(parsedRow);
-    }
-    return grid;
 }
 
 /** The board `raw` holds, or undefined when it is no object or its field is not known. */

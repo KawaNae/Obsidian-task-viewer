@@ -782,12 +782,6 @@
     "startCountdown": "⏳ カウントダウン",
     "rename": "名前変更",
     "applyViewFilter": "ビューフィルターを適用",
-    "insertRowAbove": "上に行を挿入",
-    "insertRowBelow": "下に行を挿入",
-    "insertColumnLeft": "左に列を挿入",
-    "insertColumnRight": "右に列を挿入",
-    "removeRow": "行を削除",
-    "removeColumn": "列を削除",
     "addAbove": "上に追加",
     "addBelow": "下に追加",
     "moveUp": "上に移動",
@@ -957,6 +951,12 @@
     "topRightFieldPlaceholder": "フィールドを追加...",
     "topRightPrefix": "接頭辞",
     "topRightSuffix": "接尾辞"
+  },
+  "kanban": {
+    "other": "その他",
+    "sort": "並べ替え",
+    "hideColumn": "列を非表示",
+    "removeColumn": "列から外す"
   },
   "calendar": {
     "weekdaysShort": "日,月,火,水,木,金,土",

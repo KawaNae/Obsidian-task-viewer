@@ -782,12 +782,6 @@
     "startCountdown": "⏳ Countdown",
     "rename": "Rename",
     "applyViewFilter": "Apply view filter",
-    "insertRowAbove": "Insert Row Above",
-    "insertRowBelow": "Insert Row Below",
-    "insertColumnLeft": "Insert Column Left",
-    "insertColumnRight": "Insert Column Right",
-    "removeRow": "Remove Row",
-    "removeColumn": "Remove Column",
     "addAbove": "Add above",
     "addBelow": "Add below",
     "moveUp": "Move up",
@@ -957,6 +951,12 @@
     "topRightFieldPlaceholder": "Add field...",
     "topRightPrefix": "Prefix",
     "topRightSuffix": "Suffix"
+  },
+  "kanban": {
+    "other": "Other",
+    "sort": "Sort",
+    "hideColumn": "Hide column",
+    "removeColumn": "Remove column"
   },
   "calendar": {
     "weekdaysShort": "Sun,Mon,Tue,Wed,Thu,Fri,Sat",
