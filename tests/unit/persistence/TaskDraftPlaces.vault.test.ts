@@ -181,11 +181,11 @@ describe('a draft put and read back', () => {
         });
     }
 
-    it('with no date: the draft reads an empty start date, as the row reads back', async () => {
+    it('with no date: the draft reads no start date, as the row reads back', async () => {
         const s = await open({ [DAILY]: DAILY_NOTE });
         const { draft, read } = await putDraft(s, s.places.dailyNote(DAY), { content: '日付なし' }, DAILY);
-        expect(draft.startDate).toBe('');
-        expect(read.startDate).toBe('');
+        expect(draft.startDate).toBeUndefined();
+        expect(read.startDate).toBeUndefined();
     });
 
     it('in a daily note not there yet', async () => {

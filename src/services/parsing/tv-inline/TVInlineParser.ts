@@ -53,7 +53,7 @@ export class TVInlineParser implements LeafParserStrategy {
         // any.
         const dates = readDateBlock(text);
         const content = dates ? withoutDateBlocks(text, dates) : text;
-        const { startDate: date, startTime, endDate, endTime, due } = dates?.values ?? { startDate: '' };
+        const { startDate: date, startTime, endDate, endTime, due } = dates?.values ?? {};
         const unreadDateBlocks = dates ? unreadBlocks(text, dates) : [];
 
         // No early return: TVInline accepts any classified checkbox line, with
@@ -121,14 +121,14 @@ export class TVInlineParser implements LeafParserStrategy {
      * Validate parsed date/time fields using shared rules.
      */
     private validateDateBlock(
-        date: string,
+        date: string | undefined,
         startTime: string | undefined,
         endDate: string | undefined,
         endTime: string | undefined,
         due: string | undefined,
     ): DateTimeValidationResult | undefined {
         return validateDateTimeRules({
-            startDate: date || undefined,
+            startDate: date,
             startTime, endDate, endTime, due,
             endDateImplicit: !endDate,
         });

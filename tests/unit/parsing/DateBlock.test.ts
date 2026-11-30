@@ -93,8 +93,8 @@ describe('readDateBlock', () => {
             endDate: '2026-01-16', endTime: '09:30',
             due: '2026-01-20T12:00',
         });
-        expect(readDateBlock('x @T09:00>10:00')!.values).toEqual({ startDate: '', startTime: '09:00', endTime: '10:00' });
-        expect(readDateBlock('x @>>2026-01-20')!.values).toEqual({ startDate: '', due: '2026-01-20' });
+        expect(readDateBlock('x @T09:00>10:00')!.values).toEqual({ startTime: '09:00', endTime: '10:00' });
+        expect(readDateBlock('x @>>2026-01-20')!.values).toEqual({ due: '2026-01-20' });
     });
 
     it('counts the separators of the first block', () => {
@@ -104,7 +104,7 @@ describe('readDateBlock', () => {
 
     it('reads the empty block @> as no dates', () => {
         const reading = readDateBlock('x @> @2026-02-02')!;
-        expect(reading.values).toEqual({ startDate: '' });
+        expect(reading.values).toEqual({});
         expect(reading.extraBlocks.map(e => e.text)).toEqual(['@2026-02-02']);
     });
 
@@ -113,7 +113,7 @@ describe('readDateBlock', () => {
     it('reads no dates of a block naming a day or a time that does not exist', () => {
         for (const text of ['x @2026-02-30', 'x @2026-13-45', 'x @2026-03-01T25:00', 'x @2026-03-01>2026-02-29', 'x @09:00>24:00', 'x @>>2025-02-29']) {
             const reading = readDateBlock(text)!;
-            expect(reading.values, text).toEqual({ startDate: '' });
+            expect(reading.values, text).toEqual({});
             expect(reading.unread, text).toHaveLength(1);
         }
     });
@@ -121,7 +121,7 @@ describe('readDateBlock', () => {
     it('marks each segment that does not read, and does not take a later block for the dates', () => {
         const text = 'x @2026-02-30>2026-03-01T99:99>2026-03-02 @2026-03-05';
         const reading = readDateBlock(text)!;
-        expect(reading.values).toEqual({ startDate: '' });
+        expect(reading.values).toEqual({});
         expect(reading.unread!.map(span => cut(text, span))).toEqual(['2026-02-30', '2026-03-01T99:99']);
         expect(reading.extraBlocks.map(e => e.text)).toEqual(['@2026-03-05']);
     });
