@@ -19,7 +19,7 @@ import type { TaskReadService } from '../../services/data/TaskReadService';
 import type { FilterState } from '../../services/filter/FilterTypes';
 import { createEmptySortState, hasSortRules } from '../../services/sort/SortTypes';
 import { boardFieldDef } from '../../services/board/BoardFields';
-import { boardLanes, withLook, withoutColumn, type BoardLane } from '../../services/board/BoardColumns';
+import { boardLanes, boardTopRight, withLook, withoutColumn, type BoardLane } from '../../services/board/BoardColumns';
 import type { TaskCardRenderer, TopRightSpec } from '../taskcard/TaskCardRenderer';
 import { SortMenuComponent } from '../customMenus/SortMenuComponent';
 import { TaskPagingController } from '../sharedUI/TaskPagingController';
@@ -139,10 +139,9 @@ export class KanbanBoard {
             : boardFieldDef(board.field).name(lane.id.value, this.deps.plugin.settings);
     }
 
-    /** A card's top right: its value's name when the board says so, else nothing. */
     private topRightOf(board: BoardConfig): TopRightSpec {
-        if (!board.showValueName) return { mode: 'none' };
-        return { mode: 'fields', config: { fields: [boardFieldDef(board.field).topRightField], separator: '' } };
+        const config = boardTopRight(board);
+        return config ? { mode: 'fields', config } : { mode: 'none' };
     }
 
     /** A column's ⋯ menu: its sort, hide it, and for a value's column, take it out of the board. */
