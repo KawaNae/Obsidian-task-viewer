@@ -35,6 +35,13 @@ export interface HubForm {
     /** Say above the write where what is held goes, and what of that place to heed; none takes back what was said. */
     sayPlace(issues: readonly FormIssue<never>[]): void;
     /**
+     * Say above the write, beside where it goes, what the task made would
+     * not meet of what it was made to meet (a list's conditions); none takes
+     * back what was said. It changes as the fields are typed in, so a line
+     * hidden stays hidden as it does.
+     */
+    sayFilter(issues: readonly FormIssue<never>[]): void;
+    /**
      * Ask `HubHost.draft` again and draw the row of buttons as it answers
      * now: with something held, cancel, its write (whether it may be asked,
      * whether one is under way, what it reads) and the line above it; with

@@ -9,6 +9,11 @@ import { NotePlaces } from '../../../src/services/data/NotePlaces';
 import type { DraftGiven, DraftSeed } from '../../../src/services/data/TaskDraft';
 import { TaskUpdateBuilder } from '../../../src/modals/form/TaskUpdateBuilder';
 import type { FormIssue } from '../../../src/modals/form/FormIssue';
+import type { DraftWanted } from '../../../src/modals/hub/DraftHost';
+import { TaskFilterEngine } from '../../../src/services/filter/TaskFilterEngine';
+import { compileFilter } from '../../../src/services/filter/FilterExpr';
+import type { FilterCondition, FilterState } from '../../../src/services/filter/FilterTypes';
+import { cond, testContext } from '../helpers/filterContext';
 import { DEFAULT_SETTINGS } from '../../../src/types';
 import { openLiveVault, type VaultSession } from '../helpers/vaultSession';
 
@@ -37,18 +42,20 @@ const VAULT = {
     'plain.md': '## Tasks\n',
 };
 
-async function rig(given: DraftGiven, place: (p: CreatePlaces) => CreatePlace | null = () => null, seed: DraftSeed = {}) {
+async function rig(given: DraftGiven, place: (p: CreatePlaces) => CreatePlace | null = () => null, seed: DraftSeed = {}, wanted?: DraftWanted) {
     const { contents, session } = await openLiveVault(VAULT, s => { live = s; });
     const places = new CreatePlaces(session.app, session.ops, () => DEFAULT_SETTINGS, (id) => session.index.getTask(id));
     const notePlaces = new NotePlaces(session.app, () => DEFAULT_SETTINGS);
-    const { host, fields: opens } = draftHostOf(session.app, place(places), seed, { places, notePlaces, settings: () => DEFAULT_SETTINGS }, { given });
-    const form: HubForm & { place: (readonly FormIssue<never>[])[] } = {
+    const { host, fields: opens } = draftHostOf(session.app, place(places), seed, { places, notePlaces, settings: () => DEFAULT_SETTINGS }, { given, ...(wanted && { wanted }) });
+    const form: HubForm & { place: (readonly FormIssue<never>[])[]; filter: (readonly FormIssue<never>[])[] } = {
         place: [],
+        filter: [],
         refresh: () => { },
         showShut: () => { },
         sayPut: () => { },
         sayWrite: () => { },
         sayPlace(issues) { this.place.push(issues); },
+        sayFilter(issues) { this.filter.push(issues); },
         showDraft: () => { },
         write: () => { host.create(); },
         putTyped: () => true,
@@ -63,7 +70,12 @@ async function rig(given: DraftGiven, place: (p: CreatePlaces) => CreatePlace | 
     host.attach(panel);
     await settle();
     return {
-        contents, host, panel, session,
+        contents, host, panel, session, form,
+        put: async (updates: Parameters<typeof host.put>[0]) => {
+            const taken = host.put(updates);
+            host.drawNow();
+            return taken;
+        },
         type: async (note: string) => {
             fields.fieldsChanged({ note: typed(note), heading: 'Tasks' });
             await settle();
@@ -150,3 +162,42 @@ describe('the hub on a task not written yet, given values a place may give', () 
         expect(made?.validation).toBeUndefined();
     });
 });
+
+describe('the hub on a task made to meet a filter', () => {
+    const WANT = and(cond('color', 'includes', ['red']), cond('tag', 'includes', ['work']));
+    const wanted: DraftWanted = {
+        fits: (task) => TaskFilterEngine.evaluate(task, compileFilter(WANT), testContext()),
+        why: 'not shown',
+    };
+    const WARNING = [{ at: 'form', tone: 'warning', text: 'not shown' }];
+
+    it('says nothing while the task meets it, as it opens and as the place answers', async () => {
+        const r = await rig({ color: 'red', tags: ['work'] }, () => null, {}, wanted);
+        expect(r.form.filter.length).toBeGreaterThan(0);
+        expect(r.form.filter.every(issues => issues.length === 0)).toBe(true);
+        await r.type('red');
+        expect(r.form.filter.at(-1)).toEqual([]);
+    });
+
+    it('warns while a field\'s change leaves it not met, and takes the warning back once it is met again', async () => {
+        const r = await rig({ color: 'red', tags: ['work'] }, () => null, {}, wanted);
+        await r.put(TaskUpdateBuilder.styleField(r.host.task(), 'color', 'green'));
+        expect(r.form.filter.at(-1)).toEqual(WARNING);
+        await r.put(TaskUpdateBuilder.styleField(r.host.task(), 'color', 'red'));
+        expect(r.form.filter.at(-1)).toEqual([]);
+    });
+
+    it('judges the task where the place puts it: what the note gives counts', async () => {
+        const r = await rig({ tags: ['work'] }, () => null, {}, wanted);
+        expect(r.form.filter.at(-1)).toEqual(WARNING);
+        await r.type('red');
+        expect(r.form.filter.at(-1)).toEqual([]);
+        await r.type('blue');
+        expect(r.form.filter.at(-1)).toEqual(WARNING);
+        expect(r.host.canCreate()).toBe(true);
+    });
+});
+
+function and(...filters: FilterCondition[]): FilterState {
+    return { filters, logic: 'and' };
+}

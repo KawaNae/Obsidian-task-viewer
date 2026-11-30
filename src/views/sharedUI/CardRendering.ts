@@ -1,7 +1,11 @@
 import type { App, Component, HoverParent } from 'obsidian';
 import type { Task } from '../../types';
 import type { CreatePlace } from '../../services/data/CreatePlaces';
-import type { DraftOptions, DraftSeed } from '../../services/data/TaskDraft';
+import type { DraftOptions, DraftSeed, DraftWants } from '../../services/data/TaskDraft';
+import { compileFilter } from '../../services/filter/FilterExpr';
+import { TaskFilterEngine } from '../../services/filter/TaskFilterEngine';
+import type { DraftWanted } from '../../modals/hub/DraftHost';
+import { t } from '../../i18n';
 import type { PluginContext } from '../../PluginContext';
 import type { TimerHost } from '../../timer/TimerWidget';
 import { TaskCardRenderer } from '../taskcard/TaskCardRenderer';
@@ -140,6 +144,7 @@ export function createTaskHubOpener(deps: {
             notePlaces: plugin.getNotePlaces(),
         }, {
             ...(options.given && { given: options.given }),
+            ...(options.wants && { wanted: wantedOf(options.wants, plugin) }),
         });
     };
 
@@ -147,5 +152,25 @@ export function createTaskHubOpener(deps: {
         open,
         openDraft,
         get cards() { return cards; },
+    };
+}
+
+/** The warning of a task made to meet a filter, by what it is made from: one key each. */
+const UNMET: Record<DraftWants['from'], string> = {
+    list: 'modal.newTask.unmet.list',
+    kanban: 'modal.newTask.unmet.kanban',
+};
+
+/**
+ * What a task made to meet `wants` is judged by: its filter, as the views
+ * evaluate it (`TaskFilterEngine`, the plugin's context read at each
+ * judgment, so a preset counts from now), and the warning of where it is
+ * made from.
+ */
+function wantedOf(wants: DraftWants, plugin: PluginContext): DraftWanted {
+    const expr = compileFilter(wants.filter);
+    return {
+        fits: (task) => TaskFilterEngine.evaluate(task, expr, plugin.getTaskReadService().windowContext()),
+        why: t(UNMET[wants.from]),
     };
 }

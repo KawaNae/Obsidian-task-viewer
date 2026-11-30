@@ -82,6 +82,7 @@ function hostAnswering(written: boolean, fresh: Task | undefined, refused: Index
         sayPut(refusal) { this.said.push(refusal); },
         sayWrite: vi.fn(),
         sayPlace: vi.fn(),
+        sayFilter: () => { },
         showDraft: vi.fn(),
         write: vi.fn(),
         putTyped: vi.fn(() => true),
