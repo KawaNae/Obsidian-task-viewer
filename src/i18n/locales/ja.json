@@ -960,7 +960,7 @@
     "hideColumnNamed": "列 {{name}} を非表示",
     "removeColumn": "列から外す",
     "columnSettings": "列の設定",
-    "moveColumn": "ドラッグで列 {{name}} を並べ替え",
+    "moveColumn": "ドラッグで列 {{name}} を並べ替え（チェックボックスで Alt+↑/↓）",
     "showValueName": "カードに値の名前を表示"
   },
   "calendar": {

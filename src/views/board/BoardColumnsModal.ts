@@ -15,7 +15,8 @@ import type { BoardHost } from './KanbanBoard';
  * - A row's checkbox makes its value a column, put after the columns, or
  *   takes the column out, its tasks going to the other column
  * - A column's row is dragged by its handle to another place among the
- *   columns; a value that is no column has no order to keep, and no handle
+ *   columns, or moved a place by Alt+Up and Alt+Down on its checkbox; a
+ *   value that is no column has no order to keep, and no handle
  * - A column's eye hides it or shows it again; the other column has its eye
  *   alone
  *
@@ -108,6 +109,17 @@ export class BoardColumnsModal {
                     ? withColumnAt(now, { value: choice.value }, now.columns.length)
                     : withoutColumn(now, choice.value));
             }, { signal: rows.signal });
+            // Alt+Up and Alt+Down move a column a place, as the hub's list moves an item.
+            if (choice.column) {
+                check.addEventListener('keydown', (e: KeyboardEvent) => {
+                    if (!e.altKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
+                    const { columns: now } = this.host.board();
+                    const to = now.findIndex(c => c.value === choice.value) + (e.key === 'ArrowUp' ? -1 : 1);
+                    if (to < 0 || to >= now.length) return;
+                    e.preventDefault();
+                    this.move(choice.value, to);
+                }, { signal: rows.signal });
+            }
             label.createSpan({ cls: 'board-columns__name', text: name });
             // A value that is no column has nothing to hide.
             if (choice.column) this.drawEye(row, { kind: 'value', value: choice.value }, name, !!choice.column.hidden, rows.signal);
