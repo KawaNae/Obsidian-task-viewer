@@ -411,6 +411,14 @@ function meetsProperty(value: Property, named: Property): boolean {
 }
 
 /**
+ * The most clauses an "or" of tags is read into. Each clause is compared
+ * with each other one, so the clauses of an "or" whose items each name
+ * several tags, as many as each item's times each other's, take seconds by
+ * the thousands; a filter written by hand rarely comes near this many.
+ */
+const MAX_CLAUSES = 256;
+
+/**
  * The tags of a task, which holds more than one: clauses each of which it
  * meets, a clause met where one of its literals is (see {@link PossibleTags}).
  */
@@ -451,10 +459,16 @@ class Clauses {
         return new Clauses([...this.clauses, ...other.clauses], a ?? b);
     }
 
-    /** Either's clauses: each clause of one with each of the other; the only tags where both name them alike. */
+    /**
+     * Either's clauses: each clause of one with each of the other; the only
+     * tags where both name them alike. Where they would be more than
+     * {@link MAX_CLAUSES}, none: any tags, which holds what either lets the
+     * task have, and leaves the clauses as few as reading them stays quick.
+     */
     join(other: Clauses): Clauses {
         const [a, b] = [this.exactly, other.exactly];
-        return new Clauses(this.clauses.flatMap(c => other.clauses.map(d => [...c, ...d])), a && b && sameTags(a, b) ? a : null);
+        const many = this.clauses.length * other.clauses.length > MAX_CLAUSES;
+        return new Clauses(many ? [] : this.clauses.flatMap(c => other.clauses.map(d => [...c, ...d])), a && b && sameTags(a, b) ? a : null);
     }
 
     /**
