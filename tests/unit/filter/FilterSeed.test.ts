@@ -1,10 +1,11 @@
 import { describe, it, expect } from 'vitest';
-import type { Task } from '../../../src/types';
-import { decidedSeed, meetSeeds as meetIn, seedOfExpr as seedOfExprIn, seedOfFilter as seedIn, type FilterSeed, type Possible } from '../../../src/services/filter/FilterSeed';
+import type { Property, Task } from '../../../src/types';
+import { decidedSeed, meetSeeds as meetIn, seedOfExpr as seedOfExprIn, seedOfFilter as seedIn, type FilterSeed, type Possible, type TagLiteral } from '../../../src/services/filter/FilterSeed';
 import type { FilterExpr } from '../../../src/services/filter/FilterExpr';
 import { compileFilter } from '../../../src/services/filter/FilterExpr';
 import type { FilterItem, FilterState } from '../../../src/services/filter/FilterTypes';
 import { PropertyMatch } from '../../../src/services/filter/PropertyMatch';
+import { TagRule } from '../../../src/services/parsing/utils/TagRule';
 import { cond, evaluateFilter } from '../helpers/filterContext';
 import { makeTask } from '../helpers/makeTask';
 
@@ -26,8 +27,8 @@ function decided(filter: FilterState | undefined, ctx = CTX) {
 }
 
 /** A task made of what the filter names, the given values inherited, in the note it names: what the filter shows once it is made. */
-function made(filter: FilterState): Task {
-    const { seed, given, notePath } = decided(filter, CTX);
+function made(filter: FilterState, ctx = CTX): Task {
+    const { seed, given, notePath } = decided(filter, ctx);
     return makeTask({ statusChar: seed.statusChar ?? ' ', file: notePath ?? 'note.md', cascadeContext: given, tags: [] });
 }
 
@@ -412,45 +413,145 @@ describe('seedOfFilter', () => {
     });
 
     describe('agrees with the filter', () => {
-        type Field = 'status' | 'color' | 'note' | 'property';
-        const withValue = (field: Field, value: string): Task => {
-            switch (field) {
-                case 'status': return makeTask({ statusChar: value });
-                case 'color': return makeTask(value === '' ? {} : { color: value });
-                case 'note': return makeTask({ file: value });
-                case 'property': {
-                    const typed = PropertyMatch.query(value);
-                    return makeTask(typed.type === 'null' ? {} : { properties: { k: { key: 'k', value: typed } } });
-                }
-            }
-        };
-        const possibleOf = (values: FilterSeed, field: Field): Possible<string> => {
-            if (field !== 'property') return values[field];
-            const p = values.properties.get('k') ?? possible<never>('notIn');
-            return { kind: p.kind, values: p.values.map(v => v.value.type === 'list' ? '' : v.value.spelling) };
-        };
-        const cases: { field: Field; filter: FilterState; probes: string[] }[] = [
-            { field: 'status', filter: and(cond('status', 'includes', ['x', '/']), cond('status', 'excludes', ['x'])), probes: [' ', 'x', '/', '-'] },
-            { field: 'status', filter: or(cond('status', 'includes', ['x']), and(cond('status', 'excludes', ['x']), cond('status', 'excludes', [' ']))), probes: [' ', 'x', '/', '-'] },
-            { field: 'status', filter: and(cond('status', 'excludes', ['x', '/']), or(cond('status', 'includes', ['/', '-']), cond('status', 'includes', [' ']))), probes: [' ', 'x', '/', '-'] },
-            { field: 'color', filter: or(cond('color', 'includes', ['#ff0000']), cond('color', 'includes', ['blue'])), probes: ['ff0000', 'blue', 'red', ''] },
-            { field: 'color', filter: and(cond('color', 'excludes', ['red'])), probes: ['red', 'blue', ''] },
-            { field: 'note', filter: and(cond('file', 'includes', ['a.md', 'b.md']), or(cond('file', 'excludes', ['a.md']), cond('file', 'includes', ['c.md']))), probes: ['a.md', 'b.md', 'c.md'] },
-            { field: 'property', filter: and(prop('k', 'equals', 'Home'), prop('K', 'equals', 'home')), probes: ['home', 'HOME', 'work', ''] },
-            { field: 'property', filter: and(cond('status', 'includes', [' ']), prop('k', 'equals', '3'), { property: 'property', operator: 'notContains', key: 'k', value: '4' }), probes: ['3', '3.0', '4', ''] },
-        ];
+        /**
+         * A field: what the calculation lets it hold, a task holding a probe
+         * of it, and the condition naming a value the calculation gives, so
+         * the engine says whether a task holding the probe holds that value.
+         */
+        interface Field<T> {
+            possible(seed: FilterSeed): Possible<T>;
+            task(probe: string): Task;
+            naming(value: T): FilterItem;
+        }
+        /**
+         * Probes of a field under a filter. Where `exact` is false, the
+         * calculation may let the field hold more than the filter does, as a
+         * condition it does not read (`notContains`) or an "or" of "only"
+         * leaves.
+         */
+        interface Case { filter: FilterState; probes: string[]; exact?: false; ctx?: typeof CTX }
 
-        it('shows a task holding a value the calculation lets the field hold, and no task holding one it does not', () => {
-            for (const { field, filter, probes } of cases) {
-                const p = possibleOf(seedOfFilter(filter, CTX), field);
-                for (const probe of probes) {
-                    const listed = p.values.some(v => field === 'property'
-                        ? PropertyMatch.equals(PropertyMatch.query(probe), PropertyMatch.query(v)) && PropertyMatch.equals(PropertyMatch.query(v), PropertyMatch.query(probe))
-                        : v === probe);
-                    const held = (p.kind === 'in') === listed;
-                    expect({ field, filter, probe, shown: evaluateFilter(withValue(field, probe), filter) }).toEqual({ field, filter, probe, shown: held });
+        const momentText = (m: { date: string; time?: string }) => (m.time ? `${m.date}T${m.time}` : m.date);
+        const dateField = (property: 'startDate' | 'endDate' | 'due', slot: 'start' | 'end' | 'due'): Field<{ date: string; time?: string } | null> => ({
+            possible: seed => seed[slot],
+            task: probe => {
+                if (probe === '') return makeTask();
+                if (property === 'due') return makeTask({ due: probe });
+                const [date, time] = probe.split('T');
+                return makeTask(property === 'startDate' ? { startDate: date, startTime: time } : { endDate: date, endTime: time });
+            },
+            naming: value => (value === null ? cond(property, 'isNotSet') : cond(property, 'equals', momentText(value))),
+        });
+        const propertyValue = (probe: string) => (probe.startsWith('[')
+            ? { type: 'list' as const, items: probe.slice(1, -1).split(',').map(item => PropertyMatch.query(item.trim()) as never) }
+            : PropertyMatch.query(probe));
+
+        const fields = {
+            status: { possible: s => s.status, task: probe => makeTask({ statusChar: probe }), naming: v => cond('status', 'includes', [v]) } as Field<string>,
+            color: { possible: s => s.color, task: probe => makeTask(probe === '' ? {} : { color: probe }), naming: v => cond('color', 'includes', [v]) } as Field<string>,
+            note: { possible: s => s.note, task: probe => makeTask({ file: probe }), naming: v => cond('file', 'includes', [v]) } as Field<string>,
+            property: {
+                possible: s => s.properties.get('k') ?? possible<never>('notIn'),
+                task: probe => {
+                    const value = propertyValue(probe);
+                    return makeTask(value.type === 'null' ? {} : { properties: { k: { key: 'k', value } } });
+                },
+                naming: v => prop('k', 'equals', v.value.type === 'list' ? '' : v.value.spelling),
+            } as Field<Property>,
+            start: dateField('startDate', 'start'),
+            end: dateField('endDate', 'end'),
+            due: dateField('due', 'due'),
+        };
+
+        const cases: { [F in keyof typeof fields]: Case[] } = {
+            status: [
+                { filter: and(cond('status', 'includes', ['x', '/']), cond('status', 'excludes', ['x'])), probes: [' ', 'x', '/', '-'] },
+                { filter: or(cond('status', 'includes', ['x']), and(cond('status', 'excludes', ['x']), cond('status', 'excludes', [' ']))), probes: [' ', 'x', '/', '-'] },
+                { filter: and(cond('status', 'excludes', ['x', '/']), or(cond('status', 'includes', ['/', '-']), cond('status', 'includes', [' ']))), probes: [' ', 'x', '/', '-'] },
+            ],
+            color: [
+                { filter: or(cond('color', 'includes', ['#ff0000']), cond('color', 'includes', ['blue'])), probes: ['ff0000', 'blue', 'red', ''] },
+                { filter: and(cond('color', 'excludes', ['red'])), probes: ['red', 'blue', ''] },
+            ],
+            note: [
+                { filter: and(cond('file', 'includes', ['a.md', 'b.md']), or(cond('file', 'excludes', ['a.md']), cond('file', 'includes', ['c.md']))), probes: ['a.md', 'b.md', 'c.md'] },
+            ],
+            property: [
+                { filter: and(prop('k', 'equals', 'Home'), prop('K', 'equals', 'home')), probes: ['home', 'HOME', 'work', '', '"home"', '[home, x]', '[x, y]'] },
+                { filter: or(prop('k', 'equals', '3'), prop('k', 'equals', '"3"')), probes: ['3', '3.0', '"3"', '4', '', '[3]', '["3", 4]'] },
+                { filter: and(prop('k', 'equals', '"3"')), probes: ['3', '"3"', '4', '[3]'] },
+                {
+                    filter: and(cond('status', 'includes', [' ']), prop('k', 'equals', '3'), { property: 'property', operator: 'notContains', key: 'k', value: '4' }),
+                    probes: ['3', '3.0', '"3"', '4', '', '[3, 5]', '[3, 4]'],
+                    exact: false,
+                },
+            ],
+            start: [
+                { filter: and(cond('startDate', 'equals', '2026-12-01'), cond('startDate', 'equals', '2026-12-01T09:00')), probes: ['2026-12-01', '2026-12-01T09:00', '2026-12-01T10:00', '2026-12-02', ''] },
+                {
+                    filter: or(cond('startDate', 'equals', '2026-12-01'), cond('startDate', 'equals', '2026-12-01T03:00')),
+                    probes: ['2026-12-01', '2026-12-01T03:00', '2026-12-01T04:59', '2026-12-01T05:00', '2026-12-02T03:00', ''],
+                    ctx: { ...CTX, startHour: 5 },
+                },
+            ],
+            end: [
+                { filter: and(cond('endDate', 'equals', '2026-12-01'), cond('endDate', 'equals', '2026-12-02T00:00')), probes: ['2026-12-01', '2026-12-02', '2026-12-02T00:00', '2026-12-01T12:00', ''] },
+            ],
+            due: [
+                { filter: or(cond('due', 'equals', '2026-12-05'), cond('due', 'isNotSet')), probes: ['2026-12-05', '2026-12-05T17:00', '2026-12-06', ''] },
+                { filter: and(cond('due', 'isSet'), or(cond('due', 'equals', '2026-12-05T17:00'), cond('due', 'equals', '2026-12-05'))), probes: ['2026-12-05', '2026-12-05T17:00', '2026-12-06T00:00', ''] },
+            ],
+        };
+
+        for (const name of Object.keys(fields) as (keyof typeof fields)[]) {
+            it(`shows a task holding a value of the ${name} the calculation lets it hold, and no task holding one it does not`, () => {
+                const field = fields[name] as Field<unknown>;
+                for (const { filter, probes, exact, ctx = CTX } of cases[name]) {
+                    const clock = { startHour: ctx.startHour, now: ctx.now };
+                    const p = field.possible(seedOfFilter(filter, ctx));
+                    for (const probe of probes) {
+                        const task = field.task(probe);
+                        const listed = p.values.some(v => evaluateFilter(task, and(field.naming(v)), clock));
+                        const shown = evaluateFilter(task, filter, clock);
+                        const held = (p.kind === 'in') === listed;
+                        // A task the filter shows holds a value the calculation lets the field hold.
+                        if (shown) expect({ filter, probe, held }).toEqual({ filter, probe, held: true });
+                        if (exact !== false) expect({ filter, probe, shown }).toEqual({ filter, probe, shown: held });
+                    }
+                    // A task made with the one value, where it is given (an end's time is not without a start's), is shown.
+                    const task = made(filter, ctx);
+                    if (p.kind === 'in' && p.values.length === 1 && evaluateFilter(task, and(field.naming(p.values[0])), clock)) {
+                        expect(evaluateFilter(task, filter, clock)).toBe(true);
+                    }
                 }
-                if (p.kind === 'in' && p.values.length === 1) expect(evaluateFilter(made(filter), filter)).toBe(true);
+            });
+        }
+
+        it('shows a task holding tags the calculation lets it have, and no task holding others', () => {
+            const meets = (tags: readonly string[], { tag, under, yes }: TagLiteral) =>
+                tags.some(t => (under ? TagRule.isUnder(t, tag) : TagRule.key(t) === TagRule.key(tag))) === yes;
+            const lets = (seed: FilterSeed, tags: readonly string[]) => {
+                const { clauses, exactly } = seed.tags;
+                const keys = new Set(tags.map(TagRule.key));
+                return clauses.every(c => c.some(l => meets(tags, l)))
+                    && (exactly === null || (exactly.length === keys.size && exactly.every(t => keys.has(TagRule.key(t)))));
+            };
+            const tagCases: { filter: FilterState; probes: string[][]; exact?: false }[] = [
+                { filter: and(cond('tag', 'includes', ['a']), cond('tag', 'excludes', ['a/b'])), probes: [['a'], ['a/b'], ['a/c'], ['a', 'a/b'], ['b'], []] },
+                { filter: and(cond('tag', 'equals', ['A']), cond('tag', 'excludes', ['a/b'])), probes: [['a'], ['a', 'a/b'], ['a/c'], ['a/b']] },
+                { filter: and(cond('tag', 'only', ['a/b']), cond('tag', 'includes', ['a'])), probes: [['a/b'], ['a/b', 'a'], ['a'], ['A/B'], []] },
+                { filter: and(cond('tag', 'only', ['a', 'b']), cond('tag', 'includes', ['c'])), probes: [['a', 'b'], ['a', 'b', 'c'], ['c']] },
+                { filter: and(cond('tag', 'only', ['a', 'b']), cond('tag', 'excludes', ['c'])), probes: [['a', 'b'], ['b', 'A'], ['a'], ['a', 'b', 'c'], ['a', 'b', 'd']] },
+                { filter: or(cond('tag', 'only', ['a', 'b']), and(cond('tag', 'includes', ['a']), cond('tag', 'includes', ['c']))), probes: [['a', 'b'], ['a', 'c'], ['a', 'b', 'x'], ['b']], exact: false },
+            ];
+            for (const { filter, probes, exact } of tagCases) {
+                const seed = seedOfFilter(filter);
+                for (const tags of probes) {
+                    const shown = evaluateFilter(makeTask({ tags }), filter);
+                    const held = lets(seed, tags);
+                    if (shown) expect({ filter, tags, held }).toEqual({ filter, tags, held: true });
+                    if (exact !== false) expect({ filter, tags, shown }).toEqual({ filter, tags, shown: held });
+                }
             }
         });
 
