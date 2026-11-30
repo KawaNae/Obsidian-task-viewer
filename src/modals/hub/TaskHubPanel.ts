@@ -15,7 +15,7 @@ import { RowHost, type MoveOpening } from './RowHost';
 import type { MoveStart } from './RowMove';
 import { getOriginalTaskId } from '../../services/display/DisplayTaskConverter';
 import { RowPlace } from './RowPlace';
-import { DraftHost } from './DraftHost';
+import { DraftHost, type DraftWanted } from './DraftHost';
 import type { HubForm, HubPlace, PlaceMaker, PanelHost } from './HubHost';
 import type { CreatePlace, CreatePlaces } from '../../services/data/CreatePlaces';
 import type { DraftGiven, DraftSeed } from '../../services/data/TaskDraft';
@@ -446,6 +446,7 @@ class PlaceOnly implements HubForm {
     sayPut(): void { }
     sayWrite(): void { }
     sayPlace(): void { }
+    sayFilter(): void { }
     showDraft(): void { }
     write(): void { }
     putTyped(): boolean {
@@ -494,6 +495,8 @@ export interface DraftPlaceDeps {
 export interface DraftOpening {
     /** Values the place may give already: written where it does not, as a move fills its draft (`DraftHost`). */
     given?: DraftGiven;
+    /** What the task is made to meet: warned of above the create while it would not (`DraftHost`). */
+    wanted?: DraftWanted;
 }
 
 /**
@@ -521,6 +524,7 @@ export function draftHostOf(
         settings: deps.settings,
         indentUnit: () => indentUnit(app),
         ...(deps.source && { source: deps.source }),
+        ...(opening.wanted && { wanted: opening.wanted }),
     }, opening.given ?? null);
     const initial: DestinationAsk | null = place === null
         ? { note: { text: '', picked: null }, heading: deps.settings().taskHeading }

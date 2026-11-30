@@ -703,6 +703,10 @@ export class TaskHubForm implements HubForm {
         this.createLine.say('place', issues);
     }
 
+    sayFilter(issues: readonly FormIssue<never>[]): void {
+        this.createLine.say('filter', issues);
+    }
+
     showDraft(): void {
         this.renderActions();
     }

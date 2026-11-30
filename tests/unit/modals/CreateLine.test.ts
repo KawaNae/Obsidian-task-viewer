@@ -221,6 +221,23 @@ describe('CreateLine: a line the user hid shows again', () => {
         expect(l.el.hidden).toBe(false);
     });
 
+    it('not as the warning of what the task would not meet comes, changes or goes, said beside the place\'s; and as what the place says changes meanwhile', () => {
+        const l = hidden();
+        const unmet = [{ at: 'form' as const, tone: 'warning' as const, text: 'not shown' }];
+        l.created.say('filter', unmet);
+        expect(l.el.hidden).toBe(true);
+        expect(l.toggle.getAttribute('aria-label')).toBe(t('modal.hub.actLine.showWarning', { act: 'Move' }));
+        l.created.say('filter', []);
+        l.created.say('filter', unmet);
+        l.created.say('place', [{ at: 'form', tone: 'warning', text: 'a link' }]);
+        expect(l.el.hidden).toBe(true);
+        l.toggle.click();
+        expect(l.says()).toEqual(['a link', 'not shown']);
+        l.toggle.click();
+        l.created.say('place', [{ at: 'form', tone: 'info', text: 'elsewhere' }]);
+        expect(l.el.hidden).toBe(false);
+    });
+
     it('as what the place says changes, and as a write is refused, the row of every key there all along', () => {
         const l = hidden();
         l.created.say('place', [{ at: 'form', tone: 'error', text: 'not read' }]);

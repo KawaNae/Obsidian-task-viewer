@@ -1,6 +1,6 @@
 import { Notice } from 'obsidian';
 import { t } from '../../i18n';
-import type { Task, TaskViewerSettings } from '../../types';
+import type { DisplayTask, Task, TaskViewerSettings } from '../../types';
 import { samePlace, type CreatePlace, type CreatePlaces, type PlaceFacts, type PlaceInNote } from '../../services/data/CreatePlaces';
 import type { NoteRead, PlaceAnswer, PlaceFound, PlaceRead } from '../../services/data/NotePlaces';
 import { RowDraft, type RowDraftRefusal } from '../../services/data/RowDraft';
@@ -13,7 +13,7 @@ import type { CloseAnswer } from '../../views/sharedUI/CloseGate';
 import type { FormIssue, Tone } from '../form/FormIssue';
 import { DestinationText } from '../noteops/DestinationText';
 import type { ShownPlace } from '../place/PlaceShown';
-import type { TaskLookup } from '../../services/display/DisplayTaskConverter';
+import { toDisplayTask, type TaskLookup } from '../../services/display/DisplayTaskConverter';
 import type { Written } from '../form/bindField';
 import { drawPlaced, type HubDraft, type HubForm, type HubPanel, type HubShut, type PanelHost } from './HubHost';
 import { DraftFill } from './DraftFill';
@@ -32,6 +32,18 @@ export interface DraftHostDeps {
     indentUnit: () => string;
     /** The hub's source mode, told when the host holds the draft for its create; none, the hub has none. */
     source?: RowSourceLink;
+    /** What the task is made to meet; none, nothing is warned of. */
+    wanted?: DraftWanted;
+}
+
+/**
+ * What a task not written yet is made to meet (a list's conditions): whether
+ * the task as it would be read once written meets it, and what is said above
+ * the create while it does not.
+ */
+export interface DraftWanted {
+    fits(task: DisplayTask): boolean;
+    readonly why: string;
 }
 
 /**
@@ -103,6 +115,12 @@ export interface DraftHostDeps {
  *   open waits, no create offered, and the place is asked again once the
  *   source goes back; so is one the draft refuses, why said above the
  *   create. With none given, nothing is filled.
+ * - A task made to meet something (`DraftWanted`: a list's conditions) is
+ *   warned of above the create while, as it would be read once written
+ *   where the place puts it, it does not meet it: the list would not show
+ *   it. The create is offered all the same. It is asked as the hub opens,
+ *   and as the place answers, a field's change is drawn and the source's
+ *   text is taken in.
  * - While the fields or the place are being read, the create looks as it
  *   did, so it does not flicker at each key typed.
  * - A create is under way from its press until it is written or found not
@@ -226,6 +244,7 @@ export class DraftHost implements PanelHost {
                 this.form?.sayPut(null);
                 this.form?.refresh();
                 this.panel?.redrawPreview();
+                this.judge();
             },
             changed: () => {
                 this.form?.showShut();
@@ -336,6 +355,19 @@ export class DraftHost implements PanelHost {
         queueMicrotask(() => this.drawNow());
     }
 
+    /**
+     * Say above the create whether the task, as it would be read once
+     * written where the place puts it, meets what it is made to meet: a
+     * warning where it does not, nothing where it does. Asked each time the
+     * draft or its place changes, as they are drawn.
+     */
+    private judge(): void {
+        const wanted = this.deps.wanted;
+        if (!wanted || this.closed) return;
+        const fits = wanted.fits(toDisplayTask(this.task(), this.deps.settings().startHour, this.cardRows()));
+        this.form?.sayFilter(fits ? [] : [{ at: 'form', tone: 'warning', text: wanted.why }]);
+    }
+
     /** Draw what was put and is not drawn yet, at once: the draw put off for it then draws nothing. */
     drawNow(): void {
         if (!this.drawing) return;
@@ -343,6 +375,7 @@ export class DraftHost implements PanelHost {
         if (this.closed) return;
         this.panel?.redrawPreview();
         this.form?.refresh();
+        this.judge();
     }
 
     /**
@@ -520,6 +553,7 @@ export class DraftHost implements PanelHost {
         this.panel = panel;
         if (this.place?.kind === 'childOf') void this.lookUp();
         else if (!this.place) this.form?.sayPlace(noPlaceIssues(NO_NOTE));
+        this.judge();
     }
 
     /** The place fields are being read: their answer is waited for. Nothing is taken while a write is under way. */
@@ -569,6 +603,7 @@ export class DraftHost implements PanelHost {
         this.at = { file: '', inherits: {} };
         this.form?.sayPlace(issues);
         drawPlaced(this.form, this.panel);
+        this.judge();
     }
 
     /** The hub closed: no answer is taken any more, a create waiting for one ends unwritten (one being written ends with the write's answer), and a refusal that comes after is told by a notice. */
@@ -640,6 +675,7 @@ export class DraftHost implements PanelHost {
         this.at = { file: this.deps.places.noteOf(place) ?? this.at.file, inherits, ...(inheritedFrom && { inheritedFrom }) };
         this.form?.sayPlace(placeIssues(known));
         drawPlaced(this.form, this.panel);
+        this.judge();
         this.readDone();
     }
 
