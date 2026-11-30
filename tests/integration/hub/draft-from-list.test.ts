@@ -7,7 +7,9 @@
  * chosen gives the same of is not written on the task's line, and choosing
  * another note compares again. A task that would not meet the filter is
  * warned of above the create, the conditions it does not meet listed under
- * the warning, and is created all the same.
+ * the warning, and is created all the same. A condition the fields can meet
+ * is a button that meets it, a value written at once or chosen from a menu,
+ * and the focus goes on to the next condition's button, then the create.
  *
  * The notes' bytes are read back from the disk.
  *
@@ -67,6 +69,10 @@ const openFrom = async filter => {
     await new Promise(r => setTimeout(r, 300));
     return { after, buttons: [...header.querySelectorAll('button')].length, note: noteInput().value, heading: headingInput().value, line: lineSays() };
 };
+/** The buttons of the conditions listed under the warning, in the order they stand. */
+const conditionButtons = () => [...(draft()?.querySelectorAll('.task-hub__create-line .tv-form__issue-press') ?? [])];
+/** Press \`button\` with the focus on it, as a click on it puts it there. */
+const pressFocused = button => { button.focus(); button.click(); };
 const createNamed = async name => {
     typeIn(nameInput(), name);
     nameInput().dispatchEvent(new FocusEvent('blur'));
@@ -97,6 +103,9 @@ const TAGGED = { property: 'tag', operator: 'includes', value: [TAG] };
 const DOING = { property: 'status', operator: 'includes', value: ['/'] };
 const MEETING = { property: 'content', operator: 'contains', value: '会議' };
 const READY = { property: 'content', operator: 'contains', value: '準備' };
+const DOING_OR_DONE = { property: 'status', operator: 'includes', value: ['/', 'x'] };
+const NOT_RED = { property: 'color', operator: 'excludes', value: ['red'] };
+const or = (...filters: unknown[]) => ({ filters, logic: 'or' });
 
 /** The task's line named `name` in `file`, and the lines under it, trimmed. */
 function written(file: string, name: string): string[] {
@@ -257,6 +266,90 @@ describe('a task created from a list of the sidebar', () => {
         `);
         expect(steps.unmet).toEqual([[{ text: tr('modal.newTask.unmet.anyOf'), list: [contains('会議'), contains('準備')] }]]);
         expect(steps.met).toEqual([]);
+    });
+
+    it('meets a condition by its button, one value written at once: the focus goes on to the next condition\'s button, the one of the same choice gone with it, and to the create once none is left', async () => {
+        await writeIndexedTestFile(PLAIN, PLAIN_NOTE);
+        const steps = run<{ before: string[]; next: string; last: boolean; line: string[] }>(`
+            await openFrom(${filter(or(DOING, MEETING), or(TAGGED, READY))});
+            await retyped(noteInput(), ${JSON.stringify(PLAIN_NAME)});
+            const before = conditionButtons().map(b => b.textContent);
+            pressFocused(conditionButtons()[0]);
+            await until(() => conditionButtons().length === 2);
+            const next = document.activeElement?.textContent ?? '';
+            pressFocused(conditionButtons()[0]);
+            await until(() => lineSays().length === 1);
+            const last = document.activeElement === createButton();
+            const line = lineSays();
+            await createNamed('ボタンで直した');
+            return JSON.stringify({ before, next, last, line });
+        `);
+        expect(steps.before).toHaveLength(4);
+        expect(steps.next).toBe(steps.before[2]);
+        expect(steps.last).toBe(true);
+        expect(steps.line).toEqual([`${INFO}: ${tr('modal.newTask.toHead', { note: PLAIN, heading: 'Tasks' })}`]);
+        expect(written(PLAIN, 'ボタンで直した')).toEqual(['- [/] ボタンで直した', `- tags:: #${TAG}`]);
+    });
+
+    it('offers the values of a condition naming more than one in a menu under its button, and writes the one picked', async () => {
+        await writeIndexedTestFile(PLAIN, PLAIN_NOTE);
+        const done = run<string>(`return JSON.stringify(plugin.settings.statusDefinitions.find(d => d.char === 'x').label);`);
+        const doing = run<string>(`return JSON.stringify(plugin.settings.statusDefinitions.find(d => d.char === '/').label);`);
+        const steps = run<{ titles: string[]; line: string[]; focused: boolean }>(`
+            await openFrom(${filter(DOING_OR_DONE)});
+            await retyped(noteInput(), ${JSON.stringify(PLAIN_NAME)});
+            pressFocused(conditionButtons()[0]);
+            await until(() => menuTitles().length > 0);
+            const titles = menuTitles();
+            menuItem(i => i.titleEl?.textContent === ${JSON.stringify(done)});
+            await until(() => lineSays().length === 1);
+            const focused = document.activeElement === createButton();
+            const line = lineSays();
+            await createNamed('メニューで選んだ');
+            return JSON.stringify({ titles, line, focused });
+        `);
+        expect([...steps.titles].sort()).toEqual([done, doing].sort());
+        expect(steps.focused).toBe(true);
+        expect(written(PLAIN, 'メニューで選んだ')).toEqual(['- [x] メニューで選んだ']);
+    });
+
+    it('hides with no value a color the note gives that the filter keeps the task from', async () => {
+        await writeIndexedTestFile(RED, RED_NOTE);
+        const steps = run<{ before: string[]; line: string[] }>(`
+            await openFrom(${filter(NOT_RED)});
+            await retyped(noteInput(), ${JSON.stringify(RED_NAME)});
+            const before = conditionButtons().map(b => b.textContent);
+            pressFocused(conditionButtons()[0]);
+            await until(() => lineSays().length === 1);
+            const line = lineSays();
+            await createNamed('継承を隠した');
+            return JSON.stringify({ before, line });
+        `);
+        expect(steps.before).toHaveLength(1);
+        expect(steps.line).toEqual([`${INFO}: ${tr('modal.newTask.toHead', { note: RED, heading: 'Tasks' })}`]);
+        expect(written(RED, '継承を隠した')).toEqual(['- [ ] 継承を隠した', '- tv-color::']);
+    });
+
+    it('writes what is typed in a field first as a condition\'s button is pressed: the name typed meets its condition, and the button\'s meets the other', async () => {
+        await writeIndexedTestFile(PLAIN, PLAIN_NOTE);
+        const steps = run<{ before: number; line: string[]; name: string }>(`
+            await openFrom(${filter(MEETING, or(DOING, READY))});
+            await retyped(noteInput(), ${JSON.stringify(PLAIN_NAME)});
+            const before = conditionButtons().length;
+            typeIn(nameInput(), '会議');
+            // The status's button, the choice's first: the name is written as the press is taken, and then the status.
+            conditionButtons()[1].click();
+            await until(() => lineSays().length === 1);
+            const line = lineSays();
+            const name = nameInput().value;
+            create();
+            await until(() => !draft(), 5000, () => lineSays().join('|'));
+            return JSON.stringify({ before, line, name });
+        `);
+        expect(steps.before).toBe(3);
+        expect(steps.line).toEqual([`${INFO}: ${tr('modal.newTask.toHead', { note: PLAIN, heading: 'Tasks' })}`]);
+        expect(steps.name).toBe('会議');
+        expect(written(PLAIN, '会議')).toEqual(['- [/] 会議']);
     });
 });
 
