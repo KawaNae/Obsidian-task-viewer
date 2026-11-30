@@ -783,7 +783,7 @@ Merge rules: style is the row's own where it says one, a value or none (null), e
     - ソースが開いている間の答えで埋める変更があれば、埋めずに待ち、[作成] を頼めなくする。閲覧に戻すと、置き場を聞き直して埋める。見出しが 2 つある答えでは埋め直さない
     - 下書きが埋める変更を拒んだときも、[作成] を頼めなくする。下書きと受け継ぐ値は前の置き場のままである。理由は、移動と同じく、答えた置き場の行き先の文の後ろに誤りで足す（`DraftFill.refused`）。2 つの文は 1 か所（`DraftHost.placeSays`）で組む。理由は、埋めが通るか、ノートの欄が空になるまで残る。欄が空になると、移動と同じく部品に伝える（`DraftFill.placeNone`）
     - 比べる値を渡されなければ、何も埋めず、今までどおり動く。今ある 3 つの入口（Timeline とカレンダーの空き、「子タスクを追加」）は渡さない
-- 合ってほしい条件（`DraftWanted`。`DraftOpening.wanted`）：作るタスクが、書いた後に置き場で読まれる形（`toDisplayTask` に下書きのカードの行を渡す）で条件に合うかを、置き場の答え、欄の直しの描き直し（`drawNow`）、ソースの取り込みのたびに見て、合わなければ [作成] の上に警告を出す（`HubForm.sayFilter`）。作成は止めない。置き場を読むまで（ノートの欄が空の間と、開いた置き場の答えが来る前）は判定せず、警告を出さない。書いた後にどのノートで何を受け継いで読まれるかが決まらないためである。条件の当て方と文は入口が決める。プラグインの `openDraftHub` は条件と開いた元（`DraftOptions.wants`：リストか Kanban）を受け、ハブの入口（`createTaskHubOpener`）がビューと同じ当て方（`TaskFilterEngine`、その時のプラグインの文脈）と開いた元の文（`modal.newTask.unmet.list`、`.kanban`）にする
+- 合ってほしい条件（`DraftWanted`。`DraftOpening.wanted`）：作るタスクが、書いた後に置き場で読まれる形（`toDisplayTask` に下書きのカードの行を渡す）で条件に合うかを、置き場の答え、欄の直しの描き直し（`drawNow`）、ソースの取り込みのたびに見て、合わなければ [作成] の上に警告を出す（`HubForm.sayFilter`）。作成は止めない。置き場を読むまで（ノートの欄が空の間と、開いた置き場の答えが来る前）は判定せず、警告を出さない。書いた後にどのノートで何を受け継いで読まれるかが決まらないためである。行き先の文は置き場を読むたびに警告より先に言うので、警告が出たり消えたりしても、警告はいつも行き先の文の後ろに並ぶ。条件の当て方と文は入口が決める。プラグインの `openDraftHub` は条件と開いた元（`DraftOptions.wants`：リストか Kanban）を受け、ハブの入口（`createTaskHubOpener`）がビューと同じ当て方（`TaskFilterEngine`、その時のプラグインの文脈）と開いた元の文（`modal.newTask.unmet.list`、`.kanban`）にする
 - 開ける行は無い（`openSource` は null）
 
 ### ハブのタブ
