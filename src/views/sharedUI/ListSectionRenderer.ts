@@ -4,19 +4,15 @@
  * cards.
  *
  * `TaskListSections` builds every saved list with it: the pinned lists
- * stacked down the sidebar (`SidebarFrames`) and Kanban's cells on its
- * grid, one per cell.
+ * stacked down the sidebar (`SidebarFrames`).
  *
  * The header row is a part of its own (`renderSectionHeader`): the mark of
  * the fold, the name and the ⋯ button, and the fold a click on the row
  * works. A section that is no list (a markdown frame of the sidebar) is
  * headed by the same row.
  *
- * The BEM block name is a parameter rather than something this module decides.
- * What genuinely differs between the two is how the section looks — a compact
- * sidebar row versus a card with its own background and border — and the block
- * name is the handle for that. Unifying the names would mean rewriting both
- * stylesheets to no benefit, so `kanban-view__cell-*` keeps its name.
+ * The BEM block name is a parameter rather than something this module
+ * decides: the place a section is in styles it under its own names.
  */
 
 import { setIcon } from 'obsidian';

@@ -81,12 +81,6 @@ export function boardLanes(board: BoardConfig, filter: FilterState | undefined):
     return lanes;
 }
 
-/** How the column `id` of `board` looks. */
-export function lookOf(board: BoardConfig, id: BoardLaneId): BoardColumnLook {
-    if (id.kind === 'other') return board.other;
-    return board.columns.find(c => c.value === id.value) ?? {};
-}
-
 /** `board` with the look of the column `id` changed by `patch`; a key set to undefined is taken out. */
 export function withLook(board: BoardConfig, id: BoardLaneId, patch: Partial<BoardColumnLook>): BoardConfig {
     const changed = <L extends BoardColumnLook>(look: L): L => {

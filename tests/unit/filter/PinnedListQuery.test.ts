@@ -60,8 +60,8 @@ describe("the lists of a view's config (listsOf)", () => {
         expect(CalendarSchema.listsOf?.({})).toEqual([]);
     });
 
-    it("are Kanban's cells, row by row", () => {
-        expect(KanbanSchema.listsOf?.({ grid: [[a], [b]] })).toEqual([a, b]);
+    it('are none of Kanban, whose board is no list', () => {
+        expect(KanbanSchema.listsOf).toBeUndefined();
     });
 });
 

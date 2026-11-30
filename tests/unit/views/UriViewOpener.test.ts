@@ -85,7 +85,7 @@ describe('openViewFromUri', () => {
         resolveViewTypeFromShortName.mockReturnValue('kanban-view');
         buildViewStateFromParams.mockResolvedValue({
             state: {}, templateNotFound: undefined,
-            issues: [{ field: 'filterState', text: 'filters[0]: Unknown filter property: tagg' }, { field: 'grid', text: 'list "A" sort rules[0]: x' }],
+            issues: [{ field: 'filterState', text: 'filters[0]: Unknown filter property: tagg' }, { field: 'board', text: 'column "x" sort rules[0]: x' }],
         });
 
         await openViewFromUri(app, settings, { view: 'kanban', template: 'Sprint' });

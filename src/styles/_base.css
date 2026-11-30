@@ -68,7 +68,7 @@ body.is-phone.task-viewer-hide-view-header .workspace-drawer-inner:has(
 .timeline-grid::after,
 .schedule-view__body-scroll::after,
 .cal-grid__body:not(.cal-grid__body--mini)::after,
-.kanban-view__grid-host::after,
+.kanban-board__column-body::after,
 .tv-log-list::after {
     content: "";
     display: block;

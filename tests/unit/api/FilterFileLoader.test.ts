@@ -54,15 +54,14 @@ function makePinnedList(name: string, applyViewFilter?: boolean): PinnedListDefi
 }
 
 /**
- * Build a ViewTemplate fixture. Pre-refactor tests passed `filterState`,
- * `sidebar`, `grid` as flat fields; post-refactor those live in
- * `template.config`. This helper packs flat-style overrides into `config`
- * automatically so existing test bodies keep working.
+ * Build a ViewTemplate fixture: `filterState` and `sidebar` are packed into
+ * `template.config`, and the template is Timeline's unless `viewType` says
+ * otherwise.
  */
 function makeTemplate(filePath: string, overrides: {
     filterState?: FilterState;
     sidebar?: PinnedListDefinition[];
-    grid?: PinnedListDefinition[][];
+    viewType?: string;
     name?: string;
 } = {}): ViewTemplate {
     const config: Record<string, unknown> = {};
@@ -75,19 +74,11 @@ function makeTemplate(filePath: string, overrides: {
             applyViewFilter: pl.applyViewFilter,
         }));
     }
-    if (overrides.grid) {
-        config.grid = overrides.grid.map(row => row.map(pl => ({
-            id: pl.id ?? `g-${pl.name}`,
-            name: pl.name,
-            filterState: pl.filterState,
-            applyViewFilter: pl.applyViewFilter,
-        })));
-    }
     return {
         filePath,
         name: overrides.name ?? 'Test',
-        // The template is read by its view's schema: the grid is Kanban's.
-        viewType: overrides.grid ? 'kanban' : 'timeline',
+        // The template is read by its view's schema.
+        viewType: overrides.viewType ?? 'timeline',
         config,
     };
 }
@@ -198,7 +189,7 @@ describe('loadFilterFile', () => {
         it('returns error when the template holds a condition it cannot read, as the API filter does', async () => {
             const bad = { filters: [{ property: 'tag', operator: 'includes', value: 'work' }], logic: 'and' } as unknown as FilterState;
             const app = makeApp({ 'templates/bad-cond.md': '' });
-            mockLoadFullTemplate.mockResolvedValue(makeTemplate('templates/bad-cond.md', { grid: [[{ ...makePinnedList('A'), filterState: bad }]] }));
+            mockLoadFullTemplate.mockResolvedValue(makeTemplate('templates/bad-cond.md', { sidebar: [{ ...makePinnedList('A'), filterState: bad }] }));
 
             const result = await load(app, 'templates/bad-cond.md', 'A');
             expect(result).toBe(`Invalid filter in templates/bad-cond.md: list "A" filters[0]: 'tag' takes a list of strings`);
@@ -320,15 +311,13 @@ describe('loadFilterFile', () => {
                 .toBe('Pinned list "grid-cell" not found. Available: kept');
         });
 
-        it('uses grid flat() when sidebar is undefined', async () => {
-            const pinnedList = makePinnedList('col1');
-            const app = makeApp({ 'templates/grid.md': '' });
-            mockLoadFullTemplate.mockResolvedValue(makeTemplate('templates/grid.md', {
-                grid: [[pinnedList]],
-            }));
+        it("reads no list of a Kanban template: its board's filter is its query", async () => {
+            const filterState = makeFilterState();
+            const app = makeApp({ 'templates/kanban.md': '' });
+            mockLoadFullTemplate.mockResolvedValue(makeTemplate('templates/kanban.md', { filterState, viewType: 'kanban' }));
 
-            const result = await load(app, 'templates/grid.md', 'col1');
-            expect(result).toEqual({ filter: pinnedList.filterState });
+            expect(await load(app, 'templates/kanban.md')).toEqual({ filter: filterState });
+            expect(await load(app, 'templates/kanban.md', 'col1')).toMatch(/^No pinned lists in template: templates\/kanban\.md/);
         });
     });
 });

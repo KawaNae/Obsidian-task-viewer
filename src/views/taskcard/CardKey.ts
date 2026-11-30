@@ -10,7 +10,7 @@ import { mapRow, parseSegmentId } from '../../services/display/SegmentIds';
 export interface CardKey {
     /**
      * The place in the view: `lane-<date>`, `allday`, `lane`,
-     * `pl-<listId>`, `cell-<listId>`, `flow`, `section`, `hub`.
+     * `pl-<listId>`, `kb` (a board), `flow`, `section`, `hub`.
      */
     scope: string;
     /**
