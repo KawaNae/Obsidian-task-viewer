@@ -75,7 +75,7 @@ export class FakeEl {
     }
 
     createDiv(o: string | { cls?: string; text?: string } = ''): FakeEl { return this.createEl('div', typeof o === 'string' ? { cls: o } : o); }
-    createSpan(cls = ''): FakeEl { return this.appendChild(new FakeEl('span', cls)); }
+    createSpan(o: string | { cls?: string; text?: string } = ''): FakeEl { return this.createEl('span', typeof o === 'string' ? { cls: o } : o); }
     createEl(tag: string, o: { cls?: string; text?: string; attr?: Record<string, string> } = {}): FakeEl {
         const el = this.appendChild(new FakeEl(tag, o.cls));
         if (o.text) el.appendText(o.text);

@@ -9,6 +9,13 @@ export interface CardBatchSpec {
     /** The place the cards are in (`CardKey.scope`): a card is kept by it and the task's name. */
     scope: string;
     topRight: TopRightSpec;
+    /**
+     * What the place adds to each card once the renderer has drawn it, the
+     * card kept or new, so a kept card is brought up to its task as a new
+     * one is: a handle the place drags its cards by, which the renderer
+     * leaves to the place (`task-card__handle*`).
+     */
+    decorate?: (card: HTMLElement, task: DisplayTask) => void;
 }
 
 /**
@@ -23,12 +30,13 @@ export function drawCardBatch(
     spec: CardBatchSpec,
     reconciler: CardReconciler | null,
 ): void {
-    const { renderer, settings, scope, topRight } = spec;
+    const { renderer, settings, scope, topRight, decorate } = spec;
     for (const task of tasks) {
         const key = { scope, name: task.id };
         const reused = reconciler?.acquire(key, task);
         const card = reused ?? body.createDiv('task-card');
         if (reused) body.appendChild(reused);
         renderer.render(card, task, settings, { key, topRight });
+        decorate?.(card, task);
     }
 }
