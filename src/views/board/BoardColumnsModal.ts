@@ -2,7 +2,7 @@ import { setIcon, type App } from 'obsidian';
 import { t } from '../../i18n';
 import type { BoardConfig, TaskViewerSettings } from '../../types';
 import { boardFieldDef } from '../../services/board/BoardFields';
-import { boardChoices, withColumnAt, withLook, withoutColumn, withValueName, type BoardChoice, type BoardLaneId } from '../../services/board/BoardColumns';
+import { boardChoices, laneKey, withColumnAt, withLook, withoutColumn, withValueName, type BoardChoice, type BoardLaneId } from '../../services/board/BoardColumns';
 import { OverlayShell } from '../sharedUI/OverlayShell';
 import { reorderByHandle } from '../sharedUI/HandleReorder';
 import type { BoardHost } from './KanbanBoard';
@@ -100,7 +100,7 @@ export class BoardColumnsModal {
             const label = row.createEl('label', { cls: 'board-columns__label' });
             const check = label.createEl('input', { type: 'checkbox', cls: 'board-columns__check' });
             check.checked = !!choice.column;
-            check.dataset.focusKey = `check:${choice.value}`;
+            check.dataset.focusKey = `check:${laneKey({ kind: 'value', value: choice.value })}`;
             check.addEventListener('change', () => {
                 const now = this.host.board();
                 this.write(check.checked
@@ -162,7 +162,7 @@ export class BoardColumnsModal {
         const eye = row.createEl('button', { cls: 'tv-icon-btn board-columns__eye' });
         setIcon(eye.createSpan(), hidden ? 'eye-off' : 'eye');
         eye.setAttribute('aria-label', t(hidden ? 'kanban.showColumn' : 'kanban.hideColumn'));
-        eye.dataset.focusKey = `eye:${id.kind === 'other' ? 'other' : id.value}`;
+        eye.dataset.focusKey = `eye:${laneKey(id)}`;
         eye.addEventListener('click', () => {
             const now = this.host.board();
             const look = id.kind === 'other' ? now.other : now.columns.find(c => c.value === id.value);
