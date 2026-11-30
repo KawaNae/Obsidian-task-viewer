@@ -44,6 +44,7 @@ const VAULT = {
     'red.md': '## Tasks\n- tv-color:: red\n- tags:: #work\n',
     'blue.md': '## Tasks\n- tv-color:: blue\n',
     'plain.md': '## Tasks\n',
+    'twice.md': '## Tasks\n## Tasks\n',
 };
 
 async function rig(given: DraftGiven, place: (p: CreatePlaces) => CreatePlace | null = () => null, seed: DraftSeed = {}, wanted?: DraftWanted) {
@@ -191,6 +192,21 @@ describe('the hub on a task not written yet, given values a place may give', () 
         await r.type('plain');
         expect(r.form.place.at(-1)!.map(issue => issue.text)).toEqual([t('modal.newTask.toHead', { note: 'plain.md', heading: 'Tasks' })]);
         expect(r.host.canCreate()).toBe(true);
+    });
+
+    it('takes back why a fill was refused once the place answered names no one section to fill for', async () => {
+        const r = await rig({ color: 'red' });
+        await r.type('blue');
+        const refuse = vi.spyOn(RowDraft.prototype, 'applyRows').mockReturnValueOnce({ kind: 'not-task' });
+        await r.type('red');
+        refuse.mockRestore();
+        expect(r.form.place.at(-1)!.map(issue => issue.text)).toContain(t('modal.hub.source.notTask'));
+
+        // The heading is written twice: where the task goes there is said, and nothing of red.md.
+        await r.type('twice');
+        expect(r.form.place.at(-1)!.map(issue => issue.tone)).toEqual(['error']);
+        expect(r.line()).not.toContain(t('modal.hub.source.notTask'));
+        expect(r.host.canCreate()).toBe(false);
     });
 });
 
