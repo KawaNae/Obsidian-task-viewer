@@ -115,7 +115,8 @@ export interface DraftWanted {
  *   open waits, no create offered, and the place is asked again once the
  *   source goes back; so is one the draft refuses, why said above the
  *   create after where the task goes in the place answered, as a move says
- *   it above its write, until a fill is taken or the fields name no note.
+ *   it above its write, until a fill is taken or fails, or the fields name
+ *   no note, or one a heading names no one section of.
  *   With none given, nothing is filled.
  * - A task made to meet something (`DraftWanted`: a list's conditions) is
  *   warned of above the create while, as it would be read once written
@@ -692,19 +693,24 @@ export class DraftHost implements PanelHost {
      * Fill the draft for `place`, read as `known`, where values were given;
      * filled where none were. A place a heading names no one section of
      * keeps the draft filled as it was (`MovePlans.placeOf`), and is put
-     * there: no create is offered there.
+     * there: no create is offered there. Why a fill was refused is then of
+     * no place named, as when the fields name no note.
      */
     private fill(place: CreatePlace, known: PlaceKnown): FillAnswer {
         if (!this.filling) return 'filled';
         const moved = known.kind === 'existing' || known.kind === 'new' ? MovePlans.placeOf({ kind: 'to', place: known }) : { inheritance: known };
-        if (!moved) return 'filled';
+        if (!moved) {
+            this.filling.placeNone();
+            return 'filled';
+        }
         return this.filling.fill(moved, this.source.isOpen(), this.deps.places.noteOf(place) ?? '');
     }
 
     /**
      * What is said above the create of the place answered, read as `known`:
      * where the task goes there (`placeIssues`), and why the draft refused
-     * to be filled for it, while it did, as a move says it above its write.
+     * to be filled for it, while it did, as a move says it above its write:
+     * until a fill is taken or fails, or a place names no one to fill for.
      */
     private placeSays(known: PlaceKnown): FormIssue<never>[] {
         const refused = this.filling?.refused() ?? null;
