@@ -4,8 +4,6 @@
 
 マークダウンにシンプルな記法でタスクを書くと、タイムラインやカレンダーなどのビジュアルビューで管理できるObsidianプラグインです。記法はプレーンテキストとして読める簡潔さを保ちつつ、ビューではドラッグ&ドロップやタイマーなどリッチな操作ができます。
 
-![Timeline View](timeline_2026-04-02.png)
-
 ---
 
 ## 特徴
@@ -28,7 +26,7 @@
 
 ### 2. ビューを開く
 
-コマンドパレット(`Ctrl/Cmd + P`) → **Task Viewer: Open Timeline View**
+コマンドパレット(`Ctrl/Cmd + P`) → **Task Viewer: Open Timeline View**（日本語の UI では **Task Viewer: タイムラインビューを開く**）
 
 ### 3. ビュー上で操作する
 
@@ -81,7 +79,7 @@ tags: [website]
 - [ ] 原稿を集める @2026-02-05
 ```
 
-この例では、日付を持たない「構成案を作る」も 2026-02-01 開始、2026-02-20 締切のタスクになり、2 行とも色と `#website` タグを受け継ぎます。タスクが継承するキーは `tv-start`、`tv-end`、`tv-due`、`tv-color`、`tv-linestyle`、`tv-mask` と `tags` です。ほかのキーはノートのメタデータで、タスクは継承しません。`tv-ignore: true` を書くと、そのノート全体が読み込みの対象外になります。
+この例では、日付を持たない「構成案を作る」も 2026-02-01 開始、2026-02-20 締切のタスクになり、2 行とも色と `#website` タグを受け継ぎます。タスクが継承するキーは `tv-start`、`tv-end`、`tv-due`、`tv-color`、`tv-linestyle`、`tv-mask` と `tags` です。ほかのキーはノートのメタデータで、タスクは継承しません。`tags` 以外のキーの名前は、設定の「ノートのスコープ」タブで変えられます（[組み込みのキー](docs/notation.md#組み込みのキー)）。`tv-ignore: true` を書くと、そのノート全体が読み込みの対象外になります。
 
 ノートの全タスクにカスタムプロパティを継承させるときは、frontmatter の後、最初の見出しより上に `- key:: value` の行を書きます。この行は、見出しの下のタスクにも届きます。
 
@@ -97,57 +95,54 @@ tv-color: teal
 
 Frontmatter はタスクを作りません。旧版でノート自体をタスクにしていた `tv-status`、`tv-content`、`tv-timer-target-id` は認識しないので、日付と状態はチェックボックスの行に書いてください。
 
-プロパティの書き方（キー、値の型、リスト、継承、値を隠す方法、警告）は [記法リファレンス](docs/notation.md#プロパティ) にあります。タスク行と日付の記法の詳細は、記法リファレンスに追って掲載予定です。
+プロパティの書き方（キー、値の型、リスト、継承、値を隠す方法、警告）は [記法リファレンス](docs/notation.md#プロパティ) にあります。[タスク行](docs/notation.md#タスク行)と[日付](docs/notation.md#日付)の記法も、記法リファレンスにあります。
 
 ---
 
 ## ビュー
 
-すべてのビューはコマンドパレットから開けます。
+各ビューは、コマンドパレットのコマンドか、リボンのアイコンで開きます。
+
+| ビュー | コマンド（日本語の UI） | コマンド（英語の UI） |
+|---|---|---|
+| Timeline | タイムラインビューを開く | Open Timeline View |
+| Schedule | スケジュールビューを開く | Open Schedule View |
+| Calendar | カレンダービューを開く | Open Calendar View |
+| Mini Calendar | ミニカレンダービューを開く | Open Mini Calendar View |
+| Kanban | カンバンビューを開く | Open Kanban View |
+| Timer | タイマービューを開く | Open Timer View |
 
 ### Timeline
 
 24時間タイムラインと終日タスク欄。タスクを時間軸上にカードとして表示し、ドラッグ&ドロップで操作できます。
 
-`[screenshot: Timeline View]`
-
 ### Schedule
 
-リスト形式のスケジュール表示。タスクを一覧で確認・操作できます。
-
-`[screenshot: Schedule View]`
+1日の時間軸。上に終日タスクの欄を置き、その下に時刻を持つタスクを時刻の位置にカードで並べます。
 
 ### Calendar
 
 月間カレンダー。日ごとのタスクを俯瞰できます。
 
-`[screenshot: Calendar View]`
-
 ### Mini Calendar
 
 サイドバー向けのコンパクトなカレンダー。
 
-`[screenshot: Mini Calendar View]`
-
 ### Kanban
 
-カンバンボード。ステータスごとにタスクをカラム表示します。
-
-`[screenshot: Kanban View]`
+タスクのリストを格子に並べるボード。どのリストも、利用者が決めた条件でタスクを集めます（[詳細](docs/views/kanban.md)）。
 
 ### Timer
 
 タイマービューは、ポモドーロ、カウントダウン、カウントアップ、インターバルの4モードで時間を計ります。タスクのメニューから始めるウィジェットは、計った時間をタスクの記録としてノートに書きます（[詳細](docs/views/timer.md)）。
 
-`[screenshot: Timer View]`
-
-各ビューの詳細な操作方法は [docs/views/](docs/views/) に追って掲載予定です（現在準備中）。
+各ビューの詳しい操作は [docs/views/](docs/views/) にあります。
 
 ---
 
 ## その他の機能
 
-- **繰り返しタスク** — `==>` フロー記法（every / + / at / x / until / set系 / move / let / use）でタスクを自動生成（[詳細](docs/commands.md)）
+- **繰り返しタスク** — `==>` フロー記法（every / + / at / x / until / set系 / move / state / use）でタスクを自動生成（[詳細](docs/commands.md)）
 - **Task Hub のソースモード** — タスクとその下の行をテキストとして編集し、まとめて書き込む
 - **タスクの位置を変更** — タスクとサブツリーを新しいノート、既存のノート、同じノートの見出しへ移動する。移動する前に行き先と結果をダイアログで確かめられる
 - **日付へ移動** — Timeline、Schedule、Calendar のツールバーから、端末の日付選択で任意の日付へ移動
@@ -156,11 +151,14 @@ Frontmatter はタスクを作りません。旧版でノート自体をタス�
 - **フィルタ・ソート** — タグ、ステータス、日付などで絞り込み・並べ替え
 - **プロパティ** — タスクカードの色や線スタイルをカスタマイズ。任意のプロパティを見出しやノートから受け継ぐ（[詳細](docs/notation.md#プロパティ)）
 - **ビューテンプレート** — フィルタやレイアウトの設定を保存・再利用
+- **URI** — `obsidian://task-viewer?view=timeline` のような URI でビューを開く。ツールバーの「ビュー設定」の「URIをコピー」は今のビューを開く URI を、「リンクとしてコピー」はその URI のマークダウンのリンクを写す
+- **画像として保存** — Timeline、Schedule、Calendar、Kanban のツールバーの「ビュー設定」から、ビューを PNG の画像にして、設定の「画像エクスポート保存先」に書き出す。CLI からも書き出せる（[詳細](docs/cli.md#export-image--ビューを画像として保存)）
 - **エディタ統合** — エディタ上のタスク行にインラインメニューを表示
 - **他プラグイン互換** — Tasks Plugin / Day Planner の記法を読み取り可能（読み取り専用）
 - **CLI** — Obsidian CLI からタスクデータにアクセス（[詳細](docs/cli.md)）
 - **Public API** — 他のプラグインや DataviewJS から利用可能（[詳細](docs/api.md)）
 - **モバイル対応** — タッチ操作・レスポンシブレイアウト対応
+- **ログビュー** — コマンド「ログビューを開く」（Open Log View）で、プラグインのログを右のサイドバーに開く。レベルで絞り込める
 
 ---
 
@@ -168,15 +166,13 @@ Frontmatter はタスクを作りません。旧版でノート自体をタス�
 
 | ドキュメント | 内容 |
 |------------|------|
-| [記法リファレンス](docs/notation.md) | プロパティの記法（タスク行と日付の記法は準備中） |
-| [ビュー詳細](docs/views/) | 各ビューの操作方法（準備中） |
-| [設定リファレンス](docs/settings.md) | 全設定項目の説明（準備中） |
+| [記法リファレンス](docs/notation.md) | タスク行、日付、プロパティの記法 |
+| [ビュー詳細](docs/views/) | 各ビューの操作方法 |
 | [コマンド](docs/commands.md) | 繰り返しタスク（`==>` フロー記法） |
 | [生成ブロック](docs/gen.md) | `use(...)` が指す `tv-gen` ブロックの書き方 |
 | [式リファレンス](docs/expressions.md) | フローコマンドと生成ブロックで書ける式 |
 | [CLI](docs/cli.md) | CLI リファレンス（Experimental） |
 | [Public API](docs/api.md) | API リファレンス（Experimental） |
-| [開発者向け](docs/developer.md) | 内部アーキテクチャ・型仕様（準備中） |
 
 ---
 
@@ -186,8 +182,8 @@ Frontmatter はタスクを作りません。旧版でノート自体をタス�
 
 1. このリポジトリをクローン
 2. `npm install` で依存関係をインストール
-3. `npm run build` でビルド
-4. `main.js`、`manifest.json`、`styles.css` を Vault の `.obsidian/plugins/obsidian-task-viewer/` にコピー
+3. 書き出す先の Vault を `OBSIDIAN_VAULT_PATH` に指定してビルドする。ビルドは `main.js`、`manifest.json`、`styles.css` を、その Vault の `.obsidian/plugins/obsidian-task-viewer/` に直に書き出す
+    - コマンド：`OBSIDIAN_VAULT_PATH=<Vault のパス> npm run build`
 
 ---
 
