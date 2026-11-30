@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DropReveal } from '../../../src/interaction/drag/DropReveal';
+import { DropReveal, commitAndReveal } from '../../../src/interaction/drag/DropReveal';
 import { BaseDragStrategy } from '../../../src/interaction/drag/strategies/BaseDragStrategy';
 import type { DateDragContext } from '../../../src/interaction/drag/DragStrategy';
 import type { DragPlan } from '../../../src/interaction/drag/DragPlan';
@@ -91,6 +91,91 @@ describe('DropReveal', () => {
 
         expect(applied.classes.has('is-drag-hidden')).toBe(false);
         expect(unapplied.classes.has('is-drag-hidden')).toBe(true);
+    });
+});
+
+/**
+ * Every surface's gesture lets go through `commitAndReveal`, whatever its
+ * write: the order after the write is what keeps the source's old place from
+ * showing for a frame.
+ */
+describe('commitAndReveal', () => {
+    it('writes, gates, lets the gesture mark what it drew, reveals what it marked, then drops the ghosts', async () => {
+        const log: string[] = [];
+        const reveal = new DropReveal();
+        const drawn = makeEl('is-drag-hidden');
+        const left = makeEl('is-drag-hidden');
+
+        await commitAndReveal(reveal, {
+            commit: async () => { log.push('commit'); return true; },
+            sourceElements: [drawn, left],
+            applyGeometry: () => {
+                log.push('applyGeometry');
+                reveal.markApplied(drawn);
+            },
+            clearGhosts: () => log.push('clearGhosts'),
+        });
+
+        expect(log).toEqual(['commit', 'applyGeometry', 'clearGhosts']);
+        expect(drawn.classes.has('is-drag-hidden')).toBe(false);
+        // Not drawn where it was let go: left hidden for the next render.
+        expect(left.classes.has('is-drag-hidden')).toBe(true);
+    });
+
+    it('leaves every source hidden for the next render when the gesture draws none of them', async () => {
+        // A card that moves to where the view's order puts it is drawn anew
+        // by the next render, not by the gesture.
+        const reveal = new DropReveal();
+        const el = makeEl('is-dragging', 'is-drag-hidden');
+        let ghosts = 1;
+
+        await commitAndReveal(reveal, {
+            commit: async () => true,
+            sourceElements: [el],
+            clearGhosts: () => { ghosts = 0; },
+        });
+
+        expect(el.classes.has('is-drag-hidden')).toBe(true);
+        expect(el.classes.has('is-dragging')).toBe(false);
+        expect(ghosts).toBe(0);
+    });
+
+    it('reveals every source, drawing none, when nothing was written', async () => {
+        const log: string[] = [];
+        const reveal = new DropReveal();
+        const el = makeEl('is-drag-hidden');
+
+        await commitAndReveal(reveal, {
+            commit: async () => { log.push('commit'); return false; },
+            sourceElements: [el],
+            applyGeometry: () => log.push('applyGeometry'),
+            clearGhosts: () => log.push('clearGhosts'),
+        });
+
+        expect(log).toEqual(['commit', 'clearGhosts']);
+        expect(el.classes.has('is-drag-hidden')).toBe(false);
+    });
+
+    it('keeps the sources hidden and the ghosts up while the write is in flight', async () => {
+        const reveal = new DropReveal();
+        const el = makeEl('is-drag-hidden');
+        let finishWrite!: (wrote: boolean) => void;
+        let ghosts = 1;
+
+        const done = commitAndReveal(reveal, {
+            commit: () => new Promise<boolean>(resolve => { finishWrite = resolve; }),
+            sourceElements: [el],
+            clearGhosts: () => { ghosts = 0; },
+        });
+        await Promise.resolve();
+
+        expect(el.classes.has('is-drag-hidden')).toBe(true);
+        expect(ghosts).toBe(1);
+
+        finishWrite(false);
+        await done;
+        expect(el.classes.has('is-drag-hidden')).toBe(false);
+        expect(ghosts).toBe(0);
     });
 });
 

@@ -76,3 +76,48 @@ export class DropReveal {
         }
     }
 }
+
+/** What a gesture hands {@link commitAndReveal} as it is let go. */
+export interface Drop {
+    /** Writes what the drop sets; says whether it wrote. */
+    commit: () => Promise<boolean>;
+    /** drag 中に隠した/淡くした全ソース要素。 */
+    sourceElements: Iterable<HTMLElement>;
+    /**
+     * commit した値でソースカードを描き直し、描き直せた要素を
+     * {@link DropReveal.markApplied} する。無いか、何も印を付けなければ、
+     * 隠した要素は隠したまま次の render に委ねられる。
+     */
+    applyGeometry?: () => void;
+    clearGhosts: () => void;
+}
+
+/**
+ * ドロップ確定の唯一の入口。commit → gate → 確定ジオメトリ反映（印を付ける）
+ * → 再可視化 (finish) → ghost 撤去 の順序を、commit の後は **await を挟まない
+ * 1 ブロック** で固定する。ソースカードを隠して ghost を描く gesture は、
+ * どの面のものも、落とすときはこれを呼ぶ。ソースカードを隠さず直接動かす
+ * gesture（Timeline の伸縮）は、隠した物が無いので書くだけで済み、これを
+ * 通らない。
+ *
+ * この順序が {@link DropReveal} の不変条件（旧ジオメトリのソースカードが
+ * 可視なフレームを作らない）の本体。順序は gesture ごとの書き方に任せると、
+ * 描画を rAF にまとめるような、ドラッグと関係の無い変更で静かに崩れる。
+ * popout は自分の compositor で描くので、崩れると旧位置が必ず見える。
+ * 崩れたときに直す所が 1 箇所になるよう、API 境界に束ねている。
+ *
+ * 書き戻しが起きなかったとき（plan なし / 値が変わっていない / 拒否された）は旧ジオメトリ
+ * がそのまま正しいので、ゲートを立てずに全要素を可視へ戻す。ここを取り違えると
+ * 「render が来ないので永久に隠れたまま」の逆バグになる。
+ */
+export async function commitAndReveal(reveal: DropReveal, drop: Drop): Promise<void> {
+    const wrote = await drop.commit();
+
+    // ---- ここから paint を挟まない。順序を入れ替えないこと ----
+    if (wrote) {
+        reveal.gate();
+        drop.applyGeometry?.();
+    }
+    reveal.finish(drop.sourceElements);
+    drop.clearGhosts();
+}
