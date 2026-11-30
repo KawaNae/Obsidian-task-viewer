@@ -22,7 +22,7 @@
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { deleteTestFile, writeIndexedTestFile } from '../helpers/test-file-manager';
-import { PRELUDE, SETTLE_MS, closeViews, ev, openView, overrideSettings, restartView, tr, type HeldSettings } from '../helpers/view-helper';
+import { PRELUDE, SETTLE_MS, closeViews, ev, openView, overrideSettings, restartView, saveSettings, tr, type HeldSettings } from '../helpers/view-helper';
 import { waitForFileDeindexed } from '../helpers/waits';
 
 const FILE = 'test-int-kanban.md';
@@ -344,14 +344,32 @@ interface SettingsRow {
     eye: 'eye' | 'eye-off' | null;
 }
 
-/** The rows of the column settings of the view `name`, in order, and whether its cards name their value; the dialog closed after. */
-function settingsRows(name: string): { rows: SettingsRow[]; valueName: boolean } {
-    return ev<{ rows: SettingsRow[]; valueName: boolean }>(`(async () => {
+interface SettingsReading {
+    rows: SettingsRow[];
+    valueName: boolean;
+    /** Where the focus is: on the row of a status (`row:<status>`), the other column's (`row:other`), the dialog's panel (`panel`), elsewhere in it (`dialog`), or out of it (`outside`). */
+    focus: string;
+}
+
+/**
+ * The rows of the column settings of the view `name`, in order, whether its
+ * cards name their value, and where the focus is, read once `first` has run
+ * in them (as `columnSettings`' body); the dialog closed after.
+ */
+function settingsRows(name: string, first = ''): SettingsReading {
+    return ev<SettingsReading>(`(async () => {
         ${PRELUDE}
         const el = V(${JSON.stringify(name)}).contentEl;
         let out;
         ${columnSettings(`
+            ${first}
+            await wait(${SETTLE_MS});
+            const active = document.activeElement;
+            const activeRow = active?.closest?.('.board-columns__row');
             out = {
+                focus: !dlg.contains(active) ? 'outside'
+                    : activeRow ? 'row:' + (activeRow.dataset.boardValue ?? 'other')
+                    : active === dlg ? 'panel' : 'dialog',
                 rows: [...dlg.querySelectorAll('.board-columns__row')].map(r => {
                     const check = r.querySelector('.board-columns__check:not(.is-placeholder)');
                     const eye = r.querySelector('.board-columns__eye svg');
@@ -443,6 +461,25 @@ describe("Kanban's column settings", () => {
         r = op('kbs-name', turn);
         expect(r.board?.showValueName).toBe(false);
         expect(r.columns[0].labels).toEqual(['', '']);
+    });
+
+    it("show a status the settings' list gains while they are open, and a column hidden elsewhere meanwhile", () => {
+        openView('kbs-live', 'kanban-view', { filterState: TAGGED });
+        let reading: SettingsReading;
+        try {
+            reading = settingsRows('kbs-live', `
+                P.settings.statusDefinitions = [...P.settings.statusDefinitions, { char: '!', label: 'Urgent', isComplete: false }];
+                await P.saveSettings();
+                await wait(${SETTLE_MS});
+                V('kbs-live').update({ board: ${JSON.stringify(board([' ', '/'], { columns: [{ value: ' ' }, { value: '/', hidden: true }] }))} });
+            `);
+        } finally {
+            saveSettings({ statusDefinitions: STATUSES });
+        }
+        expect(reading.rows.map(row => [row.value, row.checked, row.eye])).toEqual([
+            [' ', true, 'eye'], ['/', true, 'eye-off'], ['x', false, null], ['-', false, null], ['?', false, null], ['!', false, null], [null, null, 'eye'],
+        ]);
+        expect(reading.rows[5].name).toBe('Urgent');
     });
 
     it('are kept on restart', () => {
