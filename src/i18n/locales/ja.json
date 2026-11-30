@@ -776,7 +776,7 @@
     "sameDayInversion": "同日内で終了時刻（{{endTime}}）が開始時刻（{{startTime}}）より前です。",
     "endBeforeStart": "終了日（{{endDate}}）が開始日（{{startDate}}）より前です。",
     "endTimeWithoutStart": "開始時刻なしで終了時刻が指定されています。",
-    "dueWithoutDate": "期限には日付（YYYY-MM-DD）が必要です。",
+    "dueWithoutDate": "日付ブロックの期限が、日付のない時刻だけです: {{value}}。期限には日付（YYYY-MM-DD）が必要です。読まずに、書かれたまま残します。",
     "startRequiresDate": "開始: 時刻を指定する場合は日付が必要です。",
     "endRequiresDate": "終了: 開始日がない場合は終了日が必要です。",
     "dueRequiresDate": "期限: 時刻を指定する場合は日付が必要です。",
@@ -790,8 +790,7 @@
     "sameDayInversion": "終了時刻を修正するか、終了日を変更してください。",
     "endBeforeStart": "終了日を修正してください。",
     "endTimeWithoutStart": "開始時刻を追加してください。",
-    "endTimeWithoutStartExample": "開始時刻を書いてください。例: 同じ日の {{time}} までなら `{{sameDay}}`、{{endDate}} の {{time}} までなら `{{otherDay}}`",
-    "dueWithoutDate": "期限に日付を追加してください。"
+    "endTimeWithoutStartExample": "開始時刻を書いてください。例: 同じ日の {{time}} までなら `{{sameDay}}`、{{endDate}} の {{time}} までなら `{{otherDay}}`"
   },
   "menu": {
     "properties": "プロパティ",

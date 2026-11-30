@@ -2,14 +2,11 @@ import { DateUtils } from '../../../utils/DateUtils';
 import { t } from '../../../i18n';
 import type { DateTimeRule } from '../../../types';
 
-const CONTAINS_DATE_RE = new RegExp(DateUtils.DATE_PATTERN);
-
 export interface DateTimeValidationInput {
     startDate?: string;
     startTime?: string;
     endDate?: string;
     endTime?: string;
-    due?: string;
     /** endDate が明示的に書かれていない場合 true（inline の `>hh:mm` 形式等） */
     endDateImplicit: boolean;
     /** 暗黙の startDate（daily note 継承等） */
@@ -103,16 +100,6 @@ export function validateDateTimeRules(
             rule: 'end-time-without-start',
             message: t('validation.endTimeWithoutStart'),
             hint: endTimeWithoutStartHint(effectiveStartDate ?? input.endDate, input.endDate, input.endTime),
-        };
-    }
-
-    // Rule 5: Due without date
-    if (input.due && !CONTAINS_DATE_RE.test(input.due)) {
-        return {
-            severity: 'error',
-            rule: 'due-without-date',
-            message: t('validation.dueWithoutDate'),
-            hint: t('validationHint.dueWithoutDate'),
         };
     }
 

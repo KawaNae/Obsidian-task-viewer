@@ -924,13 +924,13 @@ Merge rules: style is the row's own where it says one, a value or none (null), e
 `@start>end>due` は `readDateBlock(text)`（`parsing/tv-inline/DateBlock.ts`）の1か所で読む。`text` は、内容から末尾の `^id` とコマンド（`==>` から後ろ）を除いたもの（`taskContentText`）である。返すものは次のとおり。
 
 - 最初のブロックの区間と値（開始、終了、期限）
-- 最初のブロックのうち、実在しない日か時刻を指す区画の区間（`unread`）
+- 最初のブロックのうち、読めない区画の区間（`unread`）。実在しない日か時刻を指す区画と、日付が無く時刻だけの期限（`>>17:00`。`undatedDue`）である
 - 3つ目以降の `>` の区間
 - 2つ目以降のブロックの区間と原文
 
 `@` だけの一致（`@alice`、`@1on1`）はブロックではない。`TVInlineParser` は値を読む。エディタの診断（`DateBlockDiagnostics`）と日をずらす複製（`shiftLineDates`）は、`readLineDateBlock(line)` で行の桁の区間を読む。
 
-区画の日付と時刻は `parseDateTimeField`（`parsing/utils/DateTimeFieldParser.ts`）で読む。日付の形の断片が実在の日を指さない（`DateUtils.readDate` が null。入力の codec と同じ述語）か、時刻の形の断片が範囲の外なら null を返し、その値は日付も時刻も読まない。片方だけ読むと値を推測することになるからである。
+区画の日付と時刻は `parseDateTimeField`（`parsing/utils/DateTimeFieldParser.ts`）で読む。日付の形の断片が実在の日を指さない（`DateUtils.readDate` が null。入力の codec と同じ述語）か、時刻の形の断片が範囲の外なら null を返し、その値は日付も時刻も読まない。片方だけ読むと値を推測することになるからである。期限は日付なので、時刻だけの期限の区画も読まない。期限は `due` の1つの値で、開始の `@T15:00` のように節や frontmatter の日付と組み合わせる道が無いため、受け継ぐ期限があっても同じである（プロパティ行の時刻だけの `tv-due` も `readBuiltin` が読まない）。parse-error の文は、実在しない日と時刻だけの期限を分けて言う。
 
 2つ目以降のブロックは日付ではなく、内容にも入らず、parse-error の診断が付く。最初のブロックの区画が1つでも読めなければ、そのブロックも日付を与えず、parse-error の診断が読めない区画に付く。2つ目以降のブロックを日付に繰り上げることはしない。日付を読まなかったブロックの原文は、書かれた順に `Task.unreadDateBlocks` に残り、`formatTaskLine` が日付のブロックの直後にそのまま書き戻す（issue #198）。位置は本文の途中から日付のブロックの直後へ移る。それでも読み直しで同じブロックが日付になるので、開始日は入れ替わらない。日付の無いタスクでは、残したブロックの先頭がそれだけで日付として読めるときに限り、先に空の `@>`（日付なし）を書く。先頭が読めないブロックなら書かないので、書き戻しで行に `@>` が増えることはない。`shiftLineDates` は読めないブロックをずらさない。
 

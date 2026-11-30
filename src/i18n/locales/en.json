@@ -776,7 +776,7 @@
     "sameDayInversion": "End time ({{endTime}}) is before start time ({{startTime}}) on the same day.",
     "endBeforeStart": "End date ({{endDate}}) is before start date ({{startDate}}).",
     "endTimeWithoutStart": "End time specified without start time.",
-    "dueWithoutDate": "Due must include a date (YYYY-MM-DD).",
+    "dueWithoutDate": "The date block's due writes a time and no date: {{value}}. A due needs a date (YYYY-MM-DD); the block is not read, and stays as written.",
     "startRequiresDate": "Start: date is required when time is specified.",
     "endRequiresDate": "End: date is required when there is no start date.",
     "dueRequiresDate": "Due: date is required when time is specified.",
@@ -790,8 +790,7 @@
     "sameDayInversion": "Correct the end time or change the end date.",
     "endBeforeStart": "Correct the end date.",
     "endTimeWithoutStart": "Add a start time.",
-    "endTimeWithoutStartExample": "Write a start time. For example, `{{sameDay}}` to end at {{time}} the same day, or `{{otherDay}}` to end at {{time}} on {{endDate}}.",
-    "dueWithoutDate": "Add a date to the due field."
+    "endTimeWithoutStartExample": "Write a start time. For example, `{{sameDay}}` to end at {{time}} the same day, or `{{otherDay}}` to end at {{time}} on {{endDate}}."
   },
   "menu": {
     "properties": "Properties",

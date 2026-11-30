@@ -9,6 +9,7 @@ import type { DateField } from '../../../utils/ShiftDates';
 /**
  * The date block grammar: `@start>end>due`. Each segment accepts
  * YYYY-MM-DD, YYYY-MM-DDTHH:mm, T?HH:mm (the start) or HH:mm, or nothing.
+ * A due of HH:mm alone matches but does not read (`DateBlockReading.unread`).
  * A match of the bare `@` alone (`@alice`, `@1on1`) is no block:
  * {@link readDateBlock} skips it.
  */
@@ -52,12 +53,15 @@ export interface DateBlockReading {
     /** Each block after the first, with its text as written. */
     extraBlocks: { span: Span; text: string }[];
     /**
-     * The segments of the first block that name a day or a time that does
-     * not exist (`parseDateTimeField` refuses them). With any, the block is
-     * not read: its `values` are none, and no later block is read in its
-     * place.
+     * The segments of the first block that do not read: one naming a day or
+     * a time that does not exist (`parseDateTimeField` refuses it), and a
+     * due that writes a time and no date ({@link undatedDue}), since a due is
+     * a date. With any, the block is not read: its `values` are none, and no
+     * later block is read in its place.
      */
     unread?: Span[];
+    /** The due segment, one of {@link unread}, when it writes a time and no date (`>>17:00`). */
+    undatedDue?: Span;
     values: DateBlockValues;
 }
 
@@ -103,7 +107,9 @@ export function readDateBlock(text: string): DateBlockReading | null {
     }
 
     const fields = parts.map(part => parseDateTimeField(part || null));
-    const unread = spans.filter((_, i) => fields[i] === null);
+    const due = fields[2];
+    const dueUndated = !!due && !due.date && !!due.time;
+    const unread = spans.filter((_, i) => fields[i] === null || (i === 2 && dueUndated));
 
     const reading: DateBlockReading = {
         block,
@@ -113,6 +119,7 @@ export function readDateBlock(text: string): DateBlockReading | null {
         values: unread.length > 0 ? {} : readValues(fields as { date?: string; time?: string }[]),
     };
     if (unread.length > 0) reading.unread = unread;
+    if (dueUndated) reading.undatedDue = spans[2];
     if (parts.length > 1) reading.end = spans[1];
     if (parts.length > 2) reading.due = spans[2];
     // From the 3rd `>` (the separator before the 4th part).
@@ -137,10 +144,9 @@ function readValues(fields: { date?: string; time?: string }[]): DateBlockValues
         if (end.time) values.endTime = end.time;
     }
 
+    // A due that reads writes a date: one of a time alone is unread.
     const due = fields[2];
-    if (due && (due.date || due.time)) {
-        values.due = due.date && due.time ? `${due.date}T${due.time}` : due.date;
-    }
+    if (due?.date) values.due = DateUtils.joinDateTime(due.date, due.time);
     return values;
 }
 
@@ -166,6 +172,7 @@ export function readLineDateBlock(line: string): DateBlockReading | null {
     if (reading.due) shifted.due = shift(reading.due);
     if (reading.extraSeparators) shifted.extraSeparators = shift(reading.extraSeparators);
     if (reading.unread) shifted.unread = reading.unread.map(shift);
+    if (reading.undatedDue) shifted.undatedDue = shift(reading.undatedDue);
     return shifted;
 }
 
@@ -240,8 +247,6 @@ export function spansForRule(
         case 'end-before-start':
         case 'end-time-without-start':
             return usable(loc.end) ? [loc.end] : [loc.block];
-        case 'due-without-date':
-            return usable(loc.due) ? [loc.due] : [loc.block];
         case 'parse-error': {
             const spans: Span[] = [...(loc.unread ?? []).filter(usable)];
             if (usable(loc.extraSeparators)) spans.push(loc.extraSeparators);
