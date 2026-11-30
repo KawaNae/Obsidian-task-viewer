@@ -726,7 +726,7 @@ describe('NoteTasks', () => {
             expect(tasks).toHaveLength(1);
             expect(tasks[0].parserId).toBe('tv-inline');
             expect(tasks[0].content).toBe('やりたいこと');
-            expect(tasks[0].startDate).toBe('');
+            expect(tasks[0].startDate).toBeUndefined();
             expect(tasks[0].endDate).toBeUndefined();
             expect(tasks[0].due).toBeUndefined();
             expect(tasks[0].parentId).toBeUndefined();

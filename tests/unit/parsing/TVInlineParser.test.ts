@@ -66,7 +66,7 @@ describe('TVInlineParser', () => {
         it('parses time-only start', () => {
             const result = parser.parse('- [ ] task @T09:00', 'test.md', 0);
             expect(result).not.toBeNull();
-            expect(result!.startDate).toBe('');
+            expect(result!.startDate).toBeUndefined();
             expect(result!.startTime).toBe('09:00');
         });
 
@@ -137,7 +137,7 @@ describe('TVInlineParser', () => {
             const result = parser.parse('- [ ] no date here', 'test.md', 0);
             expect(result).not.toBeNull();
             expect(result!.content).toBe('no date here');
-            expect(result!.startDate).toBe('');
+            expect(result!.startDate).toBeUndefined();
             expect(result!.startTime).toBeUndefined();
             expect(result!.endDate).toBeUndefined();
             expect(result!.endTime).toBeUndefined();
@@ -168,7 +168,7 @@ describe('TVInlineParser', () => {
             const result = readLine('- [ ] task ==> at(today + 3d)');
             expect(result).not.toBeNull();
             expect(result!.flow?.program?.schedule).toMatchObject({ kind: 'at' });
-            expect(result!.startDate).toBe('');
+            expect(result!.startDate).toBeUndefined();
         });
 
         it('parses empty end segment (@start>>due)', () => {
@@ -289,7 +289,7 @@ describe('TVInlineParser', () => {
         it('emits @notation when a bare-checkbox task is updated with a startDate', () => {
             const parsed = parser.parse('- [ ] test', 'inbox.md', 0);
             expect(parsed).not.toBeNull();
-            expect(parsed!.startDate).toBe('');
+            expect(parsed!.startDate).toBeUndefined();
 
             const updated: Task = { ...nameOutsideIndex(parsed!), startDate: '2026-05-01' };
             expect(formatRow(updated)).toBe('- [ ] test @2026-05-01');
@@ -305,7 +305,7 @@ describe('TVInlineParser', () => {
             const parsed = nameOutsideIndex(parser.parse('- [ ] foo @2026-05-01', 'inbox.md', 0)!);
             const cleared: Task = {
                 ...parsed,
-                startDate: '',
+                startDate: undefined,
                 startTime: undefined,
                 endDate: undefined,
                 endTime: undefined,
@@ -391,7 +391,7 @@ describe('TVInlineParser', () => {
             const formatted = formatRow({ ...task, startDate: undefined });
             expect(formatted).toBe('- [ ] task foo @> @2026-02-02');
             const again = nameOutsideIndex(parser.parse(formatted, 'test.md', 0)!);
-            expect(again.startDate).toBe('');
+            expect(again.startDate).toBeUndefined();
             expect(again.unreadDateBlocks).toEqual(['@2026-02-02']);
             expect(formatRow(again)).toBe(formatted);
         });
@@ -402,7 +402,7 @@ describe('TVInlineParser', () => {
         it('reads no dates of a block naming a day that does not exist, and flags it', () => {
             for (const line of ['- [ ] task @2026-02-30', '- [ ] task @2026-13-45', '- [ ] task @2026-03-01T25:00>26:00']) {
                 const task = parser.parse(line, 'test.md', 0)!;
-                expect(task.startDate, line).toBe('');
+                expect(task.startDate, line).toBeUndefined();
                 expect(task.startTime, line).toBeUndefined();
                 expect(task.endTime, line).toBeUndefined();
                 expect(task.content, line).toBe('task');
@@ -423,7 +423,7 @@ describe('TVInlineParser', () => {
                 const formatted = formatRow({ ...task, statusChar: 'x' });
                 expect(formatted).toBe(written);
                 const again = nameOutsideIndex(parser.parse(formatted, 'test.md', 0)!);
-                expect(again.startDate, line).toBe('');
+                expect(again.startDate, line).toBeUndefined();
                 expect(again.validation?.rule, line).toBe('parse-error');
                 expect(formatRow(again)).toBe(formatted);
             }
