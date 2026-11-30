@@ -6,7 +6,7 @@ import type { LeafParserStrategy } from '../strategies/ParserStrategy';
 import { TagExtractor } from '../utils/TagExtractor';
 import { TaskLineClassifier } from '../utils/TaskLineClassifier';
 import { validateDateTimeRules, type DateTimeValidationResult } from '../utils/DateTimeRuleValidator';
-import { readDateBlock, taskContentText, withoutDateBlocks, type DateBlockReading } from './DateBlock';
+import { readDateBlock, taskContentText, withoutDateBlocks, type DateBlockReading, type UnreadReason } from './DateBlock';
 
 /**
  * The blocks of `text` the dates are not read from, verbatim and in order:
@@ -104,13 +104,15 @@ export class TVInlineParser implements LeafParserStrategy {
      */
     private blockWarning(text: string, dates: DateBlockReading): string | undefined {
         const warnings: string[] = [];
-        const written = (span: { start: number; end: number }) => text.slice(span.start, span.end);
-        const noSuchDate = (dates.unread ?? []).filter(span => span.start !== dates.undatedDue?.start);
+        const unread = (reason: UnreadReason) => (dates.unread ?? [])
+            .filter(segment => segment.reason === reason)
+            .map(segment => text.slice(segment.span.start, segment.span.end));
+        const noSuchDate = unread('no-such-date');
         if (noSuchDate.length > 0) {
-            warnings.push(t('validation.noSuchDate', { values: noSuchDate.map(written).join(', ') }));
+            warnings.push(t('validation.noSuchDate', { values: noSuchDate.join(', ') }));
         }
-        if (dates.undatedDue) {
-            warnings.push(t('validation.dueWithoutDate', { value: written(dates.undatedDue) }));
+        for (const value of unread('undated-due')) {
+            warnings.push(t('validation.dueWithoutDate', { value }));
         }
         if (dates.separators > 2) {
             warnings.push(t('validation.tooManySeparators', { count: dates.separators }));

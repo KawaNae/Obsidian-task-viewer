@@ -122,7 +122,7 @@ describe('readDateBlock', () => {
         const text = 'x @2026-02-30>2026-03-01T99:99>2026-03-02 @2026-03-05';
         const reading = readDateBlock(text)!;
         expect(reading.values).toEqual({});
-        expect(reading.unread!.map(span => cut(text, span))).toEqual(['2026-02-30', '2026-03-01T99:99']);
+        expect(reading.unread!.map(u => [cut(text, u.span), u.reason])).toEqual([['2026-02-30', 'no-such-date'], ['2026-03-01T99:99', 'no-such-date']]);
         expect(reading.extraBlocks.map(e => e.text)).toEqual(['@2026-03-05']);
     });
 
@@ -132,17 +132,15 @@ describe('readDateBlock', () => {
         for (const text of ['x @2026-10-12>>17:00', 'x @>>17:00', 'x @2026-10-12T09:00>10:00>17:00']) {
             const reading = readDateBlock(text)!;
             expect(reading.values, text).toEqual({});
-            expect(reading.unread!.map(span => cut(text, span)), text).toEqual(['17:00']);
-            expect(cut(text, reading.undatedDue!), text).toBe('17:00');
+            expect(reading.unread!.map(u => [cut(text, u.span), u.reason]), text).toEqual([['17:00', 'undated-due']]);
         }
     });
 
     it('tells a due of a time alone from a segment naming a day that does not exist', () => {
         const text = 'x @2026-02-30>>17:00';
         const reading = readDateBlock(text)!;
-        expect(reading.unread!.map(span => cut(text, span))).toEqual(['2026-02-30', '17:00']);
-        expect(cut(text, reading.undatedDue!)).toBe('17:00');
-        expect(readDateBlock('x @2026-02-30>>2026-03-01')!.undatedDue).toBeUndefined();
+        expect(reading.unread!.map(u => [cut(text, u.span), u.reason])).toEqual([['2026-02-30', 'no-such-date'], ['17:00', 'undated-due']]);
+        expect(readDateBlock('x @2026-02-30>>2026-03-01')!.unread!.map(u => u.reason)).toEqual(['no-such-date']);
     });
 
     it('reads a block whose days exist, a leap day included', () => {

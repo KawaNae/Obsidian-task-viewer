@@ -9,7 +9,7 @@ import type { DateField } from '../../../utils/ShiftDates';
 /**
  * The date block grammar: `@start>end>due`. Each segment accepts
  * YYYY-MM-DD, YYYY-MM-DDTHH:mm, T?HH:mm (the start) or HH:mm, or nothing.
- * A due of HH:mm alone matches but does not read (`DateBlockReading.unread`).
+ * A due of HH:mm alone matches but does not read ({@link UnreadSegment}).
  * A match of the bare `@` alone (`@alice`, `@1on1`) is no block:
  * {@link readDateBlock} skips it.
  */
@@ -18,6 +18,19 @@ const TM = DateUtils.TIME_PATTERN;
 export const DATE_BLOCK_REGEX = new RegExp(
     String.raw`(@(?=[\d>T])(?:${D}(?:T${TM})?|T?${TM})?(?:>(?:${D}(?:T${TM})?|${TM})?)*)`,
 );
+
+/**
+ * Why a segment of a block does not read: it names a day or a time that does
+ * not exist (`parseDateTimeField` refuses it), or it is the due and writes a
+ * time and no date (`>>17:00`), since a due is a date.
+ */
+export type UnreadReason = 'no-such-date' | 'undated-due';
+
+/** A segment of a block that does not read, and why. */
+export interface UnreadSegment {
+    span: Span;
+    reason: UnreadReason;
+}
 
 /** The dates the first block says, as a `tv-inline` task holds them. */
 export interface DateBlockValues {
@@ -53,15 +66,11 @@ export interface DateBlockReading {
     /** Each block after the first, with its text as written. */
     extraBlocks: { span: Span; text: string }[];
     /**
-     * The segments of the first block that do not read: one naming a day or
-     * a time that does not exist (`parseDateTimeField` refuses it), and a
-     * due that writes a time and no date ({@link undatedDue}), since a due is
-     * a date. With any, the block is not read: its `values` are none, and no
+     * The segments of the first block that do not read, each with its
+     * reason. With any, the block is not read: its `values` are none, and no
      * later block is read in its place.
      */
-    unread?: Span[];
-    /** The due segment, one of {@link unread}, when it writes a time and no date (`>>17:00`). */
-    undatedDue?: Span;
+    unread?: UnreadSegment[];
     values: DateBlockValues;
 }
 
@@ -107,9 +116,11 @@ export function readDateBlock(text: string): DateBlockReading | null {
     }
 
     const fields = parts.map(part => parseDateTimeField(part || null));
-    const due = fields[2];
-    const dueUndated = !!due && !due.date && !!due.time;
-    const unread = spans.filter((_, i) => fields[i] === null || (i === 2 && dueUndated));
+    const unread: UnreadSegment[] = [];
+    fields.forEach((field, i) => {
+        const reason = unreadReason(field, i);
+        if (reason) unread.push({ span: spans[i], reason });
+    });
 
     const reading: DateBlockReading = {
         block,
@@ -119,12 +130,18 @@ export function readDateBlock(text: string): DateBlockReading | null {
         values: unread.length > 0 ? {} : readValues(fields as { date?: string; time?: string }[]),
     };
     if (unread.length > 0) reading.unread = unread;
-    if (dueUndated) reading.undatedDue = spans[2];
     if (parts.length > 1) reading.end = spans[1];
     if (parts.length > 2) reading.due = spans[2];
     // From the 3rd `>` (the separator before the 4th part).
     if (parts.length > 3) reading.extraSeparators = { start: spans[3].start - 1, end: block.end };
     return reading;
+}
+
+/** Why the `index`th segment, read as `field`, does not read; undefined when it reads. */
+function unreadReason(field: { date?: string; time?: string } | null, index: number): UnreadReason | undefined {
+    if (field === null) return 'no-such-date';
+    if (index === 2 && field.time && !field.date) return 'undated-due';
+    return undefined;
 }
 
 /** The values of a block whose every segment reads, segment by segment (an empty one reads as `{}`). */
@@ -171,8 +188,7 @@ export function readLineDateBlock(line: string): DateBlockReading | null {
     if (reading.end) shifted.end = shift(reading.end);
     if (reading.due) shifted.due = shift(reading.due);
     if (reading.extraSeparators) shifted.extraSeparators = shift(reading.extraSeparators);
-    if (reading.unread) shifted.unread = reading.unread.map(shift);
-    if (reading.undatedDue) shifted.undatedDue = shift(reading.undatedDue);
+    if (reading.unread) shifted.unread = reading.unread.map(segment => ({ ...segment, span: shift(segment.span) }));
     return shifted;
 }
 
@@ -248,7 +264,7 @@ export function spansForRule(
         case 'end-time-without-start':
             return usable(loc.end) ? [loc.end] : [loc.block];
         case 'parse-error': {
-            const spans: Span[] = [...(loc.unread ?? []).filter(usable)];
+            const spans: Span[] = (loc.unread ?? []).map(segment => segment.span).filter(usable);
             if (usable(loc.extraSeparators)) spans.push(loc.extraSeparators);
             spans.push(...loc.extraBlocks.map(extra => extra.span).filter(usable));
             return spans.length > 0 ? spans : [loc.block];
