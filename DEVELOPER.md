@@ -193,8 +193,8 @@ CSS / DOM クラス名の付け方を 4 層 + state/modifier 規則で固定す�
 |---|---|---|---|
 | **Shared primitive** | `tv-` | `tv-sidebar`, `tv-grid-row`, `tv-section-toggle` | 複数 view が利用する layout / widget |
 | **View shell** | `<view>-view` | `timeline-view`, `schedule-view`, `kanban-view` | view ルート (Obsidian 慣例) |
-| **View-specific block** | `<view>-` | `schedule-grid`, `timeline-scroll-area`, `kanban-board` | その view 内でのみ使う |
-| **Domain block** | `<domain>-` | `task-card`, `pinned-list`, `allday-section`, `cal-week-row` | view を跨ぐドメイン要素 |
+| **View-specific block** | `<view>-` | `schedule-grid`, `timeline-scroll-area` | その view 内でのみ使う |
+| **Domain block** | `<domain>-` | `task-card`, `pinned-list`, `kanban-board`, `allday-section`, `cal-week-row` | view を跨ぐドメイン要素 |
 
 迷ったとき: その class 名を **2 つ以上の view で生成** するなら shared primitive (`tv-*`) または domain block。**1 view 専用**なら view-specific (`<view>-*`)。view shell に `__*` element をぶら下げるのは妥当だが、層を跨いで参照される素材は domain block に切り出す。
 
@@ -1394,7 +1394,8 @@ src/styles/
 ├── _sidebar.css              # Sidebar styles
 ├── _settings.css             # Settings tab
 ├── _ask-dialog.css           # Question dialogs (askChoice, confirm, askText)
-├── _kanban.css               # Kanban view and its board
+├── _board.css                # Board component (any view that holds one)
+├── _kanban.css               # Kanban view
 ├── _template-creator.css     # Template creator UI
 ├── _cal-base.css             # Shared calendar base styles
 ├── _diagnostics.css          # Editor diagnostics (flow / @date block)
