@@ -184,7 +184,8 @@ Frontmatter はタスクを作りません。frontmatter の `tv-status`、`tv-c
 1. このリポジトリをクローン
 2. `npm install` で依存関係をインストール
 3. 環境変数 `OBSIDIAN_VAULT_PATH` に書き出す先の Vault のパスを入れて、`npm run build` を打つ。ビルドは `main.js`、`manifest.json`、`styles.css` を、その Vault の `.obsidian/plugins/obsidian-task-viewer/` に直に書き出す
-    - macOS と Linux のシェルでの例：`OBSIDIAN_VAULT_PATH=<Vault のパス> npm run build`
+    - macOS のシェルでの例：`OBSIDIAN_VAULT_PATH=<Vault のパス> npm run build`
+    - ビルドできるのは macOS と Windows です。Linux では、ビルドの設定が Vault の置き場所を決められずに止まります
 
 ---
 
