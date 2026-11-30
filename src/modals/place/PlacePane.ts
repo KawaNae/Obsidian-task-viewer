@@ -6,7 +6,7 @@ import { notWritten, refusalText, type WriteAnswer } from '../../services/operat
 import type { FieldFocus } from '../../utils/FieldFocus';
 import { placeFocus } from '../../views/sharedUI/FocusPlacement';
 import { keyOf } from '../../views/sharedUI/PressCommit';
-import { IssueBoard, issueKey, type FormIssue } from '../form/FormIssue';
+import { IssueBoard, type FormIssue } from '../form/FormIssue';
 import { DestinationField } from '../noteops/DestinationField';
 import type { HubPlace } from '../hub/HubHost';
 import { PlaceFields, type PlaceField, type PlaceFieldsHost, type PlaceSurface, type PlaceViewState, type VaultChange, type VaultChanges } from './PlaceFields';
@@ -155,23 +155,26 @@ export class PlacePane implements HubPlace, PlaceSurface {
     private draw(): void {
         const { issues, made } = this.state;
         const first = made !== null && this.make ? issues.findIndex(issue => issue.at === 'note') : -1;
-        const active = this.el.ownerDocument?.activeElement as HTMLElement | null | undefined;
-        const focused = first >= 0 && !!active && keyOf(active) === issueKey(issues[first]);
-        const had = !!active && keyOf(active)?.startsWith('issue:note:') === true && active.classList?.contains('tv-form__issue-action') === true;
+        const had = this.active();
         const drawn: FormIssue<'note' | 'heading'>[] = issues.map((issue, i) => (i !== first ? issue : {
             ...issue,
             action: {
                 label: t(this.making?.path === made ? 'modal.destination.making' : 'modal.destination.makeNow'),
                 disabled: !this.enabled,
                 busy: this.making !== null,
-                focused,
                 run: () => { void this.makeNote(made!); },
             },
         }));
         if (this.notMade !== null) drawn.push({ at: 'note', tone: 'error', text: this.notMade.why });
         this.issues.set('place', drawn);
-        // The button gone with the focus on it (the note made): the focus would fall to the page.
-        if (had && !focused) placeFocus(this.focus());
+        // The board puts the focus on the button drawn anew; the button gone
+        // with the focus on it (the note made), the focus would fall to the page.
+        const now = this.active();
+        if (isMakeButton(had) && !(now !== had && isMakeButton(now))) placeFocus(this.focus());
+    }
+
+    private active(): HTMLElement | null {
+        return (this.el.ownerDocument?.activeElement as HTMLElement | null | undefined) ?? null;
     }
 
     /** Make the note at `path`, as its button was pressed: drawn as creating until the fields name another, or it was not made. */
@@ -213,4 +216,9 @@ export function vaultChanges(vault: App['vault']): VaultChanges {
             return () => refs.forEach(ref => vault.offref(ref));
         },
     };
+}
+
+/** Whether `el` is the button that makes the note (its issue said of the note field). */
+function isMakeButton(el: HTMLElement | null): boolean {
+    return !!el && keyOf(el)?.startsWith('issue:note:') === true && el.classList?.contains('tv-form__issue-action') === true;
 }

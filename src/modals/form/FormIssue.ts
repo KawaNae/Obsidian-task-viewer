@@ -1,6 +1,6 @@
 import type { Issue } from '../../utils/values/Read';
 import { issueWords } from './issueWords';
-import { pressKey } from '../../views/sharedUI/PressCommit';
+import { keyOf, pressKey } from '../../views/sharedUI/PressCommit';
 
 /**
  * What a form says of what it holds, and where: an error keeps the
@@ -19,6 +19,14 @@ export interface FormIssue<F extends string> {
     readonly text: string;
     /** What the user can do about it, offered as a button after the text (open the line it is on). */
     readonly action?: IssueAction;
+    /** What it is made of, listed under its text (the conditions a task does not meet). */
+    readonly list?: readonly IssueItem[];
+}
+
+/** One item listed under an issue: its text, and the items under it. */
+export interface IssueItem {
+    readonly text: string;
+    readonly list?: readonly IssueItem[];
 }
 
 /** A button an issue offers: its label, and what a click does. */
@@ -33,8 +41,6 @@ export interface IssueAction {
      * button cannot.
      */
     readonly busy?: boolean;
-    /** It takes the focus as it is drawn: the one drawn before it had it, and the issues are drawn anew. */
-    readonly focused?: boolean;
 }
 
 /** Where a field's issues go: its control, marked when one is an error, and the line under its row. */
@@ -63,12 +69,22 @@ export function readIssue<F extends string>(at: F, issue: Issue | null): FormIss
  * buttons, above its tabs, or at its end). A field that has no slot now (a row that is
  * gone) has its issues said with the form's, so none is lost. Whether a
  * field is wrong is read from the errors held ({@link has}), not kept apart.
+ *
+ * Every issue is drawn anew as any source changes. A button of an issue
+ * that had the focus gives it to the button drawn for the same issue
+ * (`pressKey`, {@link issueKey}), so the focus is not lost to the page as
+ * another source speaks; a button gone with the focus leaves it to the one
+ * who drew it.
+ *
+ * What an issue is made of (`list`) is listed under its text, in its line.
  */
 export class IssueBoard<F extends string> {
     private readonly bySource = new Map<string, readonly FormIssue<F>[]>();
     /** What the last drawing touched, to undo before the next. */
     private drawnMessages = new Set<HTMLElement>();
     private drawnInputs = new Set<HTMLElement>();
+    /** The buttons the last drawing drew, which a focus on is carried to the next. */
+    private drawnButtons: HTMLElement[] = [];
 
     constructor(private readonly slots: {
         /** Where the field `at` says its issues now; null when it has no place. */
@@ -101,6 +117,8 @@ export class IssueBoard<F extends string> {
      * new elements show what is still held.
      */
     redraw(): void {
+        const active = this.slots.form.ownerDocument?.activeElement as HTMLElement | null | undefined;
+        const focusedKey = active && this.drawnButtons.includes(active) ? keyOf(active) : undefined;
         for (const el of this.drawnMessages) el.empty();
         for (const el of this.drawnInputs) mark(el, false);
         const messages = new Map<HTMLElement, FormIssue<F>[]>();
@@ -116,20 +134,24 @@ export class IssueBoard<F extends string> {
             if (issue.tone === 'error' && slot?.input) inputs.add(slot.input);
         }
 
+        const buttons: HTMLElement[] = [];
         for (const [el, issues] of messages) {
             for (const issue of issues) {
                 const line = el.createDiv({ cls: `tv-form__${issue.tone}`, text: issue.text });
-                if (issue.action) drawAction(line, issue.action, issueKey(issue));
+                if (issue.action) buttons.push(drawAction(line, issue.action, issueKey(issue)));
+                if (issue.list && issue.list.length > 0) drawList(line, issue.list);
             }
         }
         for (const el of inputs) mark(el, true);
         this.drawnMessages = new Set(messages.keys());
         this.drawnInputs = inputs;
+        this.drawnButtons = buttons;
+        if (focusedKey !== undefined) buttons.find(button => keyOf(button) === focusedKey)?.focus();
     }
 }
 
 /** An issue's button, after its text, keyed by the issue (`pressKey`, {@link issueKey}): the issues are drawn anew as any of them changes. */
-function drawAction(line: HTMLElement, action: IssueAction, key: string): void {
+function drawAction(line: HTMLElement, action: IssueAction, key: string): HTMLElement {
     const button = line.createEl('button', { cls: 'tv-form__issue-action', text: action.label, attr: { type: 'button' } });
     pressKey(button, key);
     button.disabled = action.disabled === true;
@@ -137,7 +159,16 @@ function drawAction(line: HTMLElement, action: IssueAction, key: string): void {
     button.addEventListener('click', () => {
         if (!action.busy) action.run();
     });
-    if (action.focused) button.focus();
+    return button;
+}
+
+/** The items under an issue's text, a list in its line, an item's own items a list in it. */
+function drawList(line: HTMLElement, items: readonly IssueItem[]): void {
+    const list = line.createEl('ul', { cls: 'tv-form__issue-list' });
+    for (const item of items) {
+        const li = list.createEl('li', { cls: 'tv-form__issue-item', text: item.text });
+        if (item.list && item.list.length > 0) drawList(li, item.list);
+    }
 }
 
 /** The key of the button `issue` offers (`pressKey`): the same for the same issue drawn anew. */

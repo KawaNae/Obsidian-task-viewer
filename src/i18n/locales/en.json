@@ -654,6 +654,8 @@
       "headings": "{{note}} has {{count}} headings named {{heading}}, so there is no one place to create the task.",
       "ignored": "{{note}} is a note the views do not show: the task will not appear in them",
       "unmet": {
+        "anyOf": "One of the following",
+        "allOf": "All of the following",
         "list": "This task does not match the list's filter, so it will not be shown",
         "kanban": "This task does not match the Kanban filter, so it will not be shown"
       },

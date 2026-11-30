@@ -45,9 +45,10 @@ const QUIET: ReadonlySet<string> = new Set(['move', 'filter']);
  * key coming where there was none does.
  *
  * A task made to meet conditions (a list's) is warned of above the create
- * where it would not meet them, and so not be shown there (`'filter'`). It
- * stands beside what the place says, and changes as the fields are typed
- * in: a hidden line does not show again as it changes.
+ * where it would not meet them, and so not be shown there (`'filter'`), the
+ * conditions it does not meet listed under the warning. It stands beside
+ * what the place says, and changes as the fields are typed in: a hidden
+ * line does not show again as it or its list changes.
  *
  * The sentences stand in a box of their own inside the line, where the
  * board lays them out (`IssueBoard`); the row of every key stands after the

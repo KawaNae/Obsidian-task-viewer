@@ -537,6 +537,19 @@
     cursor: pointer;
 }
 
+/* What an issue is made of, listed under its text in its line (the
+   conditions a task does not meet): an item a line, in the issue's tone,
+   an item's own items a step further in */
+.tv-form__says .tv-form__issue-list {
+    margin: 2px 0 0;
+    padding-inline-start: 1.4em;
+    white-space: normal;
+}
+
+.tv-form__says .tv-form__issue-item {
+    margin: 0;
+}
+
 /* One that cannot be pressed now (the form shut), or whose work is under
    way (the note being made): the text's colour, with no underline */
 .tv-form__says .tv-form__issue-action:disabled,
