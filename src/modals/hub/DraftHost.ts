@@ -13,6 +13,7 @@ import type { CloseAnswer } from '../../views/sharedUI/CloseGate';
 import type { FormIssue, IssueItem, Tone } from '../form/FormIssue';
 import type { FilterCondition } from '../../services/filter/FilterTypes';
 import type { Unmet } from '../../services/filter/FilterUnmet';
+import type { FixFacts, UnmetFix } from '../../services/filter/FilterFix';
 import { DestinationText } from '../noteops/DestinationText';
 import type { ShownPlace } from '../place/PlaceShown';
 import { toDisplayTask, type TaskLookup } from '../../services/display/DisplayTaskConverter';
@@ -42,12 +43,14 @@ export interface DraftHostDeps {
  * What a task not written yet is made to meet (a list's conditions): what of
  * it the task as it would be read once written does not meet (`unmetOf`),
  * none when it meets it; what is said above the create while it does not;
- * and the sentence each condition it does not meet is said in under that.
+ * the sentence each condition it does not meet is said in under that; and
+ * how the fields meet the condition (`fixOf`).
  */
 export interface DraftWanted {
     unmet(task: DisplayTask): readonly Unmet[];
     readonly why: string;
     words(condition: FilterCondition): string;
+    fix(condition: FilterCondition, facts: FixFacts): UnmetFix;
 }
 
 /**
@@ -257,7 +260,7 @@ export class DraftHost implements PanelHost {
                 this.judge();
             },
             changed: () => {
-                this.form?.showShut();
+                this.showShut();
                 this.form?.showDraft();
                 // A fill that waited for the source, or that the draft refused, is asked again: the lines may be mended.
                 if (!this.source.isOpen() && this.filling?.resumes()) void this.lookUp();
@@ -372,13 +375,40 @@ export class DraftHost implements PanelHost {
      * draft or its place changes, as they are drawn. Until a place is read,
      * how the task would be read there is not known (its note, what it
      * inherits): nothing is judged, and nothing said. Under the warning
-     * stands what of it the task does not meet ({@link unmetItems}).
+     * stands what of it the task does not meet ({@link unmetItems}), each
+     * condition the fields can meet a button that meets it as they would
+     * (`HubForm.meet`), of the task as it is now: as it is read there, and
+     * its own lines alone, which tell a value of its own from one its place
+     * gives. The buttons cannot be pressed while the fields are shut, and
+     * are drawn again as they are shut or opened.
      */
     private judge(): void {
         const wanted = this.deps.wanted;
         if (!wanted || this.closed) return;
-        const unmet = this.read === null ? [] : wanted.unmet(toDisplayTask(this.task(), this.deps.settings().startHour, this.cardRows()));
-        this.form?.sayFilter(unmet.length === 0 ? [] : [{ at: 'form', tone: 'warning', text: wanted.why, list: unmetItems(unmet, wanted) }]);
+        const { startHour } = this.deps.settings();
+        const task = toDisplayTask(this.task(), startHour, this.cardRows());
+        const unmet = this.read === null ? [] : wanted.unmet(task);
+        if (unmet.length === 0) {
+            this.form?.sayFilter([]);
+            return;
+        }
+        const facts: FixFacts = {
+            task,
+            own: toDisplayTask(withPlace(this.row.task(), { file: this.at.file, inherits: {} }), startHour, this.cardRows()),
+            // Under a row, the place is the row's, and no field names a note.
+            noteFixed: this.openedOn?.kind === 'childOf',
+        };
+        const press = (condition: FilterCondition): IssueItem['press'] => {
+            const fix = wanted.fix(condition, facts);
+            return fix.kind === 'none' ? undefined : (button) => this.form?.meet(fix, button);
+        };
+        this.form?.sayFilter([{ at: 'form', tone: 'warning', text: wanted.why, list: unmetItems(unmet, wanted, press, this.shut() !== null) }]);
+    }
+
+    /** Have the form show whether its fields are shut, and the conditions' buttons drawn as they are. */
+    private showShut(): void {
+        this.form?.showShut();
+        this.judge();
     }
 
     /** Draw what was put and is not drawn yet, at once: the draw put off for it then draws nothing. */
@@ -458,7 +488,7 @@ export class DraftHost implements PanelHost {
         this.unwritten = false;
         this.making = making();
         this.form?.sayWrite(null);
-        this.form?.showShut();
+        this.showShut();
         this.form?.showDraft();
         if (!this.waiting()) this.write(this.making);
     }
@@ -497,7 +527,7 @@ export class DraftHost implements PanelHost {
         }
         this.unwritten = true;
         this.form?.sayWrite(refusalText(answer.refused));
-        this.form?.showShut();
+        this.showShut();
         this.form?.showDraft();
         // The note may have changed under the write: its headings, its sections.
         void this.lookUp();
@@ -517,7 +547,7 @@ export class DraftHost implements PanelHost {
         const waited = this.making;
         if (waited) {
             this.making = null;
-            this.form?.showShut();
+            this.showShut();
             const offered = this.canCreate();
             if (offered) this.form?.write();
             const again = this.making as Making | null;
@@ -543,7 +573,7 @@ export class DraftHost implements PanelHost {
         this.unwritten = true;
         waited.end(false);
         this.form?.sayWrite(why);
-        this.form?.showShut();
+        this.showShut();
         this.form?.showDraft();
     }
 
@@ -749,17 +779,27 @@ function making(): Making {
  * What of a filter a task does not meet, as the items under the warning:
  * a condition by its sentence, a choice under "One of the following" with
  * an item each of its branches, a branch of more than one condition under
- * "All of the following".
+ * "All of the following". A condition `press` gives a press of is a button,
+ * one each, a condition of each branch too, keyed by where it stands in the
+ * filter, so its button keeps its focus as the headings and the conditions
+ * before it go; `disabled`, none can be pressed now. The headings are no
+ * buttons.
  */
-export function unmetItems(unmet: readonly Unmet[], wanted: Pick<DraftWanted, 'words'>): IssueItem[] {
-    return unmet.map((one): IssueItem => (one.kind === 'condition'
-        ? { text: wanted.words(one.condition) }
-        : {
-            text: t('modal.newTask.unmet.anyOf'),
-            list: one.branches.map(branch => (branch.length === 1
-                ? unmetItems(branch, wanted)[0]
-                : { text: t('modal.newTask.unmet.allOf'), list: unmetItems(branch, wanted) })),
-        }));
+export function unmetItems(
+    unmet: readonly Unmet[], wanted: Pick<DraftWanted, 'words'>,
+    press: (condition: FilterCondition) => IssueItem['press'] = () => undefined, disabled = false,
+): IssueItem[] {
+    const items = (of: readonly Unmet[]) => unmetItems(of, wanted, press, disabled);
+    return unmet.map((one): IssueItem => {
+        if (one.kind === 'anyOf') {
+            return {
+                text: t('modal.newTask.unmet.anyOf'),
+                list: one.branches.map(branch => (branch.length === 1 ? items(branch)[0] : { text: t('modal.newTask.unmet.allOf'), list: items(branch) })),
+            };
+        }
+        const pressed = press(one.condition);
+        return { text: wanted.words(one.condition), key: one.at.join('.'), ...(pressed && { press: pressed, disabled }) };
+    });
 }
 
 /** What is said above the create while what the place fields name, or the place moved to, could not be read. */

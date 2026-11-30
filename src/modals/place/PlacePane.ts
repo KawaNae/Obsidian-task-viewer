@@ -5,7 +5,6 @@ import type { DestinationAsk } from '../../services/data/NotePlaces';
 import { notWritten, refusalText, type WriteAnswer } from '../../services/operations/WriteAnswer';
 import type { FieldFocus } from '../../utils/FieldFocus';
 import { placeFocus } from '../../views/sharedUI/FocusPlacement';
-import { keyOf } from '../../views/sharedUI/PressCommit';
 import { IssueBoard, type FormIssue } from '../form/FormIssue';
 import { DestinationField } from '../noteops/DestinationField';
 import type { HubPlace } from '../hub/HubHost';
@@ -110,7 +109,8 @@ export class PlacePane implements HubPlace, PlaceSurface {
             onEnter: () => opts.onEnter?.(),
         });
         // Every issue is of a field, said under its row; the group stands for any with no row.
-        this.issues = new IssueBoard<PlaceField>({ field: (at) => this.field.slot(at), form: group });
+        // The button gone with the focus on it (the note made), the focus goes where the pane's does.
+        this.issues = new IssueBoard<PlaceField>({ field: (at) => this.field.slot(at), form: group, gone: () => placeFocus(this.focus()) });
 
         // What the fields show as they open, not the options they were built
         // from: the logic asks of what the user sees, by construction.
@@ -160,7 +160,6 @@ export class PlacePane implements HubPlace, PlaceSurface {
     private draw(): void {
         const { issues, made } = this.state;
         const first = made !== null && this.make ? issues.findIndex(issue => issue.at === 'note') : -1;
-        const had = this.active();
         const drawn: FormIssue<'note' | 'heading'>[] = issues.map((issue, i) => (i !== first ? issue : {
             ...issue,
             action: {
@@ -172,14 +171,6 @@ export class PlacePane implements HubPlace, PlaceSurface {
         }));
         if (this.notMade !== null) drawn.push({ at: 'note', tone: 'error', text: this.notMade.why });
         this.issues.set('place', drawn);
-        // The board puts the focus on the button drawn anew; the button gone
-        // with the focus on it (the note made), the focus would fall to the page.
-        const now = this.active();
-        if (isMakeButton(had) && !(now !== had && isMakeButton(now))) placeFocus(this.focus());
-    }
-
-    private active(): HTMLElement | null {
-        return (this.el.ownerDocument?.activeElement as HTMLElement | null | undefined) ?? null;
     }
 
     /** Make the note at `path`, as its button was pressed: drawn as creating until the fields name another, or it was not made. */
@@ -221,9 +212,4 @@ export function vaultChanges(vault: App['vault']): VaultChanges {
             return () => refs.forEach(ref => vault.offref(ref));
         },
     };
-}
-
-/** Whether `el` is the button that makes the note (its issue said of the note field). */
-function isMakeButton(el: HTMLElement | null): boolean {
-    return !!el && keyOf(el)?.startsWith('issue:note:') === true && el.classList?.contains('tv-form__issue-action') === true;
 }

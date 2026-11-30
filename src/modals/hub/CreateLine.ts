@@ -46,9 +46,12 @@ const QUIET: ReadonlySet<string> = new Set(['move', 'filter']);
  *
  * A task made to meet conditions (a list's) is warned of above the create
  * where it would not meet them, and so not be shown there (`'filter'`), the
- * conditions it does not meet listed under the warning. It stands beside
- * what the place says, and changes as the fields are typed in: a hidden
- * line does not show again as it or its list changes.
+ * conditions it does not meet listed under the warning, each that the
+ * fields can meet a button. It stands beside what the place says, and
+ * changes as the fields are typed in: a hidden line does not show again as
+ * it or its list changes. A button gone with the focus on it (its condition
+ * met) gives the focus to the first button after it, and with none, to the
+ * write.
  *
  * The sentences stand in a box of their own inside the line, where the
  * board lays them out (`IssueBoard`); the row of every key stands after the
@@ -72,12 +75,13 @@ export class CreateLine {
     /**
      * @param foot the overlay's foot: the line goes there, before the row of buttons.
      * @param chooseAll the user chose `choice` of every key of the move (`HubHost.chooseMove`).
+     * @param focusAct put the focus on the write: where it goes once a button of the line that had it is gone with none after it (a condition met), so it is not lost.
      */
-    constructor(private readonly foot: HTMLElement, chooseAll: (choice: MoveChoice) => void) {
+    constructor(private readonly foot: HTMLElement, chooseAll: (choice: MoveChoice) => void, focusAct?: () => void) {
         this.at = foot.children.length;
         this.line = foot.createDiv({ cls: 'task-hub__create-line' });
         const texts = this.line.createDiv({ cls: 'tv-form__says task-hub__create-says' });
-        this.says = new IssueBoard<never>({ field: () => null, form: texts });
+        this.says = new IssueBoard<never>({ field: () => null, form: texts, ...(focusAct && { gone: focusAct }) });
         this.all = new AllRow(this.line, chooseAll);
         // Out of the foot until the host is told to hold a write (`offer`), its place kept.
         foot.removeChild(this.line);

@@ -66,8 +66,8 @@ const PLACES: Array<{ file: string; line: string; why: string }> = [
 
     {
         file: 'modals/place/PlacePane.ts',
-        line: 'if (isMakeButton(had) && !(now !== had && isMakeButton(now))) placeFocus(this.focus());',
-        why: 'asks placeFocus to put the focus where the place\'s fields answer (HubPlace.focus), the button it was on gone',
+        line: 'this.issues = new IssueBoard<PlaceField>({ field: (at) => this.field.slot(at), form: group, gone: () => placeFocus(this.focus()) });',
+        why: 'asks placeFocus to put the focus where the place\'s fields answer (HubPlace.focus), the button it was on gone (the board\'s gone)',
     },
     {
         file: 'modals/hub/RowPlace.ts',
@@ -83,8 +83,8 @@ const PLACES: Array<{ file: string; line: string; why: string }> = [
     // A part drawn again, or the typing going on to the next field: the keyboard is up, and a wait would close it.
     {
         file: 'modals/form/FormIssue.ts',
-        line: 'if (focusedKey !== undefined) buttons.find(button => keyOf(button) === focusedKey)?.focus();',
-        why: 'an issue\'s button drawn again as the issues are, the focus on the one of the same key drawn before it: kept where it was, on a button, which raises no keyboard',
+        line: 'if (to) to.focus();',
+        why: 'an issue\'s button drawn again as the issues are, the focus on the one of the same key drawn before it, or, that one gone, on the first after it drawn still: kept on a button, which raises no keyboard',
     },
     {
         file: 'modals/hub/fields/TagsFieldGroup.ts',
