@@ -123,7 +123,9 @@ export interface DecidedSeed {
  * - a custom property: `equals`, each value it finds as a line writes one.
  *   A number or a boolean the condition gives unquoted finds the text of its
  *   spelling too, so it is two values: `3` is the number 3 and the text
- *   `"3"`, and `3.0` the number 3 and the text `"3.0"`
+ *   `"3"`, and `3.0` the number 3 and the text `"3.0"`. A task's value is read
+ *   as one value, so one holding a list may meet more than is read here
+ *   (see `ValueSet`)
  * - the start, the end and the due: `equals` a date, a date and a time, or
  *   a preset that names one day as `ctx` counts it, and whether one is set
  *   at all. A date is its visual day, every moment in it; a date and a time
@@ -202,9 +204,9 @@ function shapeOfSeed(seed: FilterSeed, ctx: WindowContext): Shape {
  * with them (see {@link DecidedSeed}): a field that may hold more, or none,
  * gives nothing, nor one whose one value is no value (no status, no color,
  * no date, a custom property's value that reads as none or a key a line
- * cannot hold). A custom property that may hold the values one number or
- * boolean given unquoted finds, it and the text of its spelling, is given
- * the number or the boolean. The tags given are the required ones. An end
+ * cannot hold). A custom property that may hold one number or boolean and
+ * texts each a spelling of it is given the number or the boolean. The tags
+ * given are the required ones. An end
  * with a time is given only with a start with a time, which a line writing
  * an end's time needs.
  */
@@ -247,22 +249,21 @@ function oneOf<T>(possible: Possible<T>): T | undefined {
 }
 
 /**
- * The one value a custom property may hold, as a line writes it: one alone,
- * or the values one value given unquoted finds, a number or a boolean and
- * the text of its spelling ({@link valuesNamed}), as the number or the
- * boolean.
+ * The one value a custom property is given, as a line writes it: one alone,
+ * or of one number or boolean and texts each a spelling of it (the number 3,
+ * `"3"` and `"3.0"`, as `3` or `3.0` finds them), the number or the boolean.
+ * A task holding it holds a value the field may hold, which a condition
+ * finding one of these spellings unquoted finds too.
  */
 function onePropertyOf(possible: Possible<Property>): Property | undefined {
     const one = oneOf(possible);
     if (one || possible.kind !== 'in') return one;
-    const { values } = possible;
-    for (const { value } of values) {
-        if (value.type !== 'text') continue;
-        const query = PropertyMatch.query(value.text);
-        const named = valuesNamed(query).map((v): Property => ({ key: values[0].key, value: v }));
-        if (named.length === values.length && named.every(n => values.some(v => sameProperty(n, v)))) return named[0];
-    }
-    return undefined;
+    const scalars = possible.values.filter(v => v.value.type !== 'text' && v.value.type !== 'null');
+    if (scalars.length !== 1) return undefined;
+    const [scalar] = scalars;
+    const spells = ({ key, value }: Property): boolean =>
+        value.type === 'text' && sameProperty({ key, value: PropertyMatch.query(value.text) }, scalar);
+    return possible.values.every(v => v === scalar || spells(v)) ? scalar : undefined;
 }
 
 const PROPERTY = 'prop:';
@@ -382,7 +383,10 @@ type Within<T> = (value: T, named: T) => boolean;
  * it), or nothing alike, as `within` tells. Where what is left is not one of
  * these, the field is let hold more than the filter lets it, never less: a
  * value kept may be one of a field a task the filter shows holds, and one
- * left out is none.
+ * left out is none. A custom property holding a list holds more than one
+ * value, and so may meet more than these say: of `k equals a and k equals b`
+ * none is kept, which a task holding `[a, b]` meets; of `k equals 3 and
+ * k equals 3.0` the number 3, which `["3", "3.0"]` is not.
  */
 class ValueSet<T> {
     private constructor(
