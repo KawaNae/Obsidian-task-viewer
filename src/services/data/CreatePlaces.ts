@@ -83,6 +83,15 @@ export class CreatePlaces {
     }
 
     /**
+     * The place a task made for the note at `path` goes (a list's "+", its
+     * filter naming the note): the settings' section of the note, as the
+     * hub opened on no note offers its heading first.
+     */
+    inNote(path: string): PlaceInNote {
+        return { kind: 'note', note: { kind: 'path', path }, spot: Destination.taskSection(this.getSettings()) };
+    }
+
+    /**
      * The place the place fields' answer `to` names (`PlaceFields`): its
      * note by its path, and where in it.
      *

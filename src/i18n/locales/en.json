@@ -612,7 +612,7 @@
       "headings": "{{note}} has {{count}} headings named {{heading}}, so there is no one place to create the task.",
       "ignored": "{{note}} is a note the views do not show: the task will not appear in them",
       "unmet": {
-        "list": "This task does not meet the list's conditions, so it will not be shown",
+        "list": "This task does not match the list's filter, so it will not be shown",
         "kanban": "This task does not match the Kanban filter, so it will not be shown"
       },
       "toChild": "Creates the task first among the children of {{parent}}",
@@ -949,6 +949,7 @@
   "pinnedList": {
     "addList": "Add List",
     "newList": "New List",
+    "createTask": "Create a task with this list's conditions",
     "showMore": "Show more ({{remaining}})",
     "topRightLabel": "Display Label",
     "topRightFields": "Fields",

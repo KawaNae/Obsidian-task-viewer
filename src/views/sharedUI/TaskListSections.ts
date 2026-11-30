@@ -21,6 +21,7 @@ import type { TaskReadService } from '../../services/data/TaskReadService';
 import type { IndexReads } from '../../services/core/TaskIndex';
 import { createDefaultListFilterState, type FilterState } from '../../services/filter/FilterTypes';
 import { PinnedListQuery } from '../../services/filter/PinnedListQuery';
+import { seedOfFilter } from '../../services/filter/FilterSeed';
 import { FilterValueCollector } from '../../services/filter/FilterValueCollector';
 import { createEmptySortState } from '../../services/sort/SortTypes';
 import { newListId } from '../../services/viewConfig/ListIds';
@@ -150,6 +151,7 @@ export class TaskListSections {
             collapsed: ctx.collapsed[list.id] ?? false,
             sortState: list.sortState,
             filterState: list.filterState,
+            onCreateClick: () => this.createIn(query.filter),
             onSortClick: (anchorEl) => this.openSort(list, anchorEl),
             onFilterClick: (anchorEl) => this.openFilter(list, anchorEl),
             onMoreClick: (anchorEl, event) => this.showMenu(event, list, anchorEl, nameEl()),
@@ -196,6 +198,21 @@ export class TaskListSections {
             if (reused) body.appendChild(reused);
             this.deps.taskRenderer.render(card, task, settings, { key, topRight });
         }
+    }
+
+    /**
+     * Open "Create new task" on what the list shows, `filter` (the view's
+     * filter added where the list applies it): the values it names one of
+     * as the task's, compared with what the note gives as the task is put
+     * in it, and the note it names one of, under the settings' heading,
+     * else none, for the user to choose. A task that would not meet the
+     * filter is warned of.
+     */
+    private createIn(filter: FilterState): void {
+        const { plugin } = this.deps;
+        const { seed, given, notePath } = seedOfFilter(filter, this.deps.readService.windowContext());
+        const place = notePath === null ? null : plugin.getCreatePlaces().inNote(notePath);
+        plugin.openDraftHub(place, seed, { given, wants: { filter, from: 'list' } });
     }
 
     private openSort(list: PinnedListDefinition, anchorEl: HTMLElement): void {

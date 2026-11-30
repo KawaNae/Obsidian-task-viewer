@@ -1,0 +1,205 @@
+/**
+ * A task created from a list of the sidebar, in the running E2E vault, as a
+ * user does it: the "+" of a list's header, right after its count, opens the
+ * hub on a task not written yet with what the list's filter names one value
+ * of. A note the filter names is where the task goes, under the settings'
+ * heading; where it names none, the note field opens empty. A value the note
+ * chosen gives the same of is not written on the task's line, and choosing
+ * another note compares again. A task that would not meet the filter is
+ * warned of above the create, and is created all the same.
+ *
+ * The notes' bytes are read back from the disk.
+ *
+ * Prerequisites:
+ *   - Obsidian is running with the E2E vault (path in dev-paths.mjs) open,
+ *     the settings' task heading "Tasks"
+ *
+ * Run:  npx vitest run --config vitest.config.e2e.ts tests/integration/hub/draft-from-list.test.ts
+ */
+import { describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest';
+import { execFileSync } from 'child_process';
+import { obsidianEval } from '../helpers/cli-helper';
+import { deleteTestFile, readTestFile, writeIndexedTestFile } from '../helpers/test-file-manager';
+import { tr } from '../helpers/view-helper';
+import { UNTIL, waitForFileDeindexed } from '../helpers/waits';
+import { MENUS } from '../helpers/menus';
+import { DIALOG_ROWS } from '../helpers/dialog-rows';
+import { DRAFT_HUB } from '../helpers/draft-hub';
+
+const DAY = '2031-01-22';
+const RED_NAME = 'test-int-draft-list-red';
+const RED = `${RED_NAME}.md`;
+const PLAIN_NAME = 'test-int-draft-list-plain';
+const PLAIN = `${PLAIN_NAME}.md`;
+const TAG = 'e2e-from-list';
+
+/** A section that gives the color red; and one that gives nothing. */
+const RED_NOTE = ['## Tasks', '- tv-color:: red', '', '## Other', '- [ ] 既存', ''].join('\n');
+const PLAIN_NOTE = ['## Tasks', '', '## Other', '- [ ] 既存', ''].join('\n');
+
+const INFO = 'tv-form__info';
+const WARNING = 'tv-form__warning';
+
+const PRELUDE = `
+${UNTIL}
+${DIALOG_ROWS}
+${MENUS}
+${DRAFT_HUB}
+/** A Timeline on the day, its sidebar showing the one list \`filter\` names, its leaf kept to be closed after. */
+const withList = async filter => {
+    const leaf = app.workspace.getLeaf('tab');
+    const list = { id: 'e2e-from-list', name: 'From list', filterState: filter, applyViewFilter: false };
+    await leaf.setViewState({ type: 'timeline-view', state: { date: ${JSON.stringify(DAY)}, showSidebar: true, sidebar: [list] }, active: true });
+    R.leaves.tl = leaf;
+    let plus = null;
+    await until(() => (plus = leaf.view.contentEl.querySelector('.sidebar-frame__header button[aria-label=' + JSON.stringify(${JSON.stringify(tr('pinnedList.createTask'))}) + ']')));
+    return plus;
+};
+/** The list's "+" pressed: the hub's place fields, the line above the create, and where the "+" stands in its header. */
+const openFrom = async filter => {
+    const plus = await withList(filter);
+    const header = plus.closest('.sidebar-frame__header');
+    const after = plus.previousElementSibling?.className ?? '';
+    plus.click();
+    await until(() => draft() && noteInput());
+    await until(() => lineSays().length > 0);
+    await new Promise(r => setTimeout(r, 300));
+    return { after, buttons: [...header.querySelectorAll('button')].length, note: noteInput().value, heading: headingInput().value, line: lineSays() };
+};
+const createNamed = async name => {
+    typeIn(nameInput(), name);
+    nameInput().dispatchEvent(new FocusEvent('blur'));
+    create();
+    await until(() => !draft(), 5000, () => lineSays().join('|'));
+};
+`;
+
+function run<T>(body: string): T {
+    const result = obsidianEval(`(async () => { ${PRELUDE}\n${body}\n})()`);
+    if (result && typeof result === 'object' && 'error' in (result as object)) {
+        throw new Error(`eval failed: ${(result as { error: string }).error}`);
+    }
+    return result as T;
+}
+
+interface Opened {
+    after: string;
+    buttons: number;
+    note: string;
+    heading: string;
+    line: string[];
+}
+
+const filter = (...filters: unknown[]) => JSON.stringify({ filters, logic: 'and' });
+const RED_IN = { property: 'color', operator: 'includes', value: ['red'] };
+const TAGGED = { property: 'tag', operator: 'includes', value: [TAG] };
+const DOING = { property: 'status', operator: 'includes', value: ['/'] };
+
+/** The task's line named `name` in `file`, and the lines under it, trimmed. */
+function written(file: string, name: string): string[] {
+    const lines = readTestFile(file).split('\n');
+    const at = lines.findIndex(l => l.includes(name));
+    expect(at).toBeGreaterThan(-1);
+    const under = [];
+    for (let i = at + 1; i < lines.length && /^\s+- /.test(lines[i]); i++) under.push(lines[i].trim());
+    return [lines[at], ...under];
+}
+
+beforeAll(async () => {
+    if (process.platform === 'darwin') execFileSync('open', ['-a', 'Obsidian']);
+    expect(run<string>(`return JSON.stringify(plugin.settings.taskHeading);`)).toBe('Tasks');
+});
+
+afterEach(async () => {
+    run(`await cleanUpHubs(); return 'ok';`);
+    for (const file of [RED, PLAIN]) {
+        deleteTestFile(file);
+        await waitForFileDeindexed(file);
+    }
+});
+
+afterAll(() => {
+    run(`await cleanUpHubs(); return 'ok';`);
+});
+
+describe('a task created from a list of the sidebar', () => {
+    it('the filter naming a note: opens on it under the settings\' heading, writes the status and the tag, and not the color the section gives', async () => {
+        await writeIndexedTestFile(RED, RED_NOTE);
+        const steps = run<{ opened: Opened; unmet: string[] }>(`
+            const opened = await openFrom(${filter(DOING, RED_IN, TAGGED, { property: 'file', operator: 'includes', value: [RED] })});
+            const unmet = lineSays();
+            await createNamed('ノートの決まるリストから');
+            return JSON.stringify({ opened, unmet });
+        `);
+        expect(steps.opened).toEqual({
+            after: 'pinned-list__count',
+            buttons: 4,
+            note: RED_NAME,
+            heading: 'Tasks',
+            line: [`${INFO}: ${tr('modal.newTask.toHead', { note: RED, heading: 'Tasks' })}`],
+        });
+        expect(steps.unmet).toEqual(steps.opened.line);
+        expect(written(RED, 'ノートの決まるリストから')).toEqual([
+            '- [/] ノートの決まるリストから',
+            `- tags:: #${TAG}`,
+        ]);
+    });
+
+    it('the filter naming no note: opens with the note field empty; the color is written where the note chosen does not give it, compared again as the note is chosen again', async () => {
+        await writeIndexedTestFile(RED, RED_NOTE);
+        await writeIndexedTestFile(PLAIN, PLAIN_NOTE);
+        const steps = run<{ opened: Opened; red: string[]; plain: string[] }>(`
+            const opened = await openFrom(${filter(RED_IN, TAGGED)});
+            const red = await retyped(noteInput(), ${JSON.stringify(RED_NAME)});
+            const plain = await retyped(noteInput(), ${JSON.stringify(PLAIN_NAME)});
+            await createNamed('ノートを選ぶリストから');
+            return JSON.stringify({ opened, red, plain });
+        `);
+        expect(steps.opened).toMatchObject({ note: '', heading: 'Tasks', line: [`${INFO}: ${tr('modal.newTask.noNote')}`] });
+        expect(steps.red).toEqual([`${INFO}: ${tr('modal.newTask.toHead', { note: RED, heading: 'Tasks' })}`]);
+        expect(written(PLAIN, 'ノートを選ぶリストから')).toEqual([
+            '- [ ] ノートを選ぶリストから',
+            `- tags:: #${TAG}`,
+            '- tv-color:: red',
+        ]);
+    });
+
+    it('chosen again into the note that gives the color: the color is taken out of the line', async () => {
+        await writeIndexedTestFile(RED, RED_NOTE);
+        await writeIndexedTestFile(PLAIN, PLAIN_NOTE);
+        run(`
+            await openFrom(${filter(RED_IN, TAGGED)});
+            await retyped(noteInput(), ${JSON.stringify(PLAIN_NAME)});
+            await retyped(noteInput(), ${JSON.stringify(RED_NAME)});
+            await createNamed('選び直したリストから');
+            return JSON.stringify(true);
+        `);
+        expect(written(RED, '選び直したリストから')).toEqual([
+            '- [ ] 選び直したリストから',
+            `- tags:: #${TAG}`,
+        ]);
+    });
+
+    it('warns above the create while the task would not meet the filter, takes it back once it does, and creates either way', async () => {
+        await writeIndexedTestFile(PLAIN, PLAIN_NOTE);
+        const steps = run<{ unmet: string[]; met: string[] }>(`
+            await openFrom(${filter(TAGGED, { property: 'content', operator: 'contains', value: '会議' })});
+            await retyped(noteInput(), ${JSON.stringify(PLAIN_NAME)});
+            const unmet = lineSays();
+            typeIn(nameInput(), '会議の準備');
+            nameInput().dispatchEvent(new FocusEvent('blur'));
+            await until(() => lineSays().length === 1);
+            const met = lineSays();
+            typeIn(nameInput(), '別の名前');
+            nameInput().dispatchEvent(new FocusEvent('blur'));
+            await until(() => lineSays().length === 2);
+            create();
+            await until(() => !draft(), 5000, () => lineSays().join('|'));
+            return JSON.stringify({ unmet, met });
+        `);
+        const place = `${INFO}: ${tr('modal.newTask.toHead', { note: PLAIN, heading: 'Tasks' })}`;
+        expect(steps.unmet).toEqual([place, `${WARNING}: ${tr('modal.newTask.unmet.list')}`]);
+        expect(steps.met).toEqual([place]);
+        expect(written(PLAIN, '別の名前')).toEqual(['- [ ] 別の名前', `- tags:: #${TAG}`]);
+    });
+});

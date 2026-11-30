@@ -612,7 +612,7 @@
       "headings": "{{note}} に見出し {{heading}} が {{count}} つあるため、タスクを作成する位置が決まりません。",
       "ignored": "{{note}} はビューに出ないノートです。作ったタスクはビューに出ません",
       "unmet": {
-        "list": "このタスクはリストの条件に合わないので表示されません",
+        "list": "このタスクはリストのフィルタに合わないので表示されません",
         "kanban": "このタスクは Kanban のフィルタに合わないので表示されません"
       },
       "toChild": "{{parent}} の子の先頭にタスクを作成します",
@@ -949,6 +949,7 @@
   "pinnedList": {
     "addList": "リストを追加",
     "newList": "新しいリスト",
+    "createTask": "このリストの条件でタスクを作成",
     "showMore": "さらに表示（残り{{remaining}}件）",
     "topRightLabel": "表示ラベル",
     "topRightFields": "フィールド",
