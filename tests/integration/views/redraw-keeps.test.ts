@@ -74,7 +74,8 @@ function tasksNote(): string {
 
 /**
  * The Kanban view of the tests: the day's tasks on a board of eight columns,
- * wider than the pane, its sidebar open and empty. The tasks are all to do, so the first column holds
+ * wider than the pane, its sidebar empty, saved open and lying closed over
+ * the board, which the pane cannot keep beside it. The tasks are all to do, so the first column holds
  * them all, taller than the pane once every page of it is shown.
  */
 function kanbanState(): Record<string, unknown> {
@@ -474,27 +475,37 @@ function sidebarLook(name: string): SidebarLook {
 const OPEN: SidebarLook = { panelHidden: false, mainOpen: true, backdropVisible: true, toggleOpen: true };
 const CLOSED: SidebarLook = { panelHidden: true, mainOpen: false, backdropVisible: false, toggleOpen: false };
 
+/**
+ * The state of `type` with its sidebar beside the view, where `showSidebar`
+ * shows: Kanban's board of one column, which the pane keeps beside the
+ * panel, where the board of eight has the panel lie over it.
+ */
+function besideStateFor(type: string): Record<string, unknown> {
+    if (type !== 'kanban-view') return stateFor(type);
+    return { ...kanbanState(), board: { field: { kind: 'status' }, columns: [{ value: ' ' }], other: { hidden: true }, showValueName: false } };
+}
+
 describe('The sidebar looks as the showSidebar handed in says', () => {
     for (const type of ['timeline-view', 'calendar-view', 'kanban-view']) {
         it(`${type}: opened with it false, the panel is hidden`, () => {
             const name = `rk-sb-open-${type}`;
-            openView(name, type, { ...stateFor(type), showSidebar: false });
+            openView(name, type, { ...besideStateFor(type), showSidebar: false });
             expect(sidebarLook(name)).toEqual(CLOSED);
         });
 
         it(`${type}: a state handed over the view hides the panel, and the next shows it`, () => {
             const name = `rk-sb-state-${type}`;
-            openView(name, type, stateFor(type));
+            openView(name, type, besideStateFor(type));
             expect(sidebarLook(name)).toEqual(OPEN);
-            setViewState(name, { ...stateFor(type), showSidebar: false });
+            setViewState(name, { ...besideStateFor(type), showSidebar: false });
             expect(sidebarLook(name)).toEqual(CLOSED);
-            setViewState(name, { ...stateFor(type), showSidebar: true });
+            setViewState(name, { ...besideStateFor(type), showSidebar: true });
             expect(sidebarLook(name)).toEqual(OPEN);
         });
 
         it(`${type}: a URI opened over the view (position=override) hides the panel`, () => {
             const name = `rk-sb-uri-${type}`;
-            openView(name, type, stateFor(type));
+            openView(name, type, besideStateFor(type));
             expect(sidebarLook(name)).toEqual(OPEN);
             const same = ev<boolean>(`(async () => {
                 ${PRELUDE}

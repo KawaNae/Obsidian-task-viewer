@@ -20,7 +20,11 @@ import { describe, it, expect, afterEach } from 'vitest';
 import { closeViews, copyUri, ev, openView, PRELUDE } from '../helpers/view-helper';
 
 const NARROW = 500;
-const WIDE = 1000;
+/**
+ * Wide enough that the sidebar lies beside each view: Kanban's new board,
+ * three columns and the other column, needs 1040px beside the panel's 301.
+ */
+const WIDE = 1400;
 
 afterEach(async () => {
     await closeViews();
@@ -37,7 +41,7 @@ function sidebarPrelude(name: string): string {
             shown: shown(),
             button: el().querySelector('.sidebar-toggle-button-icon').classList.contains('is-open'),
             saved: V(${JSON.stringify(name)}).getState().showSidebar ?? true,
-            over: !!el().querySelector('.tv-sidebar--mobile'),
+            over: !!el().querySelector('.tv-sidebar--over'),
         });
         const width = async (w) => { el().style.width = w + 'px'; await wait(200); };
         const toggle = async () => { el().querySelector('.sidebar-toggle-button-icon').click(); await wait(400); };

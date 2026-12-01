@@ -38,7 +38,8 @@ const BUILT_FILES = ['main.js', 'manifest.json', 'styles.css'];
 /**
  * The window's outer size, set on every run so the tests that depend on the
  * width see the same one: Toolbar's sidebar opens beside the view only when
- * the view is wider than 768px, and suggest-lists.test.ts narrows the
+ * the view is wider than 768px (a Kanban, wide enough for its board's
+ * columns beside it), and suggest-lists.test.ts narrows the
  * window by 160px and needs the hub to move with it.
  */
 export const WINDOW_SIZE = { width: 1600, height: 1000 };

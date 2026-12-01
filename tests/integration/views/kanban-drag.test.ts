@@ -78,7 +78,8 @@ function drag(view: string, name: string, to: string | null, on: 'strip' | 'body
         ${DROP_POINT}
         const el = V(${JSON.stringify(view)}).contentEl;
         if (${JSON.stringify(from)} === 'sidebar') {
-            el.style.width = '1000px';
+            // The board's four columns need 1040px beside the panel's 301.
+            el.style.width = '1400px';
             await wait(300);
         }
         const columnOf = (v) => [...el.querySelectorAll('.kanban-board__column')]

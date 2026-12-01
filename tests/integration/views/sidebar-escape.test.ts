@@ -68,7 +68,7 @@ const SCENE = `
         return {
             shown: !el.querySelector('.tv-sidebar__panel').classList.contains('tv-sidebar__panel--hidden'),
             saved: V(name).getState().showSidebar ?? true,
-            over: !!el.querySelector('.tv-sidebar--mobile'),
+            over: !!el.querySelector('.tv-sidebar--over'),
         };
     };
     const escape = async () => {

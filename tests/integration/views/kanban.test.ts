@@ -4,7 +4,9 @@
  * (sort, hide, take out), the toolbar's filter, a card's status at its top
  * right, a restart, a reset, the column settings opened from the gear's
  * menu (their rows, a checkbox, a handle dragged, an eye, the value's name),
- * the sidebar beside the board (its toggle, its lists), the lists of a Kanban
+ * the sidebar beside the board (its toggle, its lists), where the sidebar
+ * lies (beside a board it keeps whole, over one it would not, by the columns
+ * shown, its panel above the board either way), the lists of a Kanban
  * template named by the CLI's `list=` and the API's `list`, and the image
  * export. What the board and the sidebar show is read from the DOM, what
  * the view keeps from `getState` (`board`, `filterState`, `showSidebar`).
@@ -24,7 +26,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { cliList } from '../helpers/cli-helper';
 import { deleteTestFile, writeIndexedTestFile, writeTestFile } from '../helpers/test-file-manager';
-import { PRELUDE, SETTLE_MS, closeViews, ev, openView, overrideSettings, restartView, saveSettings, tr, type HeldSettings } from '../helpers/view-helper';
+import { PRELUDE, SETTLE_MS, closeViews, ev, openView, overrideSettings, readView, restartView, saveSettings, tr, type HeldSettings } from '../helpers/view-helper';
 import { waitForFileDeindexed } from '../helpers/waits';
 
 const FILE = 'test-int-kanban.md';
@@ -536,8 +538,12 @@ describe("Kanban's column settings", () => {
     });
 });
 
-/** A width at which the sidebar stands beside the board, not over it. */
-const WIDE = 1000;
+/**
+ * A width at which the sidebar stands beside the board, not over it: a new
+ * board, three columns and the other column, needs 1040px beside the
+ * panel's 301.
+ */
+const WIDE = 1400;
 
 /** A list of the sidebar, of the tagged tasks of `status`. */
 function statusList(id: string, name: string, status: string) {
@@ -634,6 +640,106 @@ describe("Kanban's sidebar", () => {
 
         restartView('kbsb-lists', 'kbsb-lists-2');
         expect(side('kbsb-lists-2').lists.map(l => [l.name, l.count])).toEqual([['Finished', 1], ['To do', 2]]);
+    });
+});
+
+interface Placing {
+    /** Whether the panel lies over the board, and whether it shows. */
+    over: boolean;
+    shown: boolean;
+    /** The board's width, the width of what it holds, and each column's width drawn. */
+    boardWidth: number;
+    boardScrollWidth: number;
+    columns: number[];
+    /** The panel's z-index, as computed. */
+    panelZ: string;
+}
+
+/**
+ * Give the view `name` the width `width`, run `body` (with `toggle()`, a
+ * click of the sidebar's toggle), and read where its sidebar lies and how
+ * the board is drawn.
+ */
+function placing(name: string, width: number, body = ''): Placing {
+    return ev<Placing>(`(async () => {
+        ${PRELUDE}
+        const el = V(${JSON.stringify(name)}).contentEl;
+        el.style.width = '${width}px';
+        await wait(300);
+        const toggle = async () => { el.querySelector('.sidebar-toggle-button-icon').click(); await wait(400); };
+        ${body}
+        await wait(${SETTLE_MS});
+        const board = el.querySelector('.kanban-board');
+        const panel = el.querySelector('.tv-sidebar__panel');
+        const out = {
+            over: el.querySelector('.tv-sidebar').classList.contains('tv-sidebar--over'),
+            shown: !panel.classList.contains('tv-sidebar__panel--hidden'),
+            boardWidth: board.clientWidth,
+            boardScrollWidth: board.scrollWidth,
+            columns: [...board.querySelectorAll('.kanban-board__column')].map(c => Math.round(c.getBoundingClientRect().width * 10) / 10),
+            panelZ: getComputedStyle(panel).zIndex,
+        };
+        el.style.width = '';
+        return JSON.stringify(out);
+    })()`);
+}
+
+describe("Where Kanban's sidebar lies", () => {
+    it('lies over a board it would narrow past its columns, which keep their widths as it opens', () => {
+        // A new board: three columns and the other column, 1040px wide at their narrowest.
+        openView('kbsb-over', 'kanban-view', { filterState: TAGGED, showSidebar: true });
+        const closed = placing('kbsb-over', 1133);
+        const opened = placing('kbsb-over', 1133, 'await toggle();');
+        expect(closed).toMatchObject({ over: true, shown: false });
+        expect(opened).toMatchObject({ over: true, shown: true, boardWidth: closed.boardWidth });
+        expect(opened.columns).toEqual(closed.columns);
+        expect(opened.columns.every(w => w > 250)).toBe(true);
+        expect(readView('kbsb-over').state.showSidebar).toBe(true);
+    });
+
+    it('lies beside a board that keeps its columns at their narrowest beside it, the board not scrolling across', () => {
+        // Three columns, the other hidden: 782px, and the panel's 301.
+        openView('kbsb-beside', 'kanban-view', { filterState: TAGGED, board: board([' ', '/', 'x'], { other: { hidden: true } }) });
+        const beside = placing('kbsb-beside', 1083);
+        expect(beside).toMatchObject({ over: false, shown: true, boardWidth: 782 });
+        expect(beside.boardScrollWidth).toBeLessThanOrEqual(beside.boardWidth);
+        expect(placing('kbsb-beside', 1082)).toMatchObject({ over: true, shown: false });
+    });
+
+    it('lies beside the board once a column is hidden, where it lay over the board before', () => {
+        openView('kbsb-hide', 'kanban-view', { filterState: TAGGED, board: board([' ', '/', 'x'], { other: { hidden: true } }) });
+        expect(placing('kbsb-hide', 1000)).toMatchObject({ over: true, shown: false });
+        // Two columns: 524px, and the panel's 301.
+        const hidden = placing('kbsb-hide', 1000, `
+            const column = [...el.querySelectorAll('.kanban-board__column')].find(c => c.dataset.boardValue === '/');
+            column.querySelector('.kanban-board__column-more').click();
+            await wait(100);
+            menuItem(it => it.titleEl?.textContent === ${JSON.stringify(tr('kanban.hideColumn'))});
+        `);
+        expect(hidden).toMatchObject({ over: false, shown: true });
+        expect(hidden.columns).toHaveLength(2);
+    });
+
+    it('counts the other column while it is not hidden, though it holds no task and is not drawn', () => {
+        // Every status of the note has a column: the other column holds nothing.
+        const columns = [' ', '/', 'x', '?', '~'];
+        openView('kbsb-other', 'kanban-view', { filterState: TAGGED, board: board(columns) });
+        const counted = placing('kbsb-other', 1600);
+        expect(counted.columns).toHaveLength(5);
+        // Six columns need 1556px; five, 1298px, and the panel's 301.
+        expect(counted).toMatchObject({ over: true, shown: false });
+        openView('kbsb-other', 'kanban-view', { filterState: TAGGED, board: board(columns, { other: { hidden: true } }) });
+        expect(placing('kbsb-other', 1600)).toMatchObject({ over: false, shown: true });
+    });
+
+    it('stands its panel above the board beside it as over it', () => {
+        openView('kbsb-z', 'kanban-view', { filterState: TAGGED, board: board(['/']) });
+        const beside = placing('kbsb-z', 1000);
+        const over = placing('kbsb-z', 700, 'await toggle();');
+        expect(beside).toMatchObject({ over: false, shown: true });
+        expect(over).toMatchObject({ over: true, shown: true });
+        expect(beside.panelZ).toBe(over.panelZ);
+        expect(Number(beside.panelZ)).toBeGreaterThan(0);
     });
 });
 
