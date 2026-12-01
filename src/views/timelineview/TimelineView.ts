@@ -14,7 +14,6 @@ import type { Operations } from '../../services/operations/Operations';
 
 import type { PluginContext } from '../../PluginContext';
 import type { TimerHost } from '../../timer/TimerWidget';
-import { MOBILE_BREAKPOINT_PX } from '../../constants/layout';
 
 import { HandleManager } from '../sharedUI/handles/HandleManager';
 import { SelectionController } from '../../interaction/selection/SelectionController';
@@ -172,7 +171,6 @@ export class TimelineView extends TaskViewerView<TimelineConfig, TimelineTransie
             subscribe: (listener) => this.store.subscribe(listener),
             write: (patch) => this.update(patch, { draw: false }),
         }, {
-            mobileBreakpointPx: MOBILE_BREAKPOINT_PX,
             syncToggleButton: () => this.toolbar?.syncSidebarToggleState(),
         });
     }

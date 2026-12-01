@@ -56,6 +56,8 @@ export class FakeEl {
     }
     addClass(...cls: string[]): void { cls.forEach(c => this.classes.add(c)); }
     toggleClass(c: string, on: boolean): void { this.classList.toggle(c, on); }
+    /** Custom properties, kept in the inline style by their names, as Obsidian's `setCssProps` sets them. */
+    setCssProps(props: Record<string, string>): void { Object.assign(this.style, props); }
     setText(text: string): void { this.text = text; }
     /** Shown or not, as Obsidian's `toggle` does it: by its `hidden`. */
     hidden = false;

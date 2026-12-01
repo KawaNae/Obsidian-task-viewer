@@ -149,7 +149,8 @@
        document.body, whose stacking context is independent of the leaf,
        so cross-view drag visibility is unaffected by this value. */
     --z-task-card-drag-ghost: 210;
-    /* Drawer surfaces that live INSIDE a leaf (sidebar pinned-list panel).
+    /* Drawer surfaces that live INSIDE a leaf (the sidebar's panel, over
+       the view or beside it).
        Ladder [B], not [A]: the leaf is isolation:isolate, so the panel's only
        competitors are this plugin's own layers — it must clear the card band
        (<= 190) and the sticky header band (245-255). 260 puts it above both,

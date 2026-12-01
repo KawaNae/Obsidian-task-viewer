@@ -1,21 +1,24 @@
 /* ==========================================================================
    Board — columns side by side, drawn by whichever view holds it. The board
    scrolls across, each column's body scrolls down under its header. It
-   fills what its host leaves it in a column flex box.
+   fills what its host leaves it in a column flex box. Its widths (a column
+   at its narrowest, the gap, the padding) are KanbanBoard's, set on the
+   board as it is drawn: the sidebar reads by them how wide the board needs
+   to be beside it.
    ========================================================================== */
 
 .kanban-board {
     flex: 1;
     min-height: 0;
     display: flex;
-    gap: 8px;
+    gap: var(--kanban-board-gap);
     overflow-x: auto;
     overflow-y: hidden;
-    padding: 8px;
+    padding: var(--kanban-board-padding);
 }
 
 .kanban-board__column {
-    flex: 1 0 250px;
+    flex: 1 0 var(--kanban-board-column-width);
     min-width: 0;
     min-height: 0;
     display: flex;
@@ -33,7 +36,7 @@
 
 /* A phone shows columns of one width, the board scrolled across to the others. */
 body.is-phone .kanban-board__column {
-    flex: 0 0 250px;
+    flex: 0 0 var(--kanban-board-column-width);
 }
 
 .kanban-board__column-header {

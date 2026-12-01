@@ -14,7 +14,6 @@ import type { Operations } from '../../services/operations/Operations';
 import { dailyNotes } from '../../utils/PeriodicNotes';
 import { periodicNoteLink, type PeriodicLinkContext } from '../sharedUI/PeriodicNoteLink';
 import { renderWeekNumberCell } from './WeekNumberCell';
-import { MOBILE_BREAKPOINT_PX } from '../../constants/layout';
 import { getColumnOffset, getGridColumnForDay } from './CalendarDateUtils';
 import { gridAt, gridFollowingToday, gridRange, gridShifted, referenceMonth } from './CalendarGrid';
 import { DragHandler } from '../../interaction/drag/DragHandler';
@@ -118,7 +117,6 @@ export class CalendarView extends TaskViewerView<CalendarConfig, CalendarTransie
             subscribe: (listener) => this.store.subscribe(listener),
             write: (patch) => this.update(patch, { draw: false }),
         }, {
-            mobileBreakpointPx: MOBILE_BREAKPOINT_PX,
             syncToggleButton: () => this.toolbar?.syncSidebarToggleState(),
         });
     }

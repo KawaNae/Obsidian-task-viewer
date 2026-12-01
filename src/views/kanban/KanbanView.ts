@@ -8,7 +8,6 @@ import type { CardReconciler } from '../sharedUI/CardReconciler';
 import { TaskViewHoverParent } from '../taskcard/TaskViewHoverParent';
 import { TaskLinkInteractionManager } from '../taskcard/TaskLinkInteractionManager';
 import { ViewSidebar } from '../sidebar/ViewSidebar';
-import { MOBILE_BREAKPOINT_PX } from '../../constants/layout';
 import { resolveBoard } from '../../services/board/BoardColumns';
 import { KanbanBoard } from '../board/KanbanBoard';
 import { KanbanCodec, type KanbanConfig, type KanbanTransient } from './KanbanSchema';
@@ -74,8 +73,9 @@ export class KanbanView extends TaskViewerView<KanbanConfig, KanbanTransient> {
             state: () => this.state,
             subscribe: (listener) => this.store.subscribe(listener),
             write: (patch) => this.update(patch, { draw: false }),
+            // Beside the panel, the board keeps its columns side by side at their narrowest, or the panel lies over it.
+            mainMinWidth: () => this.board.minWidth(),
         }, {
-            mobileBreakpointPx: MOBILE_BREAKPOINT_PX,
             syncToggleButton: () => this.toolbar.syncSidebarToggleState(),
         });
     }

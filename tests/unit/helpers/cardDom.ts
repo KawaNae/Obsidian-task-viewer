@@ -87,6 +87,8 @@ export class FakeEl {
     removeClass(c: string): void { this.classes.delete(c); }
     hasClass(c: string): boolean { return this.classes.has(c); }
     toggleClass(c: string, on: boolean): void { if (on) this.classes.add(c); else this.classes.delete(c); }
+    /** As Obsidian's: each property set on the inline style. */
+    setCssProps(props: Record<string, string>): void { for (const [name, value] of Object.entries(props)) this.style.setProperty(name, value); }
     setText(t: string): void { this.textContent = t; }
     empty(): void {
         this.childNodes.forEach(c => { c.parentElement = null; });

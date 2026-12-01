@@ -67,6 +67,17 @@ export const BOARD_CARD_SCOPE = 'kb';
 const MOVE_HANDLE = 'task-card__handle--move-right';
 
 /**
+ * The board's widths, in px: a column at its narrowest, which grows to
+ * share the room the board has past it, the gap between two columns, and
+ * the board's padding. The stylesheet lays the board out by them, set on
+ * the board as custom properties at each draw, and the board says by them
+ * how wide it needs to be (`minWidth`).
+ */
+const COLUMN_PX = 250;
+const GAP_PX = 8;
+const PADDING_PX = 8;
+
+/**
  * Give `card` the handle it is moved by, always shown, or take it away for a
  * read-only task, which nothing may write. A card is kept across draws, and
  * the task it shows may have become read-only, or stopped being so, since.
@@ -129,6 +140,11 @@ export class KanbanBoard {
         this.keepScrollsOf(keys);
 
         const root = container.createDiv('kanban-board');
+        root.setCssProps({
+            '--kanban-board-column-width': `${COLUMN_PX}px`,
+            '--kanban-board-gap': `${GAP_PX}px`,
+            '--kanban-board-padding': `${PADDING_PX}px`,
+        });
         this.root = root;
         this.bodies.clear();
         const spec: CardBatchSpec = {
@@ -152,6 +168,18 @@ export class KanbanBoard {
         // The column settings, while open, show the board as it is drawn.
         this.columnSettings.redraw();
         for (const listener of [...this.drawnListeners]) listener();
+    }
+
+    /**
+     * How wide the board needs to be to show its columns side by side at
+     * their narrowest, without scrolling across: each column the board shows,
+     * the other column counted while it is not hidden, though it is drawn
+     * only while it holds a task. The width is thus the board's columns'
+     * alone, and no task moved in or out of the other column changes it.
+     */
+    minWidth(): number {
+        const columns = boardLanes(this.host.board(), this.host.filter()).length;
+        return columns * COLUMN_PX + Math.max(0, columns - 1) * GAP_PX + 2 * PADDING_PX;
     }
 
     /** Call `listener` each time the board is drawn, until the function given back is called. */

@@ -6,6 +6,13 @@ import { holdHistoryBack } from '../../../../src/views/sharedUI/HistoryBack';
 import { FakeEl, asEl } from '../../helpers/fakeDom';
 
 /**
+ * Where the panel lies: beside the view while the main area keeps, beside
+ * the panel and its line (301px), the width the view needs, and at least
+ * 468px; over it once it would not. A view that needs no width of its own
+ * thus has the panel over it in a container of 768px or less, and the
+ * panel follows a change of the width needed, heard as the state changes
+ * and as settings are saved.
+ *
  * The sidebar takes the user's "back" while it lies open over the view
  * (open, and at or below the breakpoint), and only then: the stand-in it
  * puts on Obsidian's stack (the mock's, whose `open` and `close` are written
@@ -38,6 +45,7 @@ vi.mock('../../../../src/views/sidebar/SidebarFrames', () => ({
     },
 }));
 
+/** The widest container the panel lies over in, for a view that needs no width of its own. */
 const BREAKPOINT = 768;
 
 let observers: Array<() => void> = [];
@@ -66,9 +74,10 @@ afterEach(() => {
  * A view with a sidebar at `width`, built as the view opens, its state's
  * `showSidebar` being `saved`; with `open`, the user then opened it with the
  * toggle. Its state's listeners hear a write at once, as a view's store
- * tells them.
+ * tells them. With `needs`, the view says its main area needs that width,
+ * read at each ask.
  */
-function setup(width: number, open: boolean, connected = true, saved = open) {
+function setup(width: number, open: boolean, connected = true, saved = open, needs?: () => number) {
     let state: ViewSidebarState = { showSidebar: saved };
     const writes: Partial<ViewSidebarState>[] = [];
     const listeners: ((patch: Partial<ViewSidebarState>) => void)[] = [];
@@ -85,8 +94,8 @@ function setup(width: number, open: boolean, connected = true, saved = open) {
             return () => listeners.splice(listeners.indexOf(listener), 1);
         },
         write: (patch) => { writes.push(patch); update(patch); },
+        ...(needs ? { mainMinWidth: needs } : {}),
     }, {
-        mobileBreakpointPx: BREAKPOINT,
         syncToggleButton: () => { toggleSyncs++; },
     });
     sidebar.build(asEl(container));
@@ -106,9 +115,11 @@ function setup(width: number, open: boolean, connected = true, saved = open) {
         hidden: layout.find('tv-sidebar__panel')!.classList.contains('tv-sidebar__panel--hidden'),
         animate: layout.classList.contains('tv-sidebar--animate'),
     });
+    /** Whether the layout lays the panel over the view. */
+    const over = () => layout.classList.contains('tv-sidebar--over');
     const clickBackdrop = () => layout.find('tv-sidebar__backdrop')!.dispatchEvent(new Event('click'));
     return {
-        sidebar, resize, place, update, look, clickBackdrop,
+        sidebar, resize, place, update, look, over, clickBackdrop,
         writes: () => writes.length,
         shown: () => state.showSidebar,
         toggleSyncs: () => toggleSyncs,
@@ -118,6 +129,86 @@ function setup(width: number, open: boolean, connected = true, saved = open) {
 function back(): void {
     historyStack[historyStack.length - 1].onHistoryBack();
 }
+
+describe('Where ViewSidebar\'s panel lies', () => {
+    it('lies over a view that needs no width in a container of 768px or less, beside it wider', () => {
+        expect(setup(BREAKPOINT + 1, false).over()).toBe(false);
+        expect(setup(BREAKPOINT, false).over()).toBe(true);
+        expect(setup(400, false).over()).toBe(true);
+    });
+
+    it('lies over a view once the main area beside the panel and its line is narrower than the view needs', () => {
+        // A board of three columns: 3 × 250 + 2 × 8 + 2 × 8.
+        const needs = () => 782;
+        expect(setup(782 + 301, false, true, false, needs).over()).toBe(false);
+        expect(setup(782 + 300, false, true, false, needs).over()).toBe(true);
+        expect(setup(BREAKPOINT + 1, false, true, false, needs).over()).toBe(true);
+    });
+
+    it('keeps the main area 468px wide beside the panel however little the view needs', () => {
+        const needs = () => 266;
+        expect(setup(BREAKPOINT + 1, false, true, false, needs).over()).toBe(false);
+        expect(setup(BREAKPOINT, false, true, false, needs).over()).toBe(true);
+    });
+
+    it('lies beside the view in a hidden tab, which has no width, whatever the view needs', () => {
+        const { over, resize, look } = setup(400, true, true, true, () => 2000);
+        expect(over()).toBe(true);
+        resize(0);
+        expect(over()).toBe(false);
+        expect(look().hidden).toBe(false);
+        expect(historyStack).toHaveLength(0);
+    });
+
+    it('comes to lie over the view, closed, once the view needs more as its state changes, open beside it before; showSidebar is left as it was', () => {
+        let width = 782;
+        const { sidebar, update, over, look, shown, writes } = setup(1200, false, true, true, () => width);
+        expect(over()).toBe(false);
+        expect(sidebar.isOpen()).toBe(true);
+
+        width = 1040;
+        update({});
+        expect(over()).toBe(true);
+        expect(sidebar.isOpen()).toBe(false);
+        expect(look()).toEqual({ hidden: true, animate: false });
+        expect(shown()).toBe(true);
+        expect(writes()).toBe(0);
+        expect(historyStack).toHaveLength(0);
+    });
+
+    it('comes back beside the view, as showSidebar says, once the view needs less again, whatever was done over it', () => {
+        let width = 1040;
+        const { sidebar, update, over, look } = setup(1200, true, true, false, () => width);
+        expect(over()).toBe(true);
+        expect(sidebar.isOpen()).toBe(true);
+
+        width = 782;
+        update({});
+        expect(over()).toBe(false);
+        expect(sidebar.isOpen()).toBe(false);
+        expect(look()).toEqual({ hidden: true, animate: false });
+        expect(historyStack).toHaveLength(0);
+    });
+
+    it('follows the width the view needs once settings are saved', () => {
+        let width = 782;
+        const { sidebar, over } = setup(1200, false, true, true, () => width);
+        width = 1040;
+        expect(over()).toBe(false);
+        sidebar.settingsSaved();
+        expect(over()).toBe(true);
+        expect(sidebar.isOpen()).toBe(false);
+    });
+
+    it('applies no look for a change of the state that leaves where the panel lies and whether it is open as they were', () => {
+        const { sidebar, update, look, toggleSyncs } = setup(1200, false, true, true, () => 782);
+        sidebar.toggle(false);
+        const before = toggleSyncs();
+        update({});
+        expect(toggleSyncs()).toBe(before);
+        expect(look()).toEqual({ hidden: true, animate: true });
+    });
+});
 
 describe('ViewSidebar and the back', () => {
     it('takes the back while open over the view, which closes it as the backdrop does, and lets go once closed', () => {
