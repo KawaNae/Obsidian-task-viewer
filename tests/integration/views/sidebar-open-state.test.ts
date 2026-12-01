@@ -1,13 +1,14 @@
 /**
  * Whether the sidebar of Timeline, Calendar and Kanban is open, beside the view and
- * over it, in the running E2E vault. Beside the view (wide) it is the view's
- * `showSidebar`, written by the toggle alone. Over the view (narrow) it is a
- * value the sidebar holds and saves nowhere: the toggle, the backdrop and the
- * back open and close it there and leave `showSidebar` as it was, and each
- * time the view is shown narrow (narrowed, opened anew, or its tab shown
- * again) the sidebar starts closed.
+ * over it, in the running E2E vault. Beside the view it is the view's
+ * `showSidebar`, written by the toggle alone. Over the view it is a value the
+ * sidebar holds and saves nowhere: the toggle, the backdrop and the back open
+ * and close it there and leave `showSidebar` as it was, and each time the
+ * panel comes to lie over the view (the view narrowed, opened anew, or its
+ * tab shown again) the sidebar starts closed.
  *
- * The width is set on the view's own content (its leaf is the test's, so no
+ * Here the width alone moves the panel: it lies over each view at NARROW,
+ * beside each at WIDE. The width is set on the view's own content (its leaf is the test's, so no
  * pane of the vault is resized), as the user's pane would be.
  *
  * Prerequisites:

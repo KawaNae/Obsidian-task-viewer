@@ -14,7 +14,7 @@ import { FakeEl, asEl } from '../../helpers/fakeDom';
  * and as settings are saved.
  *
  * The sidebar takes the user's "back" while it lies open over the view
- * (open, and at or below the breakpoint), and only then: the stand-in it
+ * (open, and lying over it), and only then: the stand-in it
  * puts on Obsidian's stack (the mock's, whose `open` and `close` are written
  * as Obsidian's) is there exactly while both hold. Over the view, whether it
  * is open is the sidebar's own value, which the back closes, leaving the
@@ -22,8 +22,9 @@ import { FakeEl, asEl } from '../../helpers/fakeDom';
  *
  * Then the open state: beside the view it is `showSidebar`, which the toggle
  * alone writes; over it, a value the sidebar holds and writes nowhere,
- * closed each time the view is seen narrow after it was not (wider, or a
- * hidden tab), kept while the view stays narrow.
+ * closed each time the panel comes to lie over the view after it lay beside
+ * it (a narrower view, a wider need, or a hidden tab before), kept while it
+ * stays over.
  *
  * Then the look: it follows a `showSidebar` the view's state is handed
  * without a draw of the view, and a toggle applies it once, sliding.

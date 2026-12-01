@@ -172,6 +172,30 @@ function isCollapsed(collapsed: Record<string, boolean>, id: string): boolean | 
     return entry?.[1];
 }
 
+/**
+ * The state `type` is opened with, its sidebar lying beside the view, where
+ * the lists are seen and clicked: Kanban's board of one column, which the pane
+ * keeps beside the panel. A new board of three columns and the other column
+ * needs 1341px beside it, wider than the pane, and the panel would lie over
+ * the board, closed.
+ */
+function besideState(type: string, state: Record<string, unknown>): Record<string, unknown> {
+    if (type !== 'kanban-view') return state;
+    return { ...state, board: { field: { kind: 'status' }, columns: [{ value: ' ' }], other: { hidden: true }, showValueName: false } };
+}
+
+/** Whether the sidebar's panel of the view `name` lies over the view, and whether it is hidden. */
+function panelPlace(name: string): { over: boolean; hidden: boolean } {
+    return ev(`(() => {
+        ${PRELUDE}
+        const el = V(${JSON.stringify(name)}).contentEl;
+        return JSON.stringify({
+            over: el.querySelector('.tv-sidebar').classList.contains('tv-sidebar--over'),
+            hidden: el.querySelector('.tv-sidebar__panel').classList.contains('tv-sidebar__panel--hidden'),
+        });
+    })()`);
+}
+
 const TAG_A = { property: 'tag', operator: 'includes', value: ['tvpla'] };
 const TAG_B = { property: 'tag', operator: 'includes', value: ['tvplb'] };
 const TOP_LEVEL = { property: 'parent', operator: 'isNotSet' };
@@ -198,7 +222,11 @@ describe.each([
     let alpha: string;
 
     beforeAll(() => {
-        openView(name, type, { showSidebar: true, sidebar: [] });
+        openView(name, type, besideState(type, { showSidebar: true, sidebar: [] }));
+    });
+
+    it('lies beside the view, open', () => {
+        expect(panelPlace(name)).toEqual({ over: false, hidden: false });
     });
 
     it('says that nothing is added yet while it holds nothing, with no header row above, and its add button after that, at the frames\' left', () => {
@@ -662,7 +690,8 @@ describe.each([
 
     it('shows a page of the size the saved settings give', () => {
         const list = { id: 'ev-page', name: 'Page', filterState: { logic: 'and', filters: [TOP_LEVEL, TAG_A] }, applyViewFilter: false };
-        openView(name, type, { showSidebar: true, sidebar: [list] });
+        openView(name, type, besideState(type, { showSidebar: true, sidebar: [list] }));
+        expect(panelPlace(name)).toEqual({ over: false, hidden: false });
 
         const r = around(`
             P.settings.pinnedListPageSize = 3;
@@ -710,7 +739,8 @@ describe.each([
             ] },
             applyViewFilter: false,
         };
-        openView(name, type, { showSidebar: true, sidebar: [list] });
+        openView(name, type, besideState(type, { showSidebar: true, sidebar: [list] }));
+        expect(panelPlace(name)).toEqual({ over: false, hidden: false });
 
         const r = around(`
             P.settings.startHour = ${rolledHour};

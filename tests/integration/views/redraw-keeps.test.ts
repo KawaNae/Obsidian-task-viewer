@@ -448,6 +448,8 @@ describe('The cards of the sidebar\'s list frame stay while the view alone draws
 
 /** How the sidebar of a view looks. */
 interface SidebarLook {
+    /** Whether the panel lies over the view (`tv-sidebar--over`), not beside it. */
+    over: boolean;
     panelHidden: boolean;
     mainOpen: boolean;
     backdropVisible: boolean;
@@ -464,6 +466,7 @@ function sidebarLook(name: string): SidebarLook {
             return e.classList.contains(cls);
         };
         return JSON.stringify({
+            over: has('.tv-sidebar', 'tv-sidebar--over'),
             panelHidden: has('.tv-sidebar__panel', 'tv-sidebar__panel--hidden'),
             mainOpen: has('.tv-sidebar__main', 'tv-sidebar__main--open'),
             backdropVisible: has('.tv-sidebar__backdrop', 'tv-sidebar__backdrop--visible'),
@@ -472,8 +475,12 @@ function sidebarLook(name: string): SidebarLook {
     })()`);
 }
 
-const OPEN: SidebarLook = { panelHidden: false, mainOpen: true, backdropVisible: true, toggleOpen: true };
-const CLOSED: SidebarLook = { panelHidden: true, mainOpen: false, backdropVisible: false, toggleOpen: false };
+/** The panel beside the view, shown and hidden: lying over it, it would start closed whatever `showSidebar` says. */
+const OPEN: SidebarLook = { over: false, panelHidden: false, mainOpen: true, backdropVisible: true, toggleOpen: true };
+const CLOSED: SidebarLook = { over: false, panelHidden: true, mainOpen: false, backdropVisible: false, toggleOpen: false };
+
+/** The width given to the view before the URI: a new board of three columns and the other column needs 1341px beside the panel. */
+const URI_WIDTH = 1400;
 
 /**
  * The state of `type` with its sidebar beside the view, where `showSidebar`
@@ -503,6 +510,10 @@ describe('The sidebar looks as the showSidebar handed in says', () => {
             expect(sidebarLook(name)).toEqual(OPEN);
         });
 
+        // The URI replaces the state, so Kanban's board is a new one of three
+        // columns and the other column, which the pane keeps beside the panel
+        // only at URI_WIDTH: narrower, the panel would lie over the board and
+        // start closed whatever showSidebar says.
         it(`${type}: a URI opened over the view (position=override) hides the panel`, () => {
             const name = `rk-sb-uri-${type}`;
             openView(name, type, besideStateFor(type));
@@ -511,6 +522,8 @@ describe('The sidebar looks as the showSidebar handed in says', () => {
                 ${PRELUDE}
                 const leaf = R[${JSON.stringify(name)}];
                 if (app.workspace.getLeavesOfType(${JSON.stringify(type)}).length !== 1) throw new Error('another ${type} is open beside the test\\'s');
+                leaf.view.contentEl.style.width = '${URI_WIDTH}px';
+                await wait(200);
                 app.workspace.protocolHandler.handlers.get('task-viewer')({
                     action: 'task-viewer', position: 'override', view: ${JSON.stringify(type.replace(/-view$/, ''))}, date: ${JSON.stringify(DAY)}, showSidebar: 'false',
                 });
