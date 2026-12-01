@@ -1199,7 +1199,7 @@ Three things more than one view draws are drawn by one part each.
 
 | Placement | Holds | Its own |
 |---|---|---|
-| `SidebarFrames` (Timeline, Calendar, Kanban) | `sidebar` (the sidebar's frames), `sidebarCollapsed` | The add button, after the frames, whose menu adds a list (its name edited once it is drawn) or a section (the markdown frames' dialog), each at the end of the stack; Add above / Add below, submenus of the same two items that put the frame right above or below the frame whose menu it is; Move up / Move down (offered by where the frame stands as the menu opens, and made on the frames as they are when the item is chosen, the frame found again by its id), Remove. A copy goes right below its list |
+| `SidebarFrames` (Timeline, Calendar, Kanban) | `sidebar` (the sidebar's frames), `sidebarCollapsed` | The add button (the list-end icon, Add List/Section), after the frames, whose menu adds a list (its name edited once it is drawn) or a section (the markdown frames' dialog), each at the end of the stack; Add above / Add below, submenus of the same two items that put the frame right above or below the frame whose menu it is; Move up / Move down (offered by where the frame stands as the menu opens, and made on the frames as they are when the item is chosen, the frame found again by its id), Remove. A copy goes right below its list |
 
 - The sidebar of Timeline, Calendar and Kanban stacks frames (`SidebarFrame`, `types/ViewConfig.ts`), in the order `sidebar` holds them. A frame says what it shows in `kind`, and every kind keeps its `id` at the top; nothing else is common to the kinds
     - A list frame (`ListFrame`) is a saved list's definition with `kind: 'list'`

@@ -974,7 +974,7 @@
   },
   "sidebar": {
     "empty": "Nothing added yet.",
-    "add": "Add",
+    "addListOrSection": "Add List/Section",
     "addSection": "Add Section",
     "openNote": "Open note",
     "noteNotFound": "Note not found",

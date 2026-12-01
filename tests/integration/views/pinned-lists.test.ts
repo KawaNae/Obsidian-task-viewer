@@ -132,7 +132,7 @@ interface PanelReading {
     framesLeft: number;
     framesBottom: number;
     lastFrame: { id: string | null; bottom: number } | null;
-    button: { label: string; left: number; top: number };
+    button: { label: string; icon: string[]; left: number; top: number };
 }
 
 /** What the sidebar's panel of the view `name` holds, in order, and where the add button stands. */
@@ -153,7 +153,7 @@ function panel(name: string): PanelReading {
             framesBottom: frames.getBoundingClientRect().bottom,
             lastFrame: last && !last.classList.contains('tv-sidebar__frames--empty')
                 ? { id: last.dataset.listId ?? last.dataset.frameId ?? null, bottom: last.getBoundingClientRect().bottom } : null,
-            button: { label: button.textContent, left: button.getBoundingClientRect().left, top: button.getBoundingClientRect().top },
+            button: { label: button.textContent, icon: [...(button.querySelector('svg')?.classList ?? [])], left: button.getBoundingClientRect().left, top: button.getBoundingClientRect().top },
         });
     })()`);
 }
@@ -235,7 +235,8 @@ describe.each([
         expect(r.panel).toEqual(['tv-sidebar__panel-body']);
         expect(r.body).toEqual(['tv-sidebar__frames', 'tv-sidebar__panel-add-btn']);
         expect(r.frames).toEqual(['tv-sidebar__frames--empty']);
-        expect(r.button.label).toBe(tr('sidebar.add'));
+        expect(r.button.label).toBe(tr('sidebar.addListOrSection'));
+        expect(r.button.icon).toContain('lucide-list-end');
         expect(r.button.top).toBeGreaterThanOrEqual(r.framesBottom);
         expect(r.button.left).toBeCloseTo(r.framesLeft, 0);
     });
