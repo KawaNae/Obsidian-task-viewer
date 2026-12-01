@@ -251,6 +251,13 @@ body {
     --tv-bg-card: var(--tv-bg-secondary);
     --tv-bg-task-handle: var(--tv-bg-primary);
     --tv-bg-task-handle-hover: var(--tv-bg-secondary);
+    /* A board card's strip: shades laid over the card's own colour, so they
+       darken whatever colour the card is. The shadow's black and its
+       strengths, which each theme sets, keep the shade faint on a light
+       card and visible on a dark one. */
+    --tv-task-strip-shade: var(--tv-shadow-light);
+    --tv-task-strip-shade-hover: var(--tv-shadow-strong);
+    --tv-task-strip-line: var(--tv-task-strip-shade);
 
     --tv-bg-widget: var(--tv-bg-primary);
     --tv-bg-widget-header: var(--tv-bg-primary);
