@@ -530,7 +530,7 @@ describe('DraftHost moved by the place fields', () => {
 
         expect(r.places.facts).not.toHaveBeenCalled();
         expect(r.readPlace).not.toHaveBeenCalled();
-        expect(r.form.place.at(-1)).toEqual([{ at: 'form', tone: 'info', text: t('modal.newTask.noNote') }]);
+        expect(r.form.place.at(-1)).toEqual([{ at: 'form', tone: 'warning', text: t('modal.newTask.noNote') }]);
         expect(r.host.canCreate()).toBe(false);
         expect(r.host.task().file).toBe('');
         r.host.create();
@@ -628,7 +628,7 @@ describe('DraftHost moved by the place fields', () => {
 
     it('is on no place once an answer names no note, saying why, with no create', async () => {
         for (const [answer, issues] of [
-            [EMPTY, [{ at: 'form', tone: 'info', text: t('modal.newTask.noNote') }]],
+            [EMPTY, [{ at: 'form', tone: 'warning', text: t('modal.newTask.noNote') }]],
             [CHARS, [{ at: 'form', tone: 'error', text: DestinationText.unnamed(CHARS) }]],
             [AMBIGUOUS, [{ at: 'form', tone: 'error', text: DestinationText.ambiguous(AMBIGUOUS) }]],
         ] as const) {
@@ -1140,7 +1140,7 @@ describe('DraftHost, a create ending unwritten', () => {
 
 describe('noPlaceIssues', () => {
     it('asks for a note while the field is empty, and says why one cannot be named otherwise', () => {
-        expect(noPlaceIssues(EMPTY as Extract<PlaceAnswer, { kind: 'unnamed' }>)).toEqual([{ at: 'form', tone: 'info', text: t('modal.newTask.noNote') }]);
+        expect(noPlaceIssues(EMPTY as Extract<PlaceAnswer, { kind: 'unnamed' }>)).toEqual([{ at: 'form', tone: 'warning', text: t('modal.newTask.noNote') }]);
         expect(noPlaceIssues(CHARS)).toEqual([{ at: 'form', tone: 'error', text: DestinationText.unnamed(CHARS) }]);
         expect(noPlaceIssues(AMBIGUOUS)).toEqual([{ at: 'form', tone: 'error', text: DestinationText.ambiguous(AMBIGUOUS) }]);
         expect(noPlaceIssues({ kind: 'unread' })).toEqual(UNREAD_SAID);

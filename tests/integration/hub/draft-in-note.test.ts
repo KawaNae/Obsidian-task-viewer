@@ -109,7 +109,7 @@ function opened(): Opened {
         focusOnNote: true,
         note: '',
         heading: 'Tasks',
-        line: [`${INFO}: ${tr('modal.newTask.noNote')}`],
+        line: [`${WARNING}: ${tr('modal.newTask.noNote')}`],
         offered: false,
         title: [tr('modal.newTask.title')],
     };

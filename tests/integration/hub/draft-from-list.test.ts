@@ -221,7 +221,7 @@ describe('a task created from a list of the sidebar', () => {
             await createNamed('ノートを選ぶリストから');
             return JSON.stringify({ opened, red, plain });
         `);
-        expect(steps.opened).toMatchObject({ note: '', heading: 'Tasks', line: [`${INFO}: ${tr('modal.newTask.noNote')}`] });
+        expect(steps.opened).toMatchObject({ note: '', heading: 'Tasks', line: [`${WARNING}: ${tr('modal.newTask.noNote')}`] });
         expect(steps.red).toEqual([`${INFO}: ${tr('modal.newTask.toHead', { note: RED, heading: 'Tasks' })}`]);
         expect(written(PLAIN, 'ノートを選ぶリストから')).toEqual([
             '- [ ] ノートを選ぶリストから',
@@ -255,7 +255,7 @@ describe('a task created from a list of the sidebar', () => {
             const red = await retyped(noteInput(), ${JSON.stringify(RED_NAME)});
             return JSON.stringify({ opened, plain, red });
         `);
-        expect(steps.opened).toMatchObject({ note: '', line: [`${INFO}: ${tr('modal.newTask.noNote')}`] });
+        expect(steps.opened).toMatchObject({ note: '', line: [`${WARNING}: ${tr('modal.newTask.noNote')}`] });
         expect(steps.plain).toEqual([
             `${INFO}: ${tr('modal.newTask.toHead', { note: PLAIN, heading: 'Tasks' })}`,
             `${WARNING}: ${tr('modal.newTask.unmet.list')}`,

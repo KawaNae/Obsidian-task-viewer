@@ -829,13 +829,14 @@ export function draftSettings(settings: TaskViewerSettings): TaskViewerSettings 
 
 /**
  * What a form making a task line says while its place fields name no note:
- * the field empty asks for one, as the hub opened to choose it does; a name
+ * the field empty asks for one in a warning, as the hub opened to choose it
+ * does (not an error: a hub nobody has touched would open red); a name
  * no note can have and more than one note by the name are errors, said as
  * under the field, so they are seen from another tab too.
  */
 export function noPlaceIssues(read: Exclude<PlaceAnswer, { kind: 'to' }>): FormIssue<never>[] {
     if (read.kind === 'unread') return UNREAD_ISSUES;
-    if (read.kind === 'unnamed' && read.why.why === 'empty') return [{ at: 'form', tone: 'info', text: t('modal.newTask.noNote') }];
+    if (read.kind === 'unnamed' && read.why.why === 'empty') return [{ at: 'form', tone: 'warning', text: t('modal.newTask.noNote') }];
     const text = read.kind === 'unnamed' ? DestinationText.unnamed(read) : DestinationText.ambiguous(read);
     return [{ at: 'form', tone: 'error', text }];
 }
