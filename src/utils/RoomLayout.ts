@@ -354,10 +354,16 @@ export class RoomLayout {
     }
 
     /**
-     * Lock the body's height at `height`, as a max-height too: a flex item
-     * whose basis falls back to its content (`flex: 1` in a column of no set
-     * height) takes no height and would grow by the padding, while a
-     * max-height bounds it however it is laid out.
+     * Lock the body's height at `height`, as a max-height too, so the
+     * padding written after does not lengthen it however the panel lays it
+     * out. In the column most panels are, the body is a flex item whose
+     * basis falls back to its content (`flex: 1` in a column of no set
+     * height): it takes no height of `height` and would grow by the padding,
+     * which the max-height bounds; it may still shrink below `height` where
+     * the column has less room (its min-height of 0). The hub's panel lays
+     * the body out as a grid's row whose least is the body's own (`auto`,
+     * _task-hub.css), which the lock makes `height`: the row keeps it, and
+     * the foot under it gives way.
      */
     lock(height: number): void {
         if (this.saved) return;

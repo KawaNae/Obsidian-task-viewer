@@ -10,6 +10,10 @@
  * the warning, and is created all the same. A condition the fields can meet
  * is a button that meets it, a value written at once or chosen from a menu,
  * and the focus goes on to the next condition's button, then the create.
+ * Where the window is too low for the body and many conditions listed, the
+ * body keeps as much of the panel as the foot, and the sentences scroll;
+ * where it has the room, the panel is as tall as the body and the line need,
+ * both whole.
  *
  * The notes' bytes are read back from the disk.
  *
@@ -78,6 +82,56 @@ const createNamed = async name => {
     nameInput().dispatchEvent(new FocusEvent('blur'));
     create();
     await until(() => !draft(), 5000, () => lineSays().join('|'));
+};
+/** The window's inner height set to \`height\` while \`act\` runs, put back after it whether it throws or not. */
+const inLowWindow = async (height, act) => {
+    const win = require('electron').remote.getCurrentWindow();
+    const bounds = win.getBounds();
+    const was = innerHeight;
+    win.setBounds({ ...bounds, height: bounds.height - (innerHeight - height) });
+    try {
+        await until(() => innerHeight === height, 3000, () => 'the window is ' + innerHeight + 'px high');
+        return await act();
+    } finally {
+        win.setBounds(bounds);
+        await until(() => innerHeight === was, 3000, () => 'the window is ' + innerHeight + 'px high');
+    }
+};
+/**
+ * The hub's panel, its body, its foot and the box of the line's sentences:
+ * their heights, shown and whole (px), and the body's padding; and the
+ * panel's height its rows need, the body and the foot each as tall as their
+ * children reach and no taller.
+ */
+const heights = () => {
+    const panel = draft();
+    const body = panel.querySelector(':scope > .tv-overlay__body');
+    const foot = panel.querySelector(':scope > .tv-overlay__foot');
+    const says = foot.querySelector('.task-hub__create-says');
+    const px = (el, name) => parseFloat(getComputedStyle(el)[name]) || 0;
+    /** \`el\`'s children laid out in its flow: those of a child with no box of its own (display: contents, as the hub's form) among them. */
+    const inFlow = el => [...el.children]
+        .flatMap(k => getComputedStyle(k).display === 'contents' ? inFlow(k) : [k])
+        .filter(k => k.getClientRects().length > 0 && !['absolute', 'fixed'].includes(getComputedStyle(k).position));
+    const tall = el => el.getBoundingClientRect().height;
+    /** The border box \`el\` needs for its children in flow where they stand: down to the last one's margin, and its own padding and border. */
+    const need = el => {
+        const top = el.getBoundingClientRect().top - el.scrollTop;
+        const end = Math.max(top + px(el, 'borderTopWidth') + px(el, 'paddingTop'),
+            ...inFlow(el).map(k => k.getBoundingClientRect().bottom + px(k, 'marginBottom')));
+        return end - top + px(el, 'paddingBottom') + px(el, 'borderBottomWidth');
+    };
+    const rows = inFlow(panel).reduce((sum, row) =>
+        sum + px(row, 'marginTop') + px(row, 'marginBottom') + (row === body || row === foot ? need(row) : tall(row)), 0);
+    return {
+        window: innerHeight,
+        panel: tall(panel),
+        panelNeed: px(panel, 'borderTopWidth') + px(panel, 'paddingTop') + rows + px(panel, 'paddingBottom') + px(panel, 'borderBottomWidth'),
+        body: body.clientHeight, bodyWhole: body.scrollHeight,
+        bodyPadding: px(body, 'paddingTop') + px(body, 'paddingBottom'),
+        foot: foot.offsetHeight,
+        says: says.clientHeight, saysWhole: says.scrollHeight,
+    };
 };
 `;
 
@@ -350,6 +404,53 @@ describe('a task created from a list of the sidebar', () => {
         expect(steps.line).toEqual([`${INFO}: ${tr('modal.newTask.toHead', { note: PLAIN, heading: 'Tasks' })}`]);
         expect(steps.name).toBe('会議');
         expect(written(PLAIN, '会議')).toEqual(['- [/] 会議']);
+    });
+});
+
+describe('the line above the create of a task that meets few of many conditions', () => {
+    /** The tag's condition, which the task is given, and twelve the name meets none of: twelve listed under the warning. */
+    const MANY = filter(TAGGED, ...['会議', '確認', '連絡', '準備', '資料', '共有', '予約', '報告', '提出', '相談', '調整', '検討']
+        .map(value => ({ property: 'content', operator: 'contains', value })));
+    interface Heights {
+        window: number; panel: number; panelNeed: number;
+        body: number; bodyWhole: number; bodyPadding: number; foot: number; says: number; saysWhole: number;
+    }
+
+    it('in a window too low for the body and the line, the body keeps as much as the foot past its padding, and the line\'s sentences scroll', async () => {
+        await writeIndexedTestFile(PLAIN, PLAIN_NOTE);
+        const h = run<Heights>(`
+            return JSON.stringify(await inLowWindow(500, async () => {
+                await openFrom(${MANY});
+                await retyped(noteInput(), ${JSON.stringify(PLAIN_NAME)});
+                await until(() => lineList()[0]?.length === 12);
+                await new Promise(r => setTimeout(r, 300));
+                return heights();
+            }));
+        `);
+        // The box as tall as it may be: the window's height less 32px above and below.
+        expect(h.panel).toBeCloseTo(h.window - 64, 0);
+        expect(h.bodyWhole).toBeGreaterThan(h.body);
+        // The body's row starts at its padding, the foot's at no height, and
+        // the room past those goes to the two alike.
+        expect(Math.abs(h.body - h.bodyPadding - h.foot)).toBeLessThanOrEqual(1);
+        expect(h.saysWhole).toBeGreaterThan(h.says);
+    });
+
+    it('in a window with the room, shows the body and every sentence of the line whole, the box no taller than they are', async () => {
+        await writeIndexedTestFile(PLAIN, PLAIN_NOTE);
+        const h = run<Heights>(`
+            await openFrom(${MANY});
+            await retyped(noteInput(), ${JSON.stringify(PLAIN_NAME)});
+            await until(() => lineList()[0]?.length === 12);
+            await new Promise(r => setTimeout(r, 300));
+            return JSON.stringify(heights());
+        `);
+        expect(h.panel).toBeLessThan(h.window - 64);
+        expect(h.body).toBe(h.bodyWhole);
+        expect(h.says).toBe(h.saysWhole);
+        // Whole, and no taller: a body or a foot stretched past what its
+        // children reach is whole too, its scrollHeight its clientHeight.
+        expect(h.panel).toBeCloseTo(h.panelNeed, 0);
     });
 });
 
