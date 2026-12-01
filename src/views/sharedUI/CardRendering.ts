@@ -1,7 +1,12 @@
 import type { App, Component, HoverParent } from 'obsidian';
 import type { Task } from '../../types';
 import type { CreatePlace } from '../../services/data/CreatePlaces';
-import type { DraftSeed } from '../../services/data/TaskDraft';
+import type { DraftOptions, DraftSeed, DraftWants } from '../../services/data/TaskDraft';
+import { unmetOf } from '../../services/filter/FilterUnmet';
+import { conditionText } from '../customMenus/ConditionWords';
+import { fixOf } from '../../services/filter/FilterFix';
+import type { DraftWanted } from '../../modals/hub/DraftHost';
+import { t } from '../../i18n';
 import type { PluginContext } from '../../PluginContext';
 import type { TimerHost } from '../../timer/TimerWidget';
 import { TaskCardRenderer } from '../taskcard/TaskCardRenderer';
@@ -87,7 +92,7 @@ export function createCardRendering(deps: CardRenderingDeps): CardRendering {
 export interface TaskHubOpenerHandle {
     open: TaskHubOpener;
     /** Open the hub on a task not written yet (`TaskHubPanel.openDraftHub`), its card drawn by the same renderer. */
-    openDraft(place: CreatePlace | null, seed: DraftSeed): void;
+    openDraft(place: CreatePlace | null, seed: DraftSeed, options?: DraftOptions): void;
     /** The renderer, menu and hub, made with the first open; null before it. */
     readonly cards: CardRendering | null;
 }
@@ -129,7 +134,7 @@ export function createTaskHubOpener(deps: {
         made().openTaskHub(task, options);
     };
 
-    const openDraft = (place: CreatePlace | null, seed: DraftSeed): void => {
+    const openDraft = (place: CreatePlace | null, seed: DraftSeed, options: DraftOptions = {}): void => {
         const { plugin } = deps;
         void TaskHubPanel.openDraftHub(deps.app, place, seed, {
             taskRenderer: made().taskRenderer,
@@ -138,6 +143,9 @@ export function createTaskHubOpener(deps: {
             plugin,
             places: plugin.getCreatePlaces(),
             notePlaces: plugin.getNotePlaces(),
+        }, {
+            ...(options.given && { given: options.given }),
+            ...(options.wants && { wanted: wantedOf(options.wants, plugin) }),
         });
     };
 
@@ -145,5 +153,29 @@ export function createTaskHubOpener(deps: {
         open,
         openDraft,
         get cards() { return cards; },
+    };
+}
+
+/** The warning of a task made to meet a filter, by what it is made from: one key each. */
+const UNMET: Record<DraftWants['from'], string> = {
+    list: 'modal.newTask.unmet.list',
+    kanban: 'modal.newTask.unmet.kanban',
+};
+
+/**
+ * What a task made to meet `wants` is judged by: its filter, as the views
+ * evaluate it (`unmetOf`, the plugin's context read at each judgment, so a
+ * preset counts from now), the warning of where it is made from, and each
+ * condition in the filter menu's words (`conditionText`, the statuses as
+ * the settings name them at each judgment), and how the fields meet it
+ * (`fixOf`, of the same filter and context, the settings' statuses).
+ */
+function wantedOf(wants: DraftWants, plugin: PluginContext): DraftWanted {
+    const ctx = () => plugin.getTaskReadService().windowContext();
+    return {
+        unmet: (task) => unmetOf(task, wants.filter, ctx()),
+        why: t(UNMET[wants.from]),
+        words: (condition) => conditionText(condition, plugin.settings.statusDefinitions),
+        fix: (condition, facts) => fixOf(condition, wants.filter, facts, ctx(), plugin.settings.statusDefinitions),
     };
 }

@@ -118,7 +118,7 @@ function atPath(path: string, spot: NoteSpot): CreatePlace {
 
 /** A form that takes what its host tells it and does nothing. */
 const FORM: HubForm = {
-    refresh: () => { }, showShut: () => { }, sayPut: () => { }, sayWrite: () => { }, sayPlace: () => { }, showDraft: () => { },
+    refresh: () => { }, showShut: () => { }, sayPut: () => { }, sayWrite: () => { }, sayPlace: () => { }, sayFilter: () => { }, meet: () => { }, showDraft: () => { },
     write: () => { }, putTyped: () => true, saveTyped: () => { }, notWritten: () => { }, edited: () => { }, focusPlace: () => { },
 };
 

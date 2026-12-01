@@ -282,7 +282,7 @@ describe("the stack of a sidebar that holds a markdown frame", () => {
         drawn.renames = [];
         const panel = panelOver([A, MEMO]);
         const menu = panel.add();
-        expect(menu.label).toBe(t('sidebar.add'));
+        expect(menu.label).toBe(t('sidebar.addListOrSection'));
         expect(menu.items).toEqual([t('pinnedList.addList'), t('sidebar.addSection')]);
         menu.choose(t('pinnedList.addList'));
         const added = panel.state().sidebar?.[2];

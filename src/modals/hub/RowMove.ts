@@ -11,12 +11,12 @@ import { withPlace, type DraftAt } from '../../services/data/TaskDraft';
 import type { SubtreeReplacement } from '../../services/persistence/TaskOps';
 import { splitLines } from '../../services/persistence/FileLines';
 import type { NoteSpot, NoteValue } from '../../services/persistence/Notes';
-import { logWarn } from '../../log/log';
 import type { FormIssue } from '../form/FormIssue';
 import { SendDialog, initialAsk, type RowStand, type SendHost, type SendSurface, type SendViewState } from '../noteops/SendDialog';
 import type { PlaceFieldsHost } from '../place/PlaceFields';
 import type { HubDraft, HubShut } from './HubHost';
-import { MovePlans, type MoveChoice, type MoveKey, type MovePlace, type MovePlan, type MoveShown, type MoveStep } from './MovePlan';
+import { MovePlans, type MoveChoice, type MoveKey, type MoveShown } from './MovePlan';
+import { DraftFill } from './DraftFill';
 import { DraftSource, draftRefusal } from './DraftSource';
 
 /**
@@ -148,16 +148,15 @@ export class RowMove implements HubDraft, SendHost, SendSurface, PlaceFieldsHost
     /** The source's seat while the move lasts: the draft as text. */
     readonly seat: DraftSource;
     private readonly draft: RowDraft;
-    /** The plan of the move: which keys the place makes a difference to, and each one's choice and value. */
-    private plan: MovePlan;
+    /**
+     * The draft filled as the plan of the move says for each place answered
+     * (which keys the place makes a difference to, and each one's choice and
+     * value), and the draft as the move alone would have it, with nothing
+     * the user changed: what {@link changed} compares the draft with.
+     */
+    private readonly filling: DraftFill;
     /** Where the draft is shown: the note the fields last named one place in, and what a line put there inherits. */
     private at: DraftAt;
-    /**
-     * The draft as the move alone would have it: the row as it opened,
-     * filled for each place answered as the draft is, with nothing the user
-     * changed. What {@link changed} compares the draft with.
-     */
-    private readonly untouched: { draft: RowDraft; plan: MovePlan };
     private readonly dialog: SendDialog;
     private readonly row: Task;
     /** The values the row inherits where it stands, each in the layer it came from: written into a new note it goes to. */
@@ -177,27 +176,16 @@ export class RowMove implements HubDraft, SendHost, SendSurface, PlaceFieldsHost
     private judgedTaken = true;
     /** The hub closed, or the move was thrown away: an answer that comes after comes to nothing. */
     private disposed = false;
-    /**
-     * The draft was not filled for the last place answered: it came while
-     * the source was open, or the draft refused the fill (lines the source
-     * mends). No move is asked until it is read again, as the source goes
-     * back, and filled for.
-     */
-    private unfilled = false;
-    /**
-     * Why the draft refused the fill for the place the fields last answered
-     * (`fill`): no move is asked to it, and why is said above the write
-     * until an answer comes that it is not refused for.
-     */
-    private fillRefused: string | null = null;
 
     constructor(private readonly preview: SendPreview, start: MoveStart, private readonly deps: MoveDeps) {
         const snapshot = preview.rows[0];
         this.row = snapshot.task;
         this.carried = inheritedAt(snapshot.lines, this.row.line, deps.settings);
         this.draft = RowDraft.of(snapshot, deps.settings, deps.unit);
-        this.plan = MovePlans.start(this.draft.byLine());
-        this.untouched = { draft: RowDraft.of(snapshot, deps.settings, deps.unit), plan: this.plan };
+        this.filling = new DraftFill(this.draft, RowDraft.of(snapshot, deps.settings, deps.unit), MovePlans.start(this.draft.byLine()), {
+            refusal: (refused) => this.refusalOf(refused),
+            name: 'RowMove',
+        });
         this.at = { file: this.row.file, ...standing(this.row) };
         const stands: RowStand = {
             note: this.row.file,
@@ -220,10 +208,8 @@ export class RowMove implements HubDraft, SendHost, SendSurface, PlaceFieldsHost
             drafted: () => this.drafted(),
             changed: () => {
                 host.sourceChanged();
-                if (this.unfilled && !this.seat.isOpen()) {
-                    this.unfilled = false;
-                    this.readAgain();
-                }
+                // A fill that waited for the source, or that the draft refused, is read again: the lines may be mended.
+                if (!this.seat.isOpen() && this.filling.resumes()) this.readAgain();
             },
             submit: () => host.submit(),
             edited: () => {
@@ -260,7 +246,7 @@ export class RowMove implements HubDraft, SendHost, SendSurface, PlaceFieldsHost
     put(updates: Partial<Task>): boolean {
         if (this.sending || this.seat.isOpen()) return false;
         // A custom property put in stands where the move keeps it, as a choice puts it.
-        const refused = this.draft.apply(MovePlans.ordered(this.plan, this.draft.byLine(), updates));
+        const refused = this.draft.apply(this.filling.ordered(updates));
         if (refused) {
             this.deps.host.refuse(this.refusalOf(refused));
             return false;
@@ -271,7 +257,7 @@ export class RowMove implements HubDraft, SendHost, SendSurface, PlaceFieldsHost
 
     /** The rows of the row's keys where the fields last named one place, as the draft holds them (`MovePlans.shown`). */
     rows(): MoveShown {
-        return MovePlans.shown(this.plan, this.draft.byLine());
+        return this.filling.rows();
     }
 
     /**
@@ -285,22 +271,18 @@ export class RowMove implements HubDraft, SendHost, SendSurface, PlaceFieldsHost
      */
     choose(key: MoveKey | 'all', choice: MoveChoice): void {
         if (this.shut() !== null) return;
-        const step = key === 'all'
-            ? MovePlans.chooseAll(this.plan, this.draft.byLine(), choice)
-            : MovePlans.choose(this.plan, this.draft.byLine(), key, choice);
-        const taken = takeStep(this.draft, this.plan, step);
-        if (taken.refused) {
-            this.deps.host.refuse(this.refusalOf(taken.refused));
+        const refused = this.filling.choose(key, choice);
+        if (refused) {
+            this.deps.host.refuse(this.refusalOf(refused));
             this.deps.host.drafted();
             return;
         }
-        this.plan = taken.plan;
         this.drafted();
     }
 
     /** The draft changed: the plan reads it, the last refusal is taken back, and the card, the fields and where the row goes read it. */
     private drafted(): void {
-        this.plan = MovePlans.drafted(this.plan, this.draft.byLine());
+        this.filling.drafted();
         this.deps.host.refuse(null);
         this.deps.host.drafted();
         this.dialog.draftsChanged();
@@ -366,73 +348,22 @@ export class RowMove implements HubDraft, SendHost, SendSurface, PlaceFieldsHost
         if (this.disposed || this.sending) return;
         const place = MovePlans.placeOf(answer.kind === 'to' ? { kind: 'to', place: this.madeOf(answer.place) } : answer);
         if (!place || answer.kind !== 'to') {
-            this.fillRefused = null;
+            this.filling.placeNone();
             this.dialog.answered(answer);
             return;
         }
-        const filled = this.fill(answer.place, place);
+        // The source's drafts are taken in on the mark it opened on, which a fill would end. The fields are
+        // shut meanwhile, but a place is read again after a move not made, and may give otherwise now:
+        // it is read again once the source has gone back, and filled for then.
+        const filled = this.filling.fill(place, this.seat.isOpen(), answer.place.path);
         if (filled === 'waits') return;
         if (filled === 'failed') {
             this.dialog.answered({ kind: 'unread' });
             return;
         }
+        if (filled === 'filled') this.at = { file: answer.place.path, ...place.inheritance };
         this.dialog.answered(answer);
         if (filled === 'filled') this.deps.host.placed();
-    }
-
-    /**
-     * Fill the draft for `place`, the note `found` names, and then the draft
-     * as the move alone has it: whether the draft was filled, waits to be
-     * until the source goes back, was refused, or failed. A fill the draft
-     * refuses (a property's lines it finds wrong) keeps why
-     * (`fillRefused`): the draft, the plan, where the draft is shown and the
-     * draft as the move alone has it stay as they were, and the place is
-     * read again once the source goes back, where the lines are mended. One
-     * that throws leaves them as they were too, and is written to the log.
-     */
-    private fill(found: PlaceFound, place: MovePlace): 'filled' | 'waits' | 'refused' | 'failed' {
-        try {
-            const step = MovePlans.moved(this.plan, this.draft.byLine(), place);
-            // The source's drafts are taken in on the mark it opened on, which a fill would end. The fields are
-            // shut meanwhile, but a place is read again after a move not made, and may give otherwise now:
-            // it is read again once the source has gone back, and filled for then.
-            if (step.updates && this.seat.isOpen()) {
-                this.unfilled = true;
-                return 'waits';
-            }
-            const taken = takeStep(this.draft, this.plan, step);
-            if (taken.refused) {
-                this.unfilled = true;
-                this.fillRefused = this.refusalOf(taken.refused);
-                return 'refused';
-            }
-            this.plan = taken.plan;
-            this.at = { file: found.path, ...place.inheritance };
-            this.unfilled = false;
-            this.fillRefused = null;
-        } catch (e) {
-            logWarn(`[RowMove] the draft could not be filled for ${found.path}: ${e instanceof Error ? e.message : String(e)}`);
-            this.fillRefused = null;
-            return 'failed';
-        }
-        this.fillUntouched(place);
-        return 'filled';
-    }
-
-    /**
-     * Fill the draft as the move alone has it for `place`, once the draft
-     * is: filled before it, a fill the draft refuses or throws on would
-     * leave this one filled for a place the draft is not. One refused or
-     * thrown here leaves it as it was, the one thrown written to the log: a
-     * change to lose may then be told where there is none.
-     */
-    private fillUntouched(place: MovePlace): void {
-        const { draft, plan } = this.untouched;
-        try {
-            this.untouched.plan = takeStep(draft, plan, MovePlans.moved(plan, draft.byLine(), place)).plan;
-        } catch (e) {
-            logWarn(`[RowMove] the draft as the move alone has it could not be filled: ${e instanceof Error ? e.message : String(e)}`);
-        }
     }
 
     /**
@@ -503,7 +434,7 @@ export class RowMove implements HubDraft, SendHost, SendSurface, PlaceFieldsHost
     }
 
     changed(): boolean {
-        return !sameLines(this.draft.subtree(), this.untouched.draft.subtree()) || !sameAsk(this.ask, this.initial) || this.seat.pending();
+        return this.filling.changed() || !sameAsk(this.ask, this.initial) || this.seat.pending();
     }
 
     /** Kept, as asked: the source's editor takes the focus while it is open. */
@@ -538,7 +469,7 @@ export class RowMove implements HubDraft, SendHost, SendSurface, PlaceFieldsHost
 
     /** The draft as the row's replacement; none while the row is not the one opened on, nor while the draft refused the fill for where the fields name. */
     drafts(): readonly (SubtreeReplacement | null)[] | null {
-        return this.stale === null && this.fillRefused === null ? [this.draft.replacement()] : null;
+        return this.stale === null && this.filling.refused() === null ? [this.draft.replacement()] : null;
     }
 
     /** Not while the source holds a text the draft has not taken in: [Move] takes it in first. */
@@ -567,7 +498,8 @@ export class RowMove implements HubDraft, SendHost, SendSurface, PlaceFieldsHost
         const issues: FormIssue<never>[] = state.issues
             .filter(issue => issue.at === 'form')
             .map(issue => ({ ...issue, at: 'form' as const }));
-        if (this.fillRefused !== null) issues.push({ at: 'form', tone: 'error', text: this.fillRefused });
+        const refused = this.filling.refused();
+        if (refused !== null) issues.push({ at: 'form', tone: 'error', text: refused });
         if (this.stale !== null) issues.push({ at: 'form', tone: 'error', text: this.stale });
         host.say(issues);
         const sending = state.phase === 'sending';
@@ -584,18 +516,6 @@ export class RowMove implements HubDraft, SendHost, SendSurface, PlaceFieldsHost
         this.view = null;
         this.dialog.dispose();
     }
-}
-
-/**
- * Put `step`, a step of `plan`, into `draft`, all of it or none: the plan
- * reading the draft as the step leaves it; refused, the draft and `plan` as
- * they were. The step's plan reads the draft's rows as its changes would
- * leave them, so a draft that took none is not read against it: the
- * difference would be read as the fields emptied.
- */
-function takeStep(draft: RowDraft, plan: MovePlan, step: MoveStep): { plan: MovePlan; refused: RowDraftRefusal | null } {
-    const refused = step.updates ? draft.applyRows(step.updates) : null;
-    return refused ? { plan, refused } : { plan: MovePlans.drafted(step.plan, draft.byLine()), refused: null };
 }
 
 /** What a line where `row` stands inherits, as it was read there. */

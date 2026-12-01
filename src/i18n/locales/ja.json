@@ -412,6 +412,48 @@
       "tasks": "Tasks",
       "dayplanner": "DayPlanner"
     },
+    "sentence": {
+      "ofAncestor": "祖先のタスクの {{sentence}}",
+      "ofEveryAncestor": "どの祖先のタスクも {{sentence}}",
+      "file": {
+        "includes": { "one": "{{property}} {{values}} に含まれる", "many": "{{property}} {{values}} のどれかに含まれる" },
+        "excludes": { "one": "{{property}} {{values}} に含まれない", "many": "{{property}} {{values}} のどれにも含まれない" }
+      },
+      "tag": {
+        "includes": { "one": "{{property}} {{values}} を含む", "many": "{{property}} {{values}} のどれかを含む" },
+        "excludes": { "one": "{{property}} {{values}} を含まない", "many": "{{property}} {{values}} のどれも含まない" },
+        "equals": { "one": "{{property}} {{values}} を完全一致で含む", "many": "{{property}} {{values}} のどれかを完全一致で含む" },
+        "only": { "one": "{{property}} が {{values}} のみ", "many": "{{property}} が {{values}} のみ" }
+      },
+      "status": {
+        "includes": { "one": "{{property}} が {{values}}", "many": "{{property}} が {{values}} のどれか" },
+        "excludes": { "one": "{{property}} が {{values}} でない", "many": "{{property}} が {{values}} のどれでもない" }
+      },
+      "content": { "contains": "{{property}} に「{{value}}」を含む", "notContains": "{{property}} に「{{value}}」を含まない" },
+      "startDate": { "isSet": "{{property}} が設定されている", "isNotSet": "{{property}} が設定されていない", "equals": "{{property}} が {{value}} と一致", "before": "{{property}} が {{value}} より前", "after": "{{property}} が {{value}} より後", "onOrBefore": "{{property}} が {{value}} 以前", "onOrAfter": "{{property}} が {{value}} 以降" },
+      "endDate": { "isSet": "{{property}} が設定されている", "isNotSet": "{{property}} が設定されていない", "equals": "{{property}} が {{value}} と一致", "before": "{{property}} が {{value}} より前", "after": "{{property}} が {{value}} より後", "onOrBefore": "{{property}} が {{value}} 以前", "onOrAfter": "{{property}} が {{value}} 以降" },
+      "due": { "isSet": "{{property}} が設定されている", "isNotSet": "{{property}} が設定されていない", "equals": "{{property}} が {{value}} と一致", "before": "{{property}} が {{value}} より前", "after": "{{property}} が {{value}} より後", "onOrBefore": "{{property}} が {{value}} 以前", "onOrAfter": "{{property}} が {{value}} 以降" },
+      "period": { "overlaps": "{{property}} が {{value}} と重なる", "within": "{{property}} が {{value}} に含まれる", "notOverlaps": "{{property}} が {{value}} と重ならない", "notWithin": "{{property}} が {{value}} に含まれない" },
+      "anyDate": { "isSet": "いずれかの日付が設定されている", "isNotSet": "どの日付も設定されていない" },
+      "color": {
+        "includes": { "one": "{{property}} が {{values}}", "many": "{{property}} が {{values}} のどれか" },
+        "excludes": { "one": "{{property}} が {{values}} でない", "many": "{{property}} が {{values}} のどれでもない" }
+      },
+      "linestyle": {
+        "includes": { "one": "{{property}} が {{values}}", "many": "{{property}} が {{values}} のどれか" },
+        "excludes": { "one": "{{property}} が {{values}} でない", "many": "{{property}} が {{values}} のどれでもない" }
+      },
+      "length": { "lessThan": "{{property}} が {{value}} より小さい", "lessThanOrEqual": "{{property}} が {{value}} 以下", "greaterThan": "{{property}} が {{value}} より大きい", "greaterThanOrEqual": "{{property}} が {{value}} 以上", "equals": "{{property}} が {{value}} と一致", "isSet": "{{property}} がある", "isNotSet": "{{property}} がない" },
+      "notation": {
+        "includes": { "one": "{{property}} が {{values}}", "many": "{{property}} が {{values}} のどれか" },
+        "excludes": { "one": "{{property}} が {{values}} でない", "many": "{{property}} が {{values}} のどれでもない" }
+      },
+      "parent": { "isSet": "{{property}} がある", "isNotSet": "{{property}} がない" },
+      "children": { "isSet": "{{property}} がある", "isNotSet": "{{property}} がない" },
+      "property": { "isSet": "{{property}} {{key}} が設定されている", "isNotSet": "{{property}} {{key}} が設定されていない", "equals": "{{property}} {{key}} が {{value}} と一致", "contains": "{{property}} {{key}} に {{value}} を含む", "notContains": "{{property}} {{key}} に {{value}} を含まない" },
+      "amount": { "hours": { "one": "{{n}} 時間", "many": "{{n}} 時間" }, "minutes": { "one": "{{n}} 分", "many": "{{n}} 分" } },
+      "range": { "both": "{{from}}〜{{to}}", "from": "{{from}} 以降", "to": "{{to}} 以前" }
+    },
     "glue": {
       "afterTarget": { "self": "", "parent": "が" },
       "beforeProperty": {
@@ -611,6 +653,12 @@
       "toNoteEnd": "{{note}} の末尾にタスクを作成します",
       "headings": "{{note}} に見出し {{heading}} が {{count}} つあるため、タスクを作成する位置が決まりません。",
       "ignored": "{{note}} はビューに出ないノートです。作ったタスクはビューに出ません",
+      "unmet": {
+        "anyOf": "次のどれか",
+        "allOf": "次のすべて",
+        "list": "このタスクはリストのフィルタに合わないので表示されません",
+        "kanban": "このタスクは Kanban のフィルタに合わないので表示されません"
+      },
       "toChild": "{{parent}} の子の先頭にタスクを作成します",
       "gone": "親のタスクが見つかりません。",
       "childFixed": "子タスクは親タスクの下に作成するため、位置は変えられません",
@@ -778,12 +826,6 @@
     "startCountdown": "⏳ カウントダウン",
     "rename": "名前変更",
     "applyViewFilter": "ビューフィルターを適用",
-    "insertRowAbove": "上に行を挿入",
-    "insertRowBelow": "下に行を挿入",
-    "insertColumnLeft": "左に列を挿入",
-    "insertColumnRight": "右に列を挿入",
-    "removeRow": "行を削除",
-    "removeColumn": "列を削除",
     "addAbove": "上に追加",
     "addBelow": "下に追加",
     "moveUp": "上に移動",
@@ -932,7 +974,7 @@
   },
   "sidebar": {
     "empty": "まだ何も追加されていません",
-    "add": "追加",
+    "addListOrSection": "リスト/セクションを追加",
     "addSection": "セクションを追加",
     "openNote": "ノートを開く",
     "noteNotFound": "ノートが見つかりません",
@@ -945,6 +987,7 @@
   "pinnedList": {
     "addList": "リストを追加",
     "newList": "新しいリスト",
+    "createTask": "このリストの条件でタスクを作成",
     "showMore": "さらに表示（残り{{remaining}}件）",
     "topRightLabel": "表示ラベル",
     "topRightFields": "フィールド",
@@ -952,6 +995,18 @@
     "topRightFieldPlaceholder": "フィールドを追加...",
     "topRightPrefix": "接頭辞",
     "topRightSuffix": "接尾辞"
+  },
+  "kanban": {
+    "other": "その他",
+    "createTask": "この列の条件でタスクを作成",
+    "sort": "並べ替え",
+    "hideColumn": "列を非表示",
+    "showColumnNamed": "列 {{name}} を表示",
+    "hideColumnNamed": "列 {{name}} を非表示",
+    "removeColumn": "列から外す",
+    "columnSettings": "列の設定",
+    "moveColumn": "ドラッグで列 {{name}} を並べ替え（チェックボックスで Alt+↑/↓）",
+    "showValueName": "カードに値の名前を表示"
   },
   "calendar": {
     "weekdaysShort": "日,月,火,水,木,金,土",

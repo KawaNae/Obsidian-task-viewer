@@ -66,8 +66,8 @@ const PLACES: Array<{ file: string; line: string; why: string }> = [
 
     {
         file: 'modals/place/PlacePane.ts',
-        line: 'if (had && !focused) placeFocus(this.focus());',
-        why: 'asks placeFocus to put the focus where the place\'s fields answer (HubPlace.focus), the button it was on gone',
+        line: 'this.issues = new IssueBoard<PlaceField>({ field: (at) => this.field.slot(at), form: group, gone: () => placeFocus(this.focus()) });',
+        why: 'asks placeFocus to put the focus where the place\'s fields answer (HubPlace.focus), the button it was on gone (the board\'s gone)',
     },
     {
         file: 'modals/hub/RowPlace.ts',
@@ -83,8 +83,8 @@ const PLACES: Array<{ file: string; line: string; why: string }> = [
     // A part drawn again, or the typing going on to the next field: the keyboard is up, and a wait would close it.
     {
         file: 'modals/form/FormIssue.ts',
-        line: 'if (action.focused) button.focus();',
-        why: 'an issue\'s button drawn again as the issues are, the focus on the one drawn before it: kept where it was, on a button, which raises no keyboard',
+        line: 'if (to) to.focus();',
+        why: 'an issue\'s button drawn again as the issues are, the focus on the one of the same key drawn before it, or, that one gone, on the first after it drawn still: kept on a button, which raises no keyboard',
     },
     {
         file: 'modals/hub/fields/TagsFieldGroup.ts',
@@ -149,6 +149,11 @@ const PLACES: Array<{ file: string; line: string; why: string }> = [
         file: 'views/sharedUI/TabStrip.ts',
         line: 'this.tabs.get(id)?.button.focus();',
         why: 'a tab gone to by the arrow keys, chosen with the focus by its caller (focusTab: the hub form\'s basic tab, for a place with no field), or chosen while the focus was in the pane it hides: its button takes the focus, which raises no keyboard',
+    },
+    {
+        file: 'views/board/BoardColumnsModal.ts',
+        line: 'if (focusKey) (body.querySelector<HTMLElement>(`[data-focus-key="${CSS.escape(focusKey)}"]`) ?? this.overlay.getPanel())?.focus({ preventScroll: true });',
+        why: 'the column settings\' rows drawn anew: the checkbox or the eye the focus was on takes it again, or the panel when its row is gone, neither of which raises a keyboard',
     },
     {
         file: 'views/sharedUI/NativePicker.ts',

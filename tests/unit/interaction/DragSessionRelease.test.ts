@@ -4,8 +4,6 @@ import { DragHandler } from '../../../src/interaction/drag/DragHandler';
 import type { DragContext, DragStrategy } from '../../../src/interaction/drag/DragStrategy';
 import type { Operations } from '../../../src/services/operations/Operations';
 import type { IndexReads } from '../../../src/services/core/TaskIndex';
-import type { PluginContext } from '../../../src/PluginContext';
-import type { SelectionController } from '../../../src/interaction/selection/SelectionController';
 import type { Task } from '../../../src/types';
 
 /**
@@ -28,11 +26,11 @@ describe('a drag that ends', () => {
             onMove: () => { },
             onUp: async () => { calls.push('commit'); },
             onCancel: () => { },
-        } as unknown as DragStrategy;
+        } as unknown as DragStrategy<DragContext>;
         // A window whose frames never come: nothing may wait for one.
         const view = { requestAnimationFrame: () => 1 };
         const container = { style: { touchAction: '' }, nodeType: 1, ownerDocument: { defaultView: view } } as unknown as HTMLElement;
-        const session = new DragSession({} as unknown as DragContext, container, ports, ports);
+        const session = new DragSession({ container, index: ports, operations: ports } as unknown as DragContext);
         const task = { id: 't', file: 'note.md' } as Task;
 
         session.start(strategy, {} as PointerEvent, task, {} as HTMLElement);
@@ -65,24 +63,21 @@ describe('a drag that ends without a commit', () => {
             onMove: () => { },
             onUp,
             onCancel: () => { calls.push('cancel'); },
-        } as unknown as DragStrategy;
+        } as unknown as DragStrategy<DragContext>;
         const doc = new EventTarget();
         const container = Object.assign(new EventTarget(), {
             style: { touchAction: '' },
             ownerDocument: doc,
         }) as unknown as HTMLElement;
-        const context = {} as unknown as DragContext;
+        const context = { container, index: ports, operations: ports } as unknown as DragContext;
         const task = { id: 't', file: 'note.md' } as Task;
-        return { calls, ports, strategy, container, context, task };
+        return { calls, strategy, context, task };
     }
 
     it('lets go of its file when its view is closed mid-drag', () => {
-        const { calls, ports, strategy, container, task } = rig(async () => { });
-        const handler = new DragHandler(
-            container, ports, { getIndex: () => ports } as unknown as PluginContext,
-            {} as SelectionController, () => { }, () => '', () => '', () => 1,
-        );
-        const session = (handler as unknown as { session: DragSession }).session;
+        const { calls, strategy, context, task } = rig(async () => { });
+        const handler = new DragHandler(context, () => ({ handle: () => { } }));
+        const session = (handler as unknown as { session: DragSession<DragContext> }).session;
         session.start(strategy, {} as PointerEvent, task, {} as HTMLElement);
 
         handler.destroy();
@@ -92,9 +87,9 @@ describe('a drag that ends without a commit', () => {
     });
 
     it('lets go of its file when its commit throws', async () => {
-        const { calls, ports, strategy, container, context, task } =
+        const { calls, strategy, context, task } =
             rig(async () => { throw new Error('commit failed'); });
-        const session = new DragSession(context, container, ports, ports);
+        const session = new DragSession(context);
         session.start(strategy, {} as PointerEvent, task, {} as HTMLElement);
 
         await expect(session.handleUp({} as PointerEvent)).rejects.toThrow('commit failed');

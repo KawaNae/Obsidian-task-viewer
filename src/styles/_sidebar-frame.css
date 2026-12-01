@@ -35,7 +35,7 @@
     flex: 1;
 }
 
-/* Icon button base, shared by the sort, filter, and more buttons */
+/* Icon button base, shared by the create, sort, filter, and more buttons */
 .tv-sidebar__panel .sidebar-frame__header-btn {
     width: 22px;
     height: 22px;

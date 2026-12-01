@@ -4,6 +4,7 @@ import { getEffectiveTags, getEffectiveProperties } from '../../services/data/Ef
 import { PropertyKey } from '../../services/parsing/utils/PropertyKey';
 import { PropertyValues } from '../../services/parsing/utils/PropertyValues';
 import { t } from '../../i18n';
+import { statusName } from '../../constants/statusOptions';
 
 /**
  * What a card's top right says, and nothing else: one place makes it, for
@@ -13,8 +14,9 @@ import { t } from '../../i18n';
  * or of an hour) is not written, so it is not shown.
  *
  * A config (`TopRightConfig`) names the fields and how they are joined. A
- * saved list sets its own; Timeline, Calendar and Schedule show the one
- * config `TIME_TOP_RIGHT` (the stated times, `10:00>11:00`).
+ * saved list sets its own; a board that names its values shows its field's
+ * (`boardTopRight`); Timeline, Calendar and Schedule show the one config
+ * `TIME_TOP_RIGHT` (the stated times, `10:00>11:00`).
  */
 
 /**
@@ -99,6 +101,8 @@ const FIELD_MAP: Record<string, FieldExtractor> = {
         const tags = getEffectiveTags(task);
         return seg(tags.length > 0 ? tags.map(tag => `#${tag}`).join(' ') : null);
     },
+
+    status:         (task, settings) => seg(statusName(task.statusChar, settings.statusDefinitions)),
 };
 
 /** The pieces of one field; none when the task has no value for it. */

@@ -10,7 +10,7 @@ import type { SendViewState } from '../../../src/modals/noteops/SendDialog';
 import { RowDraft } from '../../../src/services/data/RowDraft';
 import { TaskUpdateBuilder } from '../../../src/modals/form/TaskUpdateBuilder';
 import { MovePlace } from '../helpers/movePlace';
-import { MovePlans, type MovePlan } from '../../../src/modals/hub/MovePlan';
+import { MovePlans } from '../../../src/modals/hub/MovePlan';
 
 /**
  * The hub moving a row (`RowMove`) over a vault: the draft is a real
@@ -560,8 +560,7 @@ describe('the plan of the move, as a field changes the draft', () => {
         const m = await open(['# Tasks', '- tv-color:: red', '- [ ] Row', '# Done', ''], 'here');
         m.place.change({ ...m.move.initial, heading: 'Done' });
         await settle();
-        const inner = m.move as unknown as { plan: MovePlan; draft: RowDraft };
-        const color = () => MovePlans.shown(inner.plan, inner.draft.byLine()).rows.find(row => row.key === 'color');
+        const color = () => m.move.rows().rows.find(row => row.key === 'color');
         expect(m.move.put({ color: 'green' })).toBe(true);
         expect(color()).toMatchObject({ choice: 'current', current: { kind: 'value', value: 'green' } });
         expect(m.move.put({ color: '' })).toBe(true);

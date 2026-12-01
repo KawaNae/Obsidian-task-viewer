@@ -39,7 +39,7 @@ function sidebarPrelude(name: string): string {
         ${PRELUDE}
         const el = V(${JSON.stringify(name)}).contentEl;
         const shown = () => !el.querySelector('.tv-sidebar__panel').classList.contains('tv-sidebar__panel--hidden');
-        const sidebar = () => ({ shown: shown(), saved: V(${JSON.stringify(name)}).getState().showSidebar ?? true, over: !!el.querySelector('.tv-sidebar--mobile') });
+        const sidebar = () => ({ shown: shown(), saved: V(${JSON.stringify(name)}).getState().showSidebar ?? true, over: !!el.querySelector('.tv-sidebar--over') });
         /** Give the content the width \`w\` and open the sidebar with the toggle, as the user does. */
         const openAt = async (w) => {
             el.style.width = w + 'px';
@@ -197,7 +197,8 @@ describe.each([
             }
         })()`);
         expect(r).toEqual({
-            behind: { shown: true, saved: true, over: true },
+            // A tab behind another has no width, so its panel lies beside its view, as showSidebar says.
+            behind: { shown: true, saved: true, over: false },
             // Held over the view, the back was let go of as the tab was hidden: it goes on to what is under it.
             backsUnderBehind: 1,
             shownAgain: { shown: false, saved: true, over: true },

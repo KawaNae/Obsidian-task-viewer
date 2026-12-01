@@ -80,7 +80,8 @@ function compileItem(node: FilterItem): FilterExpr {
     return { kind: node.logic === 'or' ? 'any' : 'all', items: node.filters.map(compileItem) };
 }
 
-function compileCondition(c: FilterCondition): FilterExpr {
+/** Compile one condition of a filter: what a group of it asks of it (`FilterUnmet` asks it of each). */
+export function compileCondition(c: FilterCondition): FilterExpr {
     if (isUnfinished(c)) return ALWAYS;
     const { atom, negated } = positiveOf(c);
     // A task with no span is matched by no period row, a negative one too.

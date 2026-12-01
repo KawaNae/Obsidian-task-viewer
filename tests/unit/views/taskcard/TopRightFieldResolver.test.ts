@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
     composeTopRight,
+    KNOWN_FIELDS,
     resolveTopRightField,
     TIME_TOP_RIGHT,
     topRightText,
@@ -146,6 +147,21 @@ describe('a split task', () => {
             expect(field(s, 'start')).toBe('2026-10-01');
             expect(field(s, 'end')).toBe('2026-10-06');
         }
+    });
+});
+
+describe('the status field', () => {
+    it("is the status's label in the settings", () => {
+        expect(field(shown(makeTask({ statusChar: '/' })), 'status')).toBe('Doing');
+        expect(field(shown(makeTask({ statusChar: ' ' })), 'status')).toBe('Todo');
+    });
+
+    it('is the character in brackets when the settings name it no more', () => {
+        expect(field(shown(makeTask({ statusChar: '~' })), 'status')).toBe('[~]');
+    });
+
+    it('is offered by the top-right editor', () => {
+        expect(KNOWN_FIELDS).toContain('status');
     });
 });
 

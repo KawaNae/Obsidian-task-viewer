@@ -2,26 +2,31 @@
  * KanbanSchema — declarative persistence schema for Kanban view.
  *
  * Kanban has no astronomy overlay (no time axis) so astronomyDisplay is not
- * a field. Its lists are the cells of a 2D `grid` (PinnedListDefinition[][]),
- * where Timeline and Calendar hold theirs as frames of a sidebar
- * (`sidebar`).
+ * a field. Its board (`board`) is absent until a column is changed: the
+ * view then draws the one the settings make (`resolveBoard`). Its saved
+ * lists are the list frames of its sidebar, as Timeline's and Calendar's
+ * are: the board is no list.
  */
 
 import { F, T } from '../../services/viewConfig/FieldCodecs';
 import { ViewConfigCodec } from '../../services/viewConfig/ViewConfigCodec';
 import type { ViewSchema } from '../../services/viewConfig/ViewConfigSchema';
 import type { FilterState } from '../../services/filter/FilterTypes';
-import type { PinnedListDefinition } from '../../types';
+import { listFramesOf, type BoardConfig, type SidebarFrame } from '../../types';
 
 export interface KanbanConfig {
     customName?: string;
     filterState?: FilterState;
     maskMode?: boolean;
-    grid?: PinnedListDefinition[][];
+    board?: BoardConfig;
+    showSidebar?: boolean;
+    /** The frames of the sidebar, in the order they are stacked. */
+    sidebar?: SidebarFrame[];
 }
 
 export interface KanbanTransient {
-    gridCollapsed?: Record<string, boolean>;
+    /** Which frames of the sidebar are collapsed, by frame id. */
+    sidebarCollapsed?: Record<string, boolean>;
 }
 
 /** The view's state: its config and transient fields as one value (`ViewStore`). */
@@ -31,18 +36,20 @@ export const KanbanSchema: ViewSchema<KanbanConfig, KanbanTransient> = {
     viewType: 'kanban-view',
     shortName: 'kanban',
     defaults: {
+        showSidebar: true,
         maskMode: false,
     },
     config: {
         customName:  F.optionalString('customName'),
         filterState: F.filter('filterState', { legacyKeys: ['filter'] }),
         maskMode:    F.boolean('maskMode'),
-        grid:        F.grid('grid'),
+        board:       F.board('board'),
+        showSidebar: F.boolean('showSidebar'),
+        sidebar:     F.sidebarFrames('sidebar'),
     },
-    // Row by row, left to right: the order the board is read in.
-    listsOf: (config) => (config.grid ?? []).flat(),
+    listsOf: (config) => listFramesOf(config.sidebar ?? []),
     transient: {
-        gridCollapsed: T.collapsedKeys('gridCollapsed'),
+        sidebarCollapsed: T.collapsedKeys('sidebarCollapsed'),
     },
 };
 

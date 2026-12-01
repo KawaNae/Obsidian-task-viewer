@@ -1,5 +1,5 @@
 /**
- * The pinned lists of Timeline's and Calendar's sidebar, in the running Dev
+ * The pinned lists of the sidebar of Timeline, Calendar and Kanban, in the running Dev
  * vault, driven as the user clicks them: the add button's Add List, each list's
  * header (collapse), its sort, filter and ⋯ buttons, the menus and popovers
  * they open, and Show more. What a list shows is read from its DOM, what the
@@ -132,7 +132,7 @@ interface PanelReading {
     framesLeft: number;
     framesBottom: number;
     lastFrame: { id: string | null; bottom: number } | null;
-    button: { label: string; left: number; top: number };
+    button: { label: string; icon: string[]; left: number; top: number };
 }
 
 /** What the sidebar's panel of the view `name` holds, in order, and where the add button stands. */
@@ -153,7 +153,7 @@ function panel(name: string): PanelReading {
             framesBottom: frames.getBoundingClientRect().bottom,
             lastFrame: last && !last.classList.contains('tv-sidebar__frames--empty')
                 ? { id: last.dataset.listId ?? last.dataset.frameId ?? null, bottom: last.getBoundingClientRect().bottom } : null,
-            button: { label: button.textContent, left: button.getBoundingClientRect().left, top: button.getBoundingClientRect().top },
+            button: { label: button.textContent, icon: [...(button.querySelector('svg')?.classList ?? [])], left: button.getBoundingClientRect().left, top: button.getBoundingClientRect().top },
         });
     })()`);
 }
@@ -170,6 +170,30 @@ function stateKeys(name: string): string[] {
 function isCollapsed(collapsed: Record<string, boolean>, id: string): boolean | undefined {
     const entry = Object.entries(collapsed).find(([k]) => k === id || k.endsWith(`::${id}`));
     return entry?.[1];
+}
+
+/**
+ * The state `type` is opened with, its sidebar lying beside the view, where
+ * the lists are seen and clicked: Kanban's board of one column, which the pane
+ * keeps beside the panel. A new board of three columns and the other column
+ * needs 1341px beside it, wider than the pane, and the panel would lie over
+ * the board, closed.
+ */
+function besideState(type: string, state: Record<string, unknown>): Record<string, unknown> {
+    if (type !== 'kanban-view') return state;
+    return { ...state, board: { field: { kind: 'status' }, columns: [{ value: ' ' }], other: { hidden: true }, showValueName: false } };
+}
+
+/** Whether the sidebar's panel of the view `name` lies over the view, and whether it is hidden. */
+function panelPlace(name: string): { over: boolean; hidden: boolean } {
+    return ev(`(() => {
+        ${PRELUDE}
+        const el = V(${JSON.stringify(name)}).contentEl;
+        return JSON.stringify({
+            over: el.querySelector('.tv-sidebar').classList.contains('tv-sidebar--over'),
+            hidden: el.querySelector('.tv-sidebar__panel').classList.contains('tv-sidebar__panel--hidden'),
+        });
+    })()`);
 }
 
 const TAG_A = { property: 'tag', operator: 'includes', value: ['tvpla'] };
@@ -193,11 +217,16 @@ afterAll(() => teardown.run());
 describe.each([
     ['Timeline', 'timeline-view', 'pl-tl'],
     ['Calendar', 'calendar-view', 'pl-cal'],
+    ['Kanban', 'kanban-view', 'pl-kb'],
 ])("%s's pinned lists", (_label, type, name) => {
     let alpha: string;
 
     beforeAll(() => {
-        openView(name, type, { showSidebar: true, sidebar: [] });
+        openView(name, type, besideState(type, { showSidebar: true, sidebar: [] }));
+    });
+
+    it('lies beside the view, open', () => {
+        expect(panelPlace(name)).toEqual({ over: false, hidden: false });
     });
 
     it('says that nothing is added yet while it holds nothing, with no header row above, and its add button after that, at the frames\' left', () => {
@@ -206,7 +235,8 @@ describe.each([
         expect(r.panel).toEqual(['tv-sidebar__panel-body']);
         expect(r.body).toEqual(['tv-sidebar__frames', 'tv-sidebar__panel-add-btn']);
         expect(r.frames).toEqual(['tv-sidebar__frames--empty']);
-        expect(r.button.label).toBe(tr('sidebar.add'));
+        expect(r.button.label).toBe(tr('sidebar.addListOrSection'));
+        expect(r.button.icon).toContain('lucide-list-end');
         expect(r.button.top).toBeGreaterThanOrEqual(r.framesBottom);
         expect(r.button.left).toBeCloseTo(r.framesLeft, 0);
     });
@@ -637,6 +667,7 @@ describe.each([
 describe.each([
     ['Timeline', 'timeline-view', 'pl-tl-ev'],
     ['Calendar', 'calendar-view', 'pl-cal-ev'],
+    ['Kanban', 'kanban-view', 'pl-kb-ev'],
 ])("%s's pinned lists, told of saved settings and a new day", (_label, type, name) => {
     /** Read the lists' counts and cards, run `body` in the plugin (`P`), and read them again once drawn; `undo` runs after, whatever happens. */
     function around(body: string, undo: string): { before: Section[]; after: Section[] } {
@@ -660,7 +691,8 @@ describe.each([
 
     it('shows a page of the size the saved settings give', () => {
         const list = { id: 'ev-page', name: 'Page', filterState: { logic: 'and', filters: [TOP_LEVEL, TAG_A] }, applyViewFilter: false };
-        openView(name, type, { showSidebar: true, sidebar: [list] });
+        openView(name, type, besideState(type, { showSidebar: true, sidebar: [list] }));
+        expect(panelPlace(name)).toEqual({ over: false, hidden: false });
 
         const r = around(`
             P.settings.pinnedListPageSize = 3;
@@ -708,7 +740,8 @@ describe.each([
             ] },
             applyViewFilter: false,
         };
-        openView(name, type, { showSidebar: true, sidebar: [list] });
+        openView(name, type, besideState(type, { showSidebar: true, sidebar: [list] }));
+        expect(panelPlace(name)).toEqual({ over: false, hidden: false });
 
         const r = around(`
             P.settings.startHour = ${rolledHour};

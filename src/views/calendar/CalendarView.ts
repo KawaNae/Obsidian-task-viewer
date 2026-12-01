@@ -14,10 +14,11 @@ import type { Operations } from '../../services/operations/Operations';
 import { dailyNotes } from '../../utils/PeriodicNotes';
 import { periodicNoteLink, type PeriodicLinkContext } from '../sharedUI/PeriodicNoteLink';
 import { renderWeekNumberCell } from './WeekNumberCell';
-import { MOBILE_BREAKPOINT_PX } from '../../constants/layout';
 import { getColumnOffset, getGridColumnForDay } from './CalendarDateUtils';
 import { gridAt, gridFollowingToday, gridRange, gridShifted, referenceMonth } from './CalendarGrid';
 import { DragHandler } from '../../interaction/drag/DragHandler';
+import { DateDragRouter } from '../../interaction/drag/DateDragRouter';
+import type { DateDragContext } from '../../interaction/drag/DragStrategy';
 import type { PluginContext } from '../../PluginContext';
 import type { TimerHost } from '../../timer/TimerWidget';
 import { CalendarToolbar } from './CalendarToolbar';
@@ -54,7 +55,7 @@ export class CalendarView extends TaskViewerView<CalendarConfig, CalendarTransie
     private readonly linkInteractionManager: TaskLinkInteractionManager;
 
     private menuHandler: MenuHandler;
-    private dragHandler: DragHandler | null = null;
+    private dragHandler: DragHandler<DateDragContext> | null = null;
     private handleManager: HandleManager | null = null;
     private selectionController: SelectionController | null = null;
     /** The sidebar, built by the base as the view opens; its frames draw themselves. */
@@ -116,7 +117,6 @@ export class CalendarView extends TaskViewerView<CalendarConfig, CalendarTransie
             subscribe: (listener) => this.store.subscribe(listener),
             write: (patch) => this.update(patch, { draw: false }),
         }, {
-            mobileBreakpointPx: MOBILE_BREAKPOINT_PX,
             syncToggleButton: () => this.toolbar?.syncSidebarToggleState(),
         });
     }
@@ -152,21 +152,22 @@ export class CalendarView extends TaskViewerView<CalendarConfig, CalendarTransie
             getStartHour: () => this.plugin.settings.startHour,
         });
         this.selectionController = new SelectionController(this.handleManager);
-        this.dragHandler = new DragHandler(
-            this.container,
-            this.operations,
-            this.plugin,
-            this.selectionController,
-            (taskId: string) => {
+        const dragContext: DateDragContext = {
+            container: this.container,
+            index: this.index,
+            operations: this.operations,
+            plugin: this.plugin,
+            onTaskClick: (taskId: string) => {
                 // Store base task id so split segments all share one selection and
                 // the selection survives a drag-move that regenerates segment ids.
                 const baseId = parseSegmentId(taskId)?.baseId ?? taskId;
                 this.handleManager?.selectTask(baseId);
             },
-            () => this.gridRange().start,
-            () => this.gridRange().end,
-            () => this.plugin.settings.zoomLevel
-        );
+            getViewStartDate: () => this.gridRange().start,
+            getViewEndDate: () => this.gridRange().end,
+            getZoomLevel: () => this.plugin.settings.zoomLevel,
+        };
+        this.dragHandler = new DragHandler(dragContext, (session) => new DateDragRouter(dragContext, session));
 
         this.selectionController.attachBackgroundClick(this.container);
 

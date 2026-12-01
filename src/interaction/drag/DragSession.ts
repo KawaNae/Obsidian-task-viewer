@@ -1,25 +1,24 @@
 import type { Task } from '../../types';
-import type { Operations } from '../../services/operations/Operations';
-import type { IndexReads } from '../../services/core/TaskIndex';
 import type { DragContext, DragStrategy } from './DragStrategy';
 import { logDebug, logError } from '../../log/log';
 
 /**
  * 1 回の drag (pointerdown → pointerup) の lifecycle を保持する。
  *
- * `DragRouter` が pointerdown を解析して `start()` で Strategy を起動、その後
- * `DragHandler` が pointermove / pointerup を `handleMove` / `handleUp` に
- * dispatch する。このクラス自体は listener を持たない（listener bind は
- * `DragHandler` の責務）。
+ * 面の router（`PointerRouter`）が pointerdown を解析して `start()` で
+ * Strategy を起動、その後 `DragHandler` が pointermove / pointerup を
+ * `handleMove` / `handleUp` に dispatch する。このクラス自体は listener を
+ * 持たない（listener bind は `DragHandler` の責務）。
  *
- * commit (operations.updateTask) 自体は Strategy 内の `commitPlan` で完結
- * するため、Session の責務は「掴んだ行がディスクのとおりかを問う
- * （operations.confirmTask）」「索引へのドラッグの保留と、終わりの描画
+ * context は面ごとの型 `C` のまま Strategy に渡すだけで、中を読むのは
+ * 共通の欄（`DragContext`）だけ。commit (operations.updateTask) 自体は
+ * Strategy の中で完結するため、Session の責務は「掴んだ行がディスクのとおりか
+ * を問う（operations.confirmTask）」「索引へのドラッグの保留と、終わりの描画
  * （index.setDraggingFile / notifyImmediate。書き込みでないので操作を通さない）」
  * 「touchAction の一時 lock」だけ。
  */
-export class DragSession {
-    private currentStrategy: DragStrategy | null = null;
+export class DragSession<C extends DragContext> {
+    private currentStrategy: DragStrategy<C> | null = null;
     private currentDragTaskId: string | null = null;
     /** True while handleUp is executing (async). Prevents lostpointercapture
      *  from cancelling a commit that is already in progress. The window opens
@@ -34,12 +33,7 @@ export class DragSession {
      */
     private confirmed: Promise<boolean> | null = null;
 
-    constructor(
-        private readonly context: DragContext,
-        private readonly container: HTMLElement,
-        private readonly operations: Pick<Operations, 'confirmTask'>,
-        private readonly index: Pick<IndexReads, 'setDraggingFile' | 'notifyImmediate'>,
-    ) {}
+    constructor(private readonly context: C) {}
 
     isActive(): boolean {
         return this.currentStrategy !== null;
@@ -54,12 +48,12 @@ export class DragSession {
      * （索引はノートを読み直し、利用者には通知が1回出ている）。確定を始めた
      * 後に来た答えは `handleUp` が受ける。
      */
-    start(strategy: DragStrategy, e: PointerEvent, task: Task, taskEl: HTMLElement): void {
+    start(strategy: DragStrategy<C>, e: PointerEvent, task: Task, taskEl: HTMLElement): void {
         logDebug(`[Drag:start] taskId=${task.id}`);
         this.currentStrategy = strategy;
         this.currentDragTaskId = task.id;
-        void this.index.setDraggingFile(task.file);
-        const confirmed = this.operations.confirmTask(task.id).catch((error: unknown) => {
+        void this.context.index.setDraggingFile(task.file);
+        const confirmed = this.context.operations.confirmTask(task.id).catch((error: unknown) => {
             logError(`[Drag:confirm] taskId=${task.id} failed: ${(error as Error)?.message ?? error}`);
             return false;
         });
@@ -69,7 +63,7 @@ export class DragSession {
             if (!fresh && this.confirmed === confirmed) this.cancel();
         });
         strategy.onDown(e, task, taskEl, this.context);
-        this.container.style.touchAction = 'none';
+        this.context.container.style.touchAction = 'none';
     }
 
     handleMove(e: PointerEvent): void {
@@ -80,7 +74,7 @@ export class DragSession {
     /**
      * pointerup の lifecycle を完了させる。
      *
-     * 1. Strategy の onUp を await（finish*Move/Resize 内部で commitPlan）
+     * 1. Strategy の onUp を await（落とした値の書き込みは Strategy の中で済む）
      * 2. draggingFile を解除する（`end`。onUp が投げても通る）。解除すると、
      *    ドラッグ中に保留したファイルの読み（確定の書き込みを含む）が索引に
      *    入る（`TaskIndex.setDraggingFile`）
@@ -115,7 +109,7 @@ export class DragSession {
             released = this.end();
         }
         await released;
-        this.index.notifyImmediate();
+        this.context.index.notifyImmediate();
     }
 
     /**
@@ -141,11 +135,11 @@ export class DragSession {
      * reading of it out, and every write to it refused.
      */
     private end(): Promise<void> {
-        const released = this.index.setDraggingFile(null);
+        const released = this.context.index.setDraggingFile(null);
         this.currentStrategy = null;
         this.currentDragTaskId = null;
         this.confirmed = null;
-        this.container.style.touchAction = '';
+        this.context.container.style.touchAction = '';
         return released;
     }
 }

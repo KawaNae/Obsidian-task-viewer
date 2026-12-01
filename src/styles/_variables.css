@@ -149,7 +149,8 @@
        document.body, whose stacking context is independent of the leaf,
        so cross-view drag visibility is unaffected by this value. */
     --z-task-card-drag-ghost: 210;
-    /* Drawer surfaces that live INSIDE a leaf (sidebar pinned-list panel).
+    /* Drawer surfaces that live INSIDE a leaf (the sidebar's panel, over
+       the view or beside it).
        Ladder [B], not [A]: the leaf is isolation:isolate, so the panel's only
        competitors are this plugin's own layers — it must clear the card band
        (<= 190) and the sticky header band (245-255). 260 puts it above both,
@@ -251,6 +252,13 @@ body {
     --tv-bg-card: var(--tv-bg-secondary);
     --tv-bg-task-handle: var(--tv-bg-primary);
     --tv-bg-task-handle-hover: var(--tv-bg-secondary);
+    /* A board card's strip: shades laid over the card's own colour, so they
+       darken whatever colour the card is. The shadow's black and its
+       strengths, which each theme sets, keep the shade faint on a light
+       card and visible on a dark one. */
+    --tv-task-strip-shade: var(--tv-shadow-light);
+    --tv-task-strip-shade-hover: var(--tv-shadow-strong);
+    --tv-task-strip-line: var(--tv-task-strip-shade);
 
     --tv-bg-widget: var(--tv-bg-primary);
     --tv-bg-widget-header: var(--tv-bg-primary);

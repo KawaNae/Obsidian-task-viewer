@@ -1,13 +1,14 @@
 /**
- * Whether the sidebar of Timeline and Calendar is open, beside the view and
- * over it, in the running E2E vault. Beside the view (wide) it is the view's
- * `showSidebar`, written by the toggle alone. Over the view (narrow) it is a
- * value the sidebar holds and saves nowhere: the toggle, the backdrop and the
- * back open and close it there and leave `showSidebar` as it was, and each
- * time the view is shown narrow (narrowed, opened anew, or its tab shown
- * again) the sidebar starts closed.
+ * Whether the sidebar of Timeline, Calendar and Kanban is open, beside the view and
+ * over it, in the running E2E vault. Beside the view it is the view's
+ * `showSidebar`, written by the toggle alone. Over the view it is a value the
+ * sidebar holds and saves nowhere: the toggle, the backdrop and the back open
+ * and close it there and leave `showSidebar` as it was, and each time the
+ * panel comes to lie over the view (the view narrowed, opened anew, or its
+ * tab shown again) the sidebar starts closed.
  *
- * The width is set on the view's own content (its leaf is the test's, so no
+ * Here the width alone moves the panel: it lies over each view at NARROW,
+ * beside each at WIDE. The width is set on the view's own content (its leaf is the test's, so no
  * pane of the vault is resized), as the user's pane would be.
  *
  * Prerequisites:
@@ -20,7 +21,11 @@ import { describe, it, expect, afterEach } from 'vitest';
 import { closeViews, copyUri, ev, openView, PRELUDE } from '../helpers/view-helper';
 
 const NARROW = 500;
-const WIDE = 1000;
+/**
+ * Wide enough that the sidebar lies beside each view: Kanban's new board,
+ * three columns and the other column, needs 1040px beside the panel's 301.
+ */
+const WIDE = 1400;
 
 afterEach(async () => {
     await closeViews();
@@ -37,7 +42,7 @@ function sidebarPrelude(name: string): string {
             shown: shown(),
             button: el().querySelector('.sidebar-toggle-button-icon').classList.contains('is-open'),
             saved: V(${JSON.stringify(name)}).getState().showSidebar ?? true,
-            over: !!el().querySelector('.tv-sidebar--mobile'),
+            over: !!el().querySelector('.tv-sidebar--over'),
         });
         const width = async (w) => { el().style.width = w + 'px'; await wait(200); };
         const toggle = async () => { el().querySelector('.sidebar-toggle-button-icon').click(); await wait(400); };
@@ -57,6 +62,7 @@ const look = (shown: boolean, saved: boolean, over: boolean): Sidebar => ({ show
 describe.each([
     ['Timeline', 'timeline-view'],
     ['Calendar', 'calendar-view'],
+    ['Kanban', 'kanban-view'],
 ])("%s's sidebar, beside the view and over it", (_label, type) => {
     const name = `open-state-${type}`;
 

@@ -32,9 +32,9 @@ function dragRig(answers: Promise<boolean>[]) {
         onMove: () => { },
         onUp: async () => { calls.push('commit'); },
         onCancel: () => { calls.push('cancel'); },
-    } as unknown as DragStrategy;
+    } as unknown as DragStrategy<DragContext>;
     const container = { style: { touchAction: '' } } as unknown as HTMLElement;
-    const session = new DragSession({} as unknown as DragContext, container, ports, ports);
+    const session = new DragSession({ container, index: ports, operations: ports } as unknown as DragContext);
     const task = { id: 't', file: 'note.md' } as Task;
     return { calls, ports, strategy, session, task };
 }

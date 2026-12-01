@@ -14,8 +14,8 @@ import { openLiveVault, type VaultSession } from '../helpers/vaultSession';
  * list=…`): both ask `PinnedListQuery`, leave out the tasks with a
  * validation error, and sort by the list's own order when the call names no
  * `sort`, as the UI does. Checked for a list with the view filter applied
- * and without, with an order and without, a template with a view filter and
- * without, and Kanban's grid.
+ * and without, with an order and without, and a template with a view filter
+ * and without.
  */
 
 const templates = new Map<string, ViewTemplate>();
@@ -63,7 +63,7 @@ const LISTS = [
     list('everything-by-content', createEmptyFilterState(), true, byContentDesc),
 ];
 
-/** The lists as Timeline and Calendar hold them: the frames of their sidebar. Kanban's cells are the lists themselves. */
+/** The lists as Timeline and Calendar hold them: the frames of their sidebar. */
 const FRAMES: SidebarFrame[] = LISTS.map(listFrame);
 
 async function open() {
@@ -94,17 +94,15 @@ function saveTemplate(path: string, viewType: string, config: Record<string, unk
  * The ids a view shows for the list called `name` of the template at
  * `path`: the view reads the template through its codec, holds its view
  * filter in its filter menu (empty when the template has none), and draws
- * the list from `PinnedListQuery.resolve`, as `PinnedListRenderer` and
- * Kanban's cells do.
+ * the list from `PinnedListQuery.resolve`, as `TaskListSections` does.
  */
 function shownByView(read: TaskReadService, path: string, name: string): string[] {
     const template = templates.get(path)!;
     const config = codecFor(resolveViewTypeFromShortName(template.viewType)!)!.parseConfig(template.config) as {
         filterState?: FilterState;
         sidebar?: SidebarFrame[];
-        grid?: PinnedListDefinition[][];
     };
-    const lists: PinnedListDefinition[] = config.grid ? config.grid.flat() : listFramesOf(config.sidebar ?? []);
+    const lists: PinnedListDefinition[] = listFramesOf(config.sidebar ?? []);
     const listDef = lists.find(l => l.name === name)!;
     const query = PinnedListQuery.resolve(listDef, config.filterState ?? createEmptyFilterState());
     return read.getFilteredTasks(query.filter, query.sort).map(t => t.id);
@@ -123,7 +121,6 @@ function invalidIds(read: TaskReadService): Set<string> {
 const CASES: { title: string; viewType: string; config: Record<string, unknown> }[] = [
     { title: 'Timeline, with a view filter', viewType: 'timeline', config: { filterState: tagIs('work'), sidebar: FRAMES } },
     { title: 'Calendar, without a view filter', viewType: 'calendar', config: { sidebar: FRAMES } },
-    { title: 'Kanban\'s grid, with a view filter', viewType: 'kanban', config: { filterState: tagIs('work'), grid: [LISTS.slice(0, 2), LISTS.slice(2)] } },
 ];
 
 describe('a pinned list shows the same tasks in its view as the API lists for it', () => {

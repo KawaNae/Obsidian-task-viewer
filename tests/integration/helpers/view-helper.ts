@@ -81,7 +81,7 @@ export const PRELUDE = `
     };
     const key = (el, k) => el.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }));
 
-    // A list section (a pinned list, a Kanban cell), its classes named in C:
+    // A list section (a pinned list), its classes named in C:
     // { root, header, name, nameInput, count, body, collapsed }.
     const headerBtn = (C, sec, icon) => {
         const b = sec.querySelector('.' + C.header + ' button:has(svg.lucide-' + icon + ')');
@@ -272,7 +272,7 @@ export const VIEW_BODY: Record<string, string> = {
     'timeline-view': '.timeline-grid',
     'calendar-view': '.cal-grid',
     'schedule-view': '.schedule-view__body-scroll',
-    'kanban-view': '.kanban-view__grid-host',
+    'kanban-view': '.kanban-board',
     'mini-calendar-view': '.cal-grid--mini',
 };
 

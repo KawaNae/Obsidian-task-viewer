@@ -1,6 +1,9 @@
-import type { App } from 'obsidian';
+import type { App, Menu } from 'obsidian';
 import { t } from '../../i18n';
-import { type Task } from '../../types';
+import { type StatusDefinition, type Task } from '../../types';
+import { addStatusItems, getStatusLabel } from '../../constants/statusOptions';
+import type { FixWrite, UnmetFix } from '../../services/filter/FilterFix';
+import { PropertyValues } from '../../services/parsing/utils/PropertyValues';
 import type { PluginContext } from '../../PluginContext';
 import type { IndexReads } from '../../services/core/TaskIndex';
 import { DateFieldGroup } from './fields/DateFieldGroup';
@@ -331,7 +334,7 @@ export class TaskHubForm implements HubForm {
         // write and the line are offered while the host holds something not
         // written yet, as it says each time the row is drawn; the write reads
         // as it says then (`renderActions`).
-        const createLine = new CreateLine(this.deps.foot, (choice) => this.host.chooseMove('all', choice));
+        const createLine = new CreateLine(this.deps.foot, (choice) => this.host.chooseMove('all', choice), () => this.actions.focusAct());
         this.createLine = createLine;
         this.actions = new FormActions(this.deps.foot, {
             lead: (row: HTMLElement) => createLine.drawToggle(row),
@@ -703,6 +706,62 @@ export class TaskHubForm implements HubForm {
         this.createLine.say('place', issues);
     }
 
+    sayFilter(issues: readonly FormIssue<never>[]): void {
+        this.createLine.say('filter', issues);
+    }
+
+    /**
+     * Meet a condition as `fix` says, through the fields as a user would
+     * (`HubForm.meet`): one value written by its field's own write, the same
+     * a pick or a menu of the field makes; of more, a menu under `anchor`
+     * to choose one from, the statuses drawn as the status field's menu
+     * draws them; a field a value is typed in focused, its tab chosen first.
+     */
+    meet(fix: UnmetFix, anchor: HTMLElement): void {
+        if (this.reach !== null) return;
+        switch (fix.kind) {
+            case 'none':
+                return;
+            case 'focus':
+                this.focusField(fix.field === 'note' ? 'place' : fix.field);
+                return;
+            case 'write': {
+                const [one, ...more] = fix.writes;
+                if (more.length === 0) {
+                    this.writeFix(one);
+                    return;
+                }
+                this.deps.plugin.menuPresenter.present(
+                    (menu) => this.fixItems(menu, fix.writes),
+                    { kind: 'belowRect', rect: anchor.getBoundingClientRect() },
+                );
+            }
+        }
+    }
+
+    /** The items of a menu choosing one of `writes`, each written as it is picked. */
+    private fixItems(menu: Menu, writes: readonly FixWrite[]): void {
+        const defs = this.deps.plugin.settings.statusDefinitions;
+        const statuses = writes.flatMap(w => (w.field === 'status' ? [w.value] : []));
+        addStatusItems(menu, defs.filter(def => statuses.includes(def.char)), this.host.task().statusChar, (char) => this.statusField.write(char));
+        for (const w of writes) {
+            if (w.field === 'status' && defs.some(def => def.char === w.value)) continue;
+            menu.addItem(item => item.setTitle(fixTitle(w, defs)).onClick(() => this.writeFix(w)));
+        }
+    }
+
+    /** Write `w` by its field, as a user's change of it. */
+    private writeFix(w: FixWrite): void {
+        switch (w.field) {
+            case 'status': this.statusField.write(w.value); return;
+            case 'color': case 'linestyle': this.styleField.write(w.field, w.to); return;
+            case 'tags': this.tagsField.write(w.add, w.remove); return;
+            case 'start': case 'end': case 'due': this.dateGroup.write(w.field, w.to); return;
+            case 'property': this.propsField.write(w.key, w.to); return;
+            case 'note': this.place?.nameNote?.(w.path); return;
+        }
+    }
+
     showDraft(): void {
         this.renderActions();
     }
@@ -814,5 +873,17 @@ export class TaskHubForm implements HubForm {
         this.place?.dispose();
         this.place = null;
         this.moveRows.dispose();
+    }
+}
+
+/** What an item choosing `w` reads: the value written, as its field shows it. */
+function fixTitle(w: FixWrite, defs: readonly StatusDefinition[]): string {
+    switch (w.field) {
+        case 'status': return getStatusLabel(w.value, [...defs]);
+        case 'note': return w.path;
+        case 'tags': return w.add.map(tag => `#${tag}`).join(' ');
+        case 'property': return w.to.kind === 'value' ? PropertyValues.display(w.to.value) : '';
+        case 'start': case 'end': case 'due': return w.to.kind === 'value' ? [w.to.value.date, w.to.value.time ?? ''].join(' ').trim() : '';
+        case 'color': case 'linestyle': return w.to.kind === 'value' ? w.to.value : '';
     }
 }

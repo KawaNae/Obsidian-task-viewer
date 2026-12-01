@@ -1,8 +1,13 @@
 /* =============================================================================
    tv-sidebar — Shared layout for views with a right-side panel of frames.
    Single block with __main, __backdrop, __panel, __panel-{header,body,add-btn},
-   __frames elements and --mobile / --animate / __main--open /
+   __frames elements and --over / --animate / __main--open /
    __backdrop--visible / __panel--hidden / __frames--empty modifiers.
+   The panel's width and the line before it are ViewSidebar's, set on the
+   layout as it is built (--tv-sidebar-panel-width, --tv-sidebar-line-width):
+   ViewSidebar reads by them whether the view's main area keeps the width it
+   needs beside the panel, and lays the panel over the view (--over) where
+   it would not.
    ============================================================================= */
 
 /* 2-Column Layout Wrapper */
@@ -36,8 +41,8 @@
 }
 
 .tv-sidebar__main--open {
-    margin-right: 300px;
-    border-right: 1px solid var(--tv-border);
+    margin-right: var(--tv-sidebar-panel-width);
+    border-right: var(--tv-sidebar-line-width) solid var(--tv-border);
 }
 
 .tv-sidebar__panel {
@@ -45,13 +50,18 @@
     right: 0;
     top: 0;
     bottom: 0;
-    width: 300px;
+    width: var(--tv-sidebar-panel-width);
     border-left: 0;
     display: flex;
     flex-direction: column;
     background-color: var(--tv-bg-sidebar);
     overflow: hidden;
-    z-index: var(--z-base);
+    /* leaf 内の面なので梯子 [B]（--z-view-drawer）。--z-overlay は
+       body 直下用で 50 しかなく、カード帯（≤190）に突き抜けられる。
+       横に並ぶ間も同じ値にする。本体の幅（margin-right）とパネルの
+       位置（transform）は別々に動くので、開閉の途中で本体がパネルに
+       かかることがあり、そこでもパネルを本体のカードと見出しの上に置く */
+    z-index: var(--z-view-drawer);
 }
 
 .tv-sidebar__panel--hidden {
@@ -136,26 +146,24 @@
     font-size: 0.85em;
 }
 
-/* Mobile / narrow layout overrides */
-.tv-sidebar--mobile .tv-sidebar__main--open {
+/* The panel over the view: the main area keeps its width, the panel covers
+   its right, the backdrop the rest. */
+.tv-sidebar--over .tv-sidebar__main--open {
     margin-right: 0;
     border-right: 0;
 }
 
-.tv-sidebar--mobile .tv-sidebar__panel {
-    width: min(70%, 300px);
-    border-left: 1px solid var(--tv-border);
+.tv-sidebar--over .tv-sidebar__panel {
+    width: min(70%, var(--tv-sidebar-panel-width));
+    border-left: var(--tv-sidebar-line-width) solid var(--tv-border);
     box-shadow: -8px 0 24px var(--tv-shadow-medium);
-    /* leaf 内の面なので梯子 [B]（--z-view-drawer）。--z-overlay は
-       body 直下用で 50 しかなく、カード帯（≤190）に突き抜けられる */
-    z-index: var(--z-view-drawer);
 }
 
-.tv-sidebar--mobile .tv-sidebar__panel--hidden {
+.tv-sidebar--over .tv-sidebar__panel--hidden {
     box-shadow: none;
 }
 
-.tv-sidebar--mobile .tv-sidebar__backdrop--visible {
+.tv-sidebar--over .tv-sidebar__backdrop--visible {
     opacity: 1;
     pointer-events: auto;
 }

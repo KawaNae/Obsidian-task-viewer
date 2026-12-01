@@ -36,12 +36,13 @@ export class StatusField {
     private openMenu(): void {
         if (this.ctx.isShut()) return;
         this.ctx.plugin.menuPresenter.present(
-            (menu) => addStatusItems(menu, this.ctx.plugin.settings.statusDefinitions, this.ctx.task().statusChar, (char) => this.commit(char)),
+            (menu) => addStatusItems(menu, this.ctx.plugin.settings.statusDefinitions, this.ctx.task().statusChar, (char) => this.write(char)),
             { kind: 'belowRect', rect: this.pill.getBoundingClientRect() },
         );
     }
 
-    private commit(char: string): void {
+    /** Write the status `char`, as one picked from the menu: nothing while the form is shut. */
+    write(char: string): void {
         if (this.ctx.isShut()) return;
         void this.ctx.put(TaskUpdateBuilder.status(this.ctx.task(), char), 'form');
         // The value holds the status picked once it is put: the button shows it with no echo waited for.

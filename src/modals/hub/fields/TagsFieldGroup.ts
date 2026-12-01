@@ -151,6 +151,16 @@ export class TagsFieldGroup implements ClosingPart {
         this.ctx.rebuilt();
     }
 
+    /**
+     * Add `add` to the task's own tags and take `remove` out of them, as the
+     * add field and a chip's × do, the chips drawn at once. A tag of the
+     * name is the name's: taking it out here leaves it there.
+     */
+    write(add: readonly string[], remove: readonly string[]): void {
+        const out = new Set(remove.map(TagRule.key));
+        void this.commit([...this.ctx.task().tags.filter(tag => !out.has(TagRule.key(tag))), ...add]);
+    }
+
     private commit(tags: string[]): Written | Promise<Written> | undefined {
         if (this.ctx.isShut() || this.ctx.locked('tags')) return undefined;
         const write = this.ctx.put(TaskUpdateBuilder.tags(this.ctx.task(), tags), 'tags');

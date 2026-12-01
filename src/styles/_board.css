@@ -1,0 +1,217 @@
+/* ==========================================================================
+   Board — columns side by side, drawn by whichever view holds it. The board
+   scrolls across, each column's body scrolls down under its header. It
+   fills what its host leaves it in a column flex box. Its widths (a column
+   at its narrowest, the gap, the padding) are KanbanBoard's, set on the
+   board as it is drawn: the sidebar reads by them how wide the board needs
+   to be beside it.
+   ========================================================================== */
+
+.kanban-board {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    gap: var(--kanban-board-gap);
+    overflow-x: auto;
+    overflow-y: hidden;
+    padding: var(--kanban-board-padding);
+}
+
+.kanban-board__column {
+    flex: 1 0 var(--kanban-board-column-width);
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    border-radius: var(--radius-m);
+    background-color: var(--tv-bg-secondary);
+}
+
+/* The column a card dragged over it is dropped in, as Timeline marks a day's column */
+.kanban-board__column.drag-over {
+    outline: 2px dashed var(--tv-drop-outline);
+    outline-offset: -2px;
+    box-shadow: inset 0 0 10px var(--tv-drop-glow-light);
+}
+
+/* A phone shows columns of one width, the board scrolled across to the others. */
+body.is-phone .kanban-board__column {
+    flex: 0 0 var(--kanban-board-column-width);
+}
+
+.kanban-board__column-header {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 6px 8px;
+    border-bottom: 1px solid var(--tv-border);
+    user-select: none;
+    flex-shrink: 0;
+}
+
+.kanban-board__column-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 0.92em;
+    font-weight: 700;
+    color: var(--tv-text-muted);
+}
+
+.kanban-board__column-count {
+    flex-shrink: 0;
+    font-size: 0.82em;
+    color: var(--tv-text-muted);
+}
+
+.kanban-board__column-body {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 6px;
+    display: flex;
+    flex-direction: column;
+}
+
+/* Column header buttons */
+.kanban-board .kanban-board__column-btn {
+    width: 22px;
+    height: 22px;
+    transition:
+        background-color 120ms ease,
+        border-color 120ms ease,
+        color 120ms ease;
+}
+
+.kanban-board .kanban-board__column-btn svg {
+    width: 12px;
+    height: 12px;
+}
+
+.kanban-board .kanban-board__column-btn:hover {
+    border-color: var(--tv-border);
+}
+
+.kanban-board .kanban-board__column-btn:focus-visible {
+    outline: 2px solid rgba(var(--tv-accent-rgb), 0.35);
+    outline-offset: 1px;
+}
+
+/* A column with a sort of its own: accent color, as a list's sort button */
+.kanban-board .kanban-board__column-btn.is-sorted {
+    color: var(--tv-text-accent);
+}
+
+/* Task cards in a column, apart by their own margin as in a list: a gap
+   would stand between the last card and the bottom room's spacer too. */
+.kanban-board__column-body .task-card {
+    position: relative;
+    top: auto;
+    left: auto;
+    width: 100%;
+    height: auto;
+    min-height: auto;
+    transform: none;
+    flex-shrink: 0;
+    container-type: inline-size;
+}
+
+/* ==========================================================================
+   Column settings — a dialog of a board's columns (BoardColumnsModal): a row
+   per value, the other column under a rule, then whether a card names its
+   value. A row is its handle, its checkbox and name, and its eye.
+   ========================================================================== */
+
+.tv-overlay__panel--dialog.board-columns {
+    width: min(24em, calc(100vw - 32px));
+}
+
+.board-columns__row {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    align-items: center;
+    gap: 8px;
+    min-height: 32px;
+}
+
+.board-columns__label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+
+.board-columns__check {
+    flex-shrink: 0;
+    margin: 0;
+}
+
+.board-columns__name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* A hidden column's name fades, its eye struck through */
+.board-columns__row.is-hidden .board-columns__name {
+    color: var(--tv-text-faint);
+}
+
+/* The handle a column is dragged by; touch-action keeps a drag from scrolling */
+.board-columns__handle {
+    display: flex;
+    color: var(--tv-text-faint);
+    cursor: grab;
+    touch-action: none;
+}
+
+.board-columns__handle svg {
+    width: 14px;
+    height: 14px;
+}
+
+/* A value that is no column, and the other column, keep the room of a handle and a checkbox */
+.board-columns .is-placeholder {
+    visibility: hidden;
+}
+
+.board-columns__row.is-dragging {
+    opacity: 0.5;
+}
+
+.board-columns__row.is-drop-before {
+    box-shadow: 0 -2px 0 var(--tv-accent);
+}
+
+.board-columns__row.is-drop-after {
+    box-shadow: 0 2px 0 var(--tv-accent);
+}
+
+.board-columns__eye {
+    width: 28px;
+    height: 28px;
+}
+
+.board-columns__eye svg {
+    width: 14px;
+    height: 14px;
+}
+
+.board-columns__rule {
+    margin: 6px 0;
+}
+
+.board-columns__value-name {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 12px;
+}
+
+.board-columns__value-name input {
+    margin: 0;
+}

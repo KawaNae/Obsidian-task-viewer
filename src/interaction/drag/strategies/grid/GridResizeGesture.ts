@@ -1,5 +1,5 @@
 import { BaseDragStrategy } from '../BaseDragStrategy';
-import type { DragContext } from '../../DragStrategy';
+import type { DateDragContext } from '../../DragStrategy';
 import type { Task } from '../../../../types';
 import { type DisplayDateEdits, getOriginalTaskId } from '../../../../services/display/DisplayTaskConverter';
 import { dragBase, type DragPlan } from '../../DragPlan';
@@ -45,7 +45,7 @@ export class GridResizeGesture extends BaseDragStrategy {
      *  移して「旧位置で再表示されるフレーム」を作らないために保持する。 */
     private lastGhostPlans: GhostPlan[] = [];
 
-    onDown(e: PointerEvent, task: Task, el: HTMLElement, context: DragContext): void {
+    onDown(e: PointerEvent, task: Task, el: HTMLElement, context: DateDragContext): void {
         this.dragTask = task;
         this.dragEl = el;
         this.currentContext = context;
@@ -111,7 +111,7 @@ export class GridResizeGesture extends BaseDragStrategy {
         el.addClass('is-dragging');
     }
 
-    onMove(e: PointerEvent, context: DragContext): void {
+    onMove(e: PointerEvent, context: DateDragContext): void {
         if (!this.dragTask || !this.dragEl) return;
         this.currentContext = context;
         const deltaX = e.clientX - this.initialX;
@@ -121,7 +121,7 @@ export class GridResizeGesture extends BaseDragStrategy {
         this.processResize(e, context);
     }
 
-    async onUp(_e: PointerEvent, context: DragContext): Promise<void> {
+    async onUp(_e: PointerEvent, context: DateDragContext): Promise<void> {
         if (!this.dragTask || !this.dragEl) return;
         this.clearHighlight();
 
@@ -141,7 +141,7 @@ export class GridResizeGesture extends BaseDragStrategy {
      * Surface 差分は cross-week ghost preview (calendar 限定) のみで、commit に
      * 流れる targetDate と display gridColumn 更新は両 surface 共通の流れ。
      */
-    private processResize(e: PointerEvent, context: DragContext): void {
+    private processResize(e: PointerEvent, context: DateDragContext): void {
         if (!this.dragEl || !this.gridSurface) return;
         const target = this.gridSurface.locatePointer(e.clientX, e.clientY, {
             resizeDirection: this.resizeDirection,
@@ -197,7 +197,7 @@ export class GridResizeGesture extends BaseDragStrategy {
         }
     }
 
-    private async finishResize(context: DragContext): Promise<void> {
+    private async finishResize(context: DateDragContext): Promise<void> {
         if (!this.dragTask || !this.dragEl || !this.baseTask) {
             this.cleanup();
             return;

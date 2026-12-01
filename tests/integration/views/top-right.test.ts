@@ -1,9 +1,9 @@
 /**
  * What a card's top right says, in the running E2E vault: the dates the note
  * states, as written (the line's, and what its section gives it), never a
- * value the rules fill in. A pinned list and a Kanban cell show the fields
- * of their display label; Timeline, Calendar's cards of a day and Schedule
- * show the stated times (`10:00>11:00`).
+ * value the rules fill in. A pinned list shows the fields of its display
+ * label, its task's status among them; Timeline, Calendar's cards of a day
+ * and Schedule show the stated times (`10:00>11:00`).
  *
  * The tasks are in April 2027, in a note of the test's own; the views are
  * opened on that day. A card is found by the name its text starts with, and
@@ -22,7 +22,7 @@
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { deleteTestFile, writeIndexedTestFile } from '../helpers/test-file-manager';
-import { PRELUDE, SETTLE_MS, addDays, closeViews, ev, openView, setViewState } from '../helpers/view-helper';
+import { PRELUDE, SETTLE_MS, addDays, closeViews, ev, openView, readSettings, setViewState } from '../helpers/view-helper';
 import { waitForFileDeindexed } from '../helpers/waits';
 
 const FILE = 'test-int-top-right.md';
@@ -83,7 +83,7 @@ afterAll(async () => {
     await waitForFileDeindexed(FILE);
 });
 
-describe('a pinned list and a Kanban cell show the stated dates', () => {
+describe('a pinned list shows the stated dates', () => {
     it('shows no end the rules fill in, and the end a line writes', () => {
         openView('tr-pl', 'timeline-view', { date: DAY, showSidebar: true, sidebar: [list('tr-end', ['end'])] });
         const r = tops('tr-pl', true);
@@ -104,24 +104,13 @@ describe('a pinned list and a Kanban cell show the stated dates', () => {
         expect(r['tr-inherit']).toEqual(['06:00']);
     });
 
-    it('shows the same in a Kanban cell', () => {
-        openView('tr-kb', 'kanban-view', { grid: [[list('tr-kb-end', ['end']), list('tr-kb-st', ['startTime'])]] });
-        const cells = ev<Array<Record<string, string | null>>>(`(async () => {
-            ${PRELUDE}
-            await wait(${SETTLE_MS});
-            const el = V('tr-kb').contentEl;
-            return JSON.stringify([...el.querySelectorAll('.kanban-view__cell')].map(cell => {
-                const out = {};
-                for (const card of cell.querySelectorAll('.task-card')) {
-                    const name = (card.querySelector('.task-card__content')?.textContent ?? '').match(/tr-[a-z0-9]+/)?.[0];
-                    if (name) out[name] = card.querySelector(':scope > .task-card__time')?.textContent ?? null;
-                }
-                return out;
-            }));
-        })()`);
-        expect(cells).toHaveLength(2);
-        expect(cells[0]).toMatchObject({ 'tr-allday': null, 'tr-at10': null, 'tr-range': AFTER_NEXT, 'tr-1011': '11:00' });
-        expect(cells[1]).toMatchObject({ 'tr-allday': null, 'tr-at10': '10:00', 'tr-inherit': '06:00' });
+    it("shows a task's status by its label in the settings when the display label names it", () => {
+        const { statusDefinitions } = readSettings(['statusDefinitions']) as { statusDefinitions: { char: string; label: string }[] };
+        const todo = statusDefinitions.find(d => d.char === ' ')?.label || '[ ]';
+        openView('tr-pl', 'timeline-view', { date: DAY, showSidebar: true, sidebar: [list('tr-status', ['status'])] });
+        const r = tops('tr-pl', true);
+        expect(r['tr-allday']).toEqual([todo]);
+        expect(r['tr-1011']).toEqual([todo]);
     });
 });
 
@@ -160,21 +149,22 @@ interface Fit {
 }
 
 /**
- * The top rights of the test's cards in `view`, with its content (or each of
- * its cards, where the view keeps a least width) narrowed to `width` (null
- * puts it back). A unit is seen whole when its box is inside
+ * The top rights of the test's cards in `view` (those `cards` selects), with
+ * its content (or each of those cards, where the view keeps a least width)
+ * narrowed to `width` (null puts it back). A unit is seen whole when its box is inside
  * the top right's, none when it is outside it (the second line), else part.
  */
-function fits(view: string, width: number | null, narrow: 'content' | 'cards' = 'content'): Fit[] {
+function fits(view: string, width: number | null, narrow: 'content' | 'cards' = 'content', cards = '.task-card'): Fit[] {
     const w = width === null ? "''" : `'${width}px'`;
     return ev<Fit[]>(`(async () => {
         ${PRELUDE}
         const el = V(${JSON.stringify(view)}).contentEl;
+        const cards = ${JSON.stringify(cards)};
         if (${JSON.stringify(narrow)} === 'content') el.style.width = ${w};
-        else for (const card of el.querySelectorAll('.task-card')) card.style.width = ${w};
+        else for (const card of el.querySelectorAll(cards)) card.style.width = ${w};
         await wait(${SETTLE_MS});
         const out = [];
-        for (const box of el.querySelectorAll('.task-card > .task-card__time')) {
+        for (const box of el.querySelectorAll(cards + ' > .task-card__time')) {
             const name = (box.parentElement.querySelector('.task-card__content')?.textContent ?? '').match(/tr-[a-z0-9]+/)?.[0];
             if (!name) continue;
             const b = box.getBoundingClientRect();
@@ -248,20 +238,21 @@ describe('the end shows whenever it fits, and never cut', () => {
         fits('tr-fit-sc', null);
     });
 
-    it("in a Kanban cell, whose fields after the times go whole with the end", () => {
-        openView('tr-fit-kb', 'kanban-view', { grid: [[list('tr-fit-kb', ['times', 'tags'])]] });
-        const wide = fits('tr-fit-kb', 600).filter(c => c.name === 'tr-1011');
+    it("in a pinned list, whose fields after the times go whole with the end", () => {
+        openView('tr-fit-pl', 'timeline-view', { date: DAY, showSidebar: true, sidebar: [list('tr-fit-pl', ['times', 'tags'])] });
+        const listCards = '.tv-sidebar__frames .task-card';
+        const wide = fits('tr-fit-pl', 600, 'cards', listCards).filter(c => c.name === 'tr-1011');
         expect(wide.map(c => c.units.map(u => u.text))).toEqual([['10:00', '>11:00', `#${TAG}`]]);
         expectFits(wide, 'tr-1011');
-        // A cell keeps a least width, so its cards are narrowed.
+        // The sidebar keeps its own width, so its cards are narrowed.
         // At 110 px the times fit (67 px of 98) and the tag after them does not;
         // at 70 px the end does not either.
         const shown = [600, 110, 70].map(w => {
-            const r = fits('tr-fit-kb', w, 'cards');
+            const r = fits('tr-fit-pl', w, 'cards', listCards);
             expectFits(r, 'tr-1011');
             return r.find(c => c.name === 'tr-1011')?.units.map(u => u.seen);
         });
         expect(shown).toEqual([['whole', 'whole', 'whole'], ['whole', 'whole', 'none'], ['whole', 'none', 'none']]);
-        fits('tr-fit-kb', null, 'cards');
+        fits('tr-fit-pl', null, 'cards', listCards);
     });
 });

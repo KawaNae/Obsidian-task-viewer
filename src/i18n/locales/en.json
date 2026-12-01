@@ -412,6 +412,48 @@
       "tasks": "Tasks",
       "dayplanner": "DayPlanner"
     },
+    "sentence": {
+      "ofAncestor": "An ancestor's {{sentence}}",
+      "ofEveryAncestor": "Each ancestor's {{sentence}}",
+      "file": {
+        "includes": { "one": "{{property}} is {{values}}", "many": "{{property}} is one of {{values}}" },
+        "excludes": { "one": "{{property}} is not {{values}}", "many": "{{property}} is none of {{values}}" }
+      },
+      "tag": {
+        "includes": { "one": "{{property}} includes {{values}}", "many": "{{property}} includes one of {{values}}" },
+        "excludes": { "one": "{{property}} excludes {{values}}", "many": "{{property}} includes none of {{values}}" },
+        "equals": { "one": "{{property}} has {{values}}", "many": "{{property}} has one of {{values}}" },
+        "only": { "one": "{{property}} has only {{values}}", "many": "{{property}} has only {{values}}" }
+      },
+      "status": {
+        "includes": { "one": "{{property}} is {{values}}", "many": "{{property}} is one of {{values}}" },
+        "excludes": { "one": "{{property}} is not {{values}}", "many": "{{property}} is none of {{values}}" }
+      },
+      "content": { "contains": "{{property}} contains \"{{value}}\"", "notContains": "{{property}} does not contain \"{{value}}\"" },
+      "startDate": { "isSet": "{{property}} is set", "isNotSet": "{{property}} is not set", "equals": "{{property}} is {{value}}", "before": "{{property}} is before {{value}}", "after": "{{property}} is after {{value}}", "onOrBefore": "{{property}} is on or before {{value}}", "onOrAfter": "{{property}} is on or after {{value}}" },
+      "endDate": { "isSet": "{{property}} is set", "isNotSet": "{{property}} is not set", "equals": "{{property}} is {{value}}", "before": "{{property}} is before {{value}}", "after": "{{property}} is after {{value}}", "onOrBefore": "{{property}} is on or before {{value}}", "onOrAfter": "{{property}} is on or after {{value}}" },
+      "due": { "isSet": "{{property}} is set", "isNotSet": "{{property}} is not set", "equals": "{{property}} is {{value}}", "before": "{{property}} is before {{value}}", "after": "{{property}} is after {{value}}", "onOrBefore": "{{property}} is on or before {{value}}", "onOrAfter": "{{property}} is on or after {{value}}" },
+      "period": { "overlaps": "{{property}} overlaps {{value}}", "within": "{{property}} is within {{value}}", "notOverlaps": "{{property}} does not overlap {{value}}", "notWithin": "{{property}} is not within {{value}}" },
+      "anyDate": { "isSet": "A date is set", "isNotSet": "No date is set" },
+      "color": {
+        "includes": { "one": "{{property}} is {{values}}", "many": "{{property}} is one of {{values}}" },
+        "excludes": { "one": "{{property}} is not {{values}}", "many": "{{property}} is none of {{values}}" }
+      },
+      "linestyle": {
+        "includes": { "one": "{{property}} is {{values}}", "many": "{{property}} is one of {{values}}" },
+        "excludes": { "one": "{{property}} is not {{values}}", "many": "{{property}} is none of {{values}}" }
+      },
+      "length": { "lessThan": "{{property}} is less than {{value}}", "lessThanOrEqual": "{{property}} is at most {{value}}", "greaterThan": "{{property}} is greater than {{value}}", "greaterThanOrEqual": "{{property}} is at least {{value}}", "equals": "{{property}} is {{value}}", "isSet": "{{property}} is set", "isNotSet": "{{property}} is not set" },
+      "notation": {
+        "includes": { "one": "{{property}} is {{values}}", "many": "{{property}} is one of {{values}}" },
+        "excludes": { "one": "{{property}} is not {{values}}", "many": "{{property}} is none of {{values}}" }
+      },
+      "parent": { "isSet": "{{property}} is set", "isNotSet": "{{property}} is not set" },
+      "children": { "isSet": "{{property}} is set", "isNotSet": "{{property}} is not set" },
+      "property": { "isSet": "{{property}} {{key}} is set", "isNotSet": "{{property}} {{key}} is not set", "equals": "{{property}} {{key}} is {{value}}", "contains": "{{property}} {{key}} contains {{value}}", "notContains": "{{property}} {{key}} does not contain {{value}}" },
+      "amount": { "hours": { "one": "{{n}} hour", "many": "{{n}} hours" }, "minutes": { "one": "{{n}} minute", "many": "{{n}} minutes" } },
+      "range": { "both": "{{from}} – {{to}}", "from": "{{from}} or later", "to": "{{to}} or earlier" }
+    },
     "glue": {
       "afterTarget": { "self": "", "parent": "" },
       "beforeProperty": {
@@ -611,6 +653,12 @@
       "toNoteEnd": "Creates the task at the end of {{note}}",
       "headings": "{{note}} has {{count}} headings named {{heading}}, so there is no one place to create the task.",
       "ignored": "{{note}} is a note the views do not show: the task will not appear in them",
+      "unmet": {
+        "anyOf": "One of the following",
+        "allOf": "All of the following",
+        "list": "This task does not match the list's filter, so it will not be shown",
+        "kanban": "This task does not match the Kanban filter, so it will not be shown"
+      },
       "toChild": "Creates the task first among the children of {{parent}}",
       "gone": "The parent task is no longer there.",
       "childFixed": "A child task is created under its parent task, so its location cannot be changed",
@@ -778,12 +826,6 @@
     "startCountdown": "⏳ Countdown",
     "rename": "Rename",
     "applyViewFilter": "Apply view filter",
-    "insertRowAbove": "Insert Row Above",
-    "insertRowBelow": "Insert Row Below",
-    "insertColumnLeft": "Insert Column Left",
-    "insertColumnRight": "Insert Column Right",
-    "removeRow": "Remove Row",
-    "removeColumn": "Remove Column",
     "addAbove": "Add above",
     "addBelow": "Add below",
     "moveUp": "Move up",
@@ -932,7 +974,7 @@
   },
   "sidebar": {
     "empty": "Nothing added yet.",
-    "add": "Add",
+    "addListOrSection": "Add List/Section",
     "addSection": "Add Section",
     "openNote": "Open note",
     "noteNotFound": "Note not found",
@@ -945,6 +987,7 @@
   "pinnedList": {
     "addList": "Add List",
     "newList": "New List",
+    "createTask": "Create a task with this list's conditions",
     "showMore": "Show more ({{remaining}})",
     "topRightLabel": "Display Label",
     "topRightFields": "Fields",
@@ -952,6 +995,18 @@
     "topRightFieldPlaceholder": "Add field...",
     "topRightPrefix": "Prefix",
     "topRightSuffix": "Suffix"
+  },
+  "kanban": {
+    "other": "Other",
+    "createTask": "Create a task with this column's conditions",
+    "sort": "Sort",
+    "hideColumn": "Hide column",
+    "showColumnNamed": "Show column {{name}}",
+    "hideColumnNamed": "Hide column {{name}}",
+    "removeColumn": "Remove column",
+    "columnSettings": "Column settings",
+    "moveColumn": "Drag to reorder column {{name}} (Alt+↑/↓ on its checkbox)",
+    "showValueName": "Show the value's name on cards"
   },
   "calendar": {
     "weekdaysShort": "Sun,Mon,Tue,Wed,Thu,Fri,Sat",

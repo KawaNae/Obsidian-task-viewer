@@ -18,7 +18,7 @@ import { cssColorToHex } from '../../../utils/ColorUtils';
 import type { ClosingPart, FieldGroupContext, UnsavedField } from './FieldGroupContext';
 import { FieldLookView } from './FieldLookView';
 import { FieldMenus } from './FieldMenus';
-import { FieldKinds, FieldStates, type FieldAction, type FieldState, type StyleField } from './FieldState';
+import { FieldKinds, FieldStates, type FieldAction, type FieldState, type OwnSide, type StyleField } from './FieldState';
 
 const FIELDS: readonly StyleField[] = ['color', 'linestyle', 'mask'];
 const LABEL_KEYS: Record<StyleField, string> = { color: 'modal.hub.color', linestyle: 'modal.hub.linestyle', mask: 'modal.hub.mask' };
@@ -177,24 +177,37 @@ export class StyleFieldGroup implements ClosingPart {
 
     /** Do what the menu item `action` of the field does, to the task as it is now. */
     private runMenu(field: StyleField, action: FieldAction): void {
-        if (this.ctx.isShut() || this.ctx.locked(field)) return;
-        const task = this.ctx.task();
         switch (action.action) {
             case 'openSource':
+                if (this.ctx.isShut() || this.ctx.locked(field)) return;
                 this.ctx.openSource?.(row => CascadeSource.lineOfField(row, field, this.ctx.plugin.settings.scopeKeys[field]));
                 return;
             case 'dropOwn':
-                void this.ctx.put(TaskUpdateBuilder.styleField(task, field, ''), field);
-                break;
+                this.write(field, { kind: 'none' });
+                return;
             case 'noValue':
-                void this.ctx.put(TaskUpdateBuilder.styleHidden(task, field), field);
-                break;
+                this.write(field, { kind: 'noValue' });
+                return;
             case 'writeInherited': {
                 const { inherited } = this.stateOf(field);
-                if (inherited.kind === 'value') void this.ctx.put(TaskUpdateBuilder.styleField(task, field, inherited.value), field);
-                break;
+                if (inherited.kind === 'value') this.write(field, { kind: 'value', value: inherited.value });
+                return;
             }
         }
+    }
+
+    /**
+     * Make the field's own line say `to`, as its menu does: a value, none
+     * (its line taken out, what it inherits showing), or no value, which
+     * hides what it inherits. Nothing while the form is shut or a finding
+     * locks the field.
+     */
+    write(field: StyleField, to: OwnSide<string>): void {
+        if (this.ctx.isShut() || this.ctx.locked(field)) return;
+        const task = this.ctx.task();
+        void this.ctx.put(to.kind === 'noValue'
+            ? TaskUpdateBuilder.styleHidden(task, field)
+            : TaskUpdateBuilder.styleField(task, field, to.kind === 'value' ? to.value : ''), field);
         this.refresh();
     }
 

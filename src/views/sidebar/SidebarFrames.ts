@@ -1,5 +1,5 @@
 /**
- * The frames of Timeline's and Calendar's sidebar: the sidebar's panel.
+ * The frames of the sidebar of Timeline, Calendar and Kanban: the sidebar's panel.
  *
  * The panel holds the frames (`SidebarFrame`): it stacks them down the
  * sidebar in the order of the view's state, adds one, moves and removes one,
@@ -123,8 +123,8 @@ export class SidebarFrames {
     ) {
         this.el = body.createDiv({ cls: 'tv-sidebar__frames' });
         this.addBtn = body.createEl('button', { cls: 'tv-icon-btn tv-sidebar__panel-add-btn' });
-        setIcon(this.addBtn, 'plus');
-        this.addBtn.appendText(t('sidebar.add'));
+        setIcon(this.addBtn, 'list-end');
+        this.addBtn.appendText(t('sidebar.addListOrSection'));
         this.addBtn.addEventListener('click', () => this.showAddMenu(this.addBtn));
         this.sections = new TaskListSections(deps, {
             classes: PINNED_LIST_CLASSES,

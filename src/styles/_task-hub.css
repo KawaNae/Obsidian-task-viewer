@@ -3,12 +3,73 @@
  * DOM スケルトン・backdrop・handle・close button・swipe dismiss・close
  * animation・keyboard awareness は OverlayShell (_overlay.css) が提供。
  * パネル寸法も共通の tv-overlay__panel--dialog（_overlay.css）が持ち、
- * このファイルはコンテンツ固有のスタイルのみ定義する。
+ * このファイルはコンテンツ固有のスタイルと、本文と足の高さの分け方
+ * （下の Rows）だけを定義する。
  *
  * 面の設計: パネル面 = modal-background（OverlayShell 既定、light=白 /
  * dark=暗）、セクション = 透明 + 区切り線、入力面 = --tv-bg-input
  * （_overlay.css で一括定義）。
  */
+
+/* --- Rows: how the body and the foot share the panel's height ---
+ * The hub's foot holds the line above the create (CreateLine), which runs
+ * as long as the conditions a task does not meet. The panel lays out its
+ * handle, title, body and foot as the rows of a grid, in place of the
+ * column every overlay has. Each row is as tall as its content while the
+ * panel has the room, as in that column. Once the panel is as tall as it
+ * may be (the window's room, less the keyboard on a phone), what is left
+ * under the title goes to the body and the foot alike, half each, and what
+ * either does not need of its half goes to the other: the body keeps half,
+ * or all it has, however long the line, and the line as much however tall
+ * the body. Of the foot, only the line's sentences give way, and scroll
+ * (CreateLine below); the row of buttons keeps its height.
+ *
+ * The body's and the foot's tracks begin at their least and end at their
+ * content's: the grid hands the room out to the tracks short of their ends
+ * in equal shares, as far as the panel's max-height, which is what gives
+ * each its half. The foot's least is no height (minmax(0, auto)). The
+ * body's is the body's own (auto): its padding while its height is free
+ * (its min-height of 0, _overlay.css), the room past which it shares with
+ * the foot alike; the height KeyboardRoom locks it at while the keyboard
+ * covers its bottom (RoomLayout.lock), so it keeps that height, the field
+ * typed at where it stood, and the foot has what is left, its sentences
+ * scrolling in less than half if they grow meanwhile. Let go, the body
+ * shares by halves again. A least of no height for the body as well would
+ * cut its track shorter than the locked body, which would run on over the
+ * foot.
+ *
+ * A min-height of 50% on the body would not give the halves: it is taken
+ * of the panel's height as it stands, so a body shorter than half of a
+ * panel with room to spare is stretched past its content, and the line
+ * cut, the panel's room unused. */
+.tv-overlay__panel.task-hub {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto auto minmax(0, auto);
+    grid-template-areas: "handle" "head" "body" "foot";
+}
+
+.task-hub > .tv-overlay__handle {
+    grid-area: handle;
+}
+
+.task-hub > .tv-overlay__head {
+    grid-area: head;
+}
+
+.task-hub > .tv-overlay__body {
+    grid-area: body;
+}
+
+.task-hub > .tv-overlay__foot {
+    grid-area: foot;
+}
+
+/* The foot, while it shows, a column its line can give way in */
+.task-hub > .tv-overlay__foot:has(> :not([hidden])) {
+    display: flex;
+    flex-direction: column;
+}
 
 /* --- Preview --- */
 .task-hub__preview {
@@ -353,13 +414,23 @@
  * buttons, in the sheet and in the box alike, its sentences 4px apart and
  * 8px above the row. The button that shows or hides it is the row's start
  * (tv-form__lead): a square as tall and as round as cancel beside it, its
- * icon quiet, or in the tone of the worst it hides. --- */
+ * icon quiet, or in the tone of the worst it hides. Where the foot has
+ * less than the line's height (Rows above), the box of sentences gives way
+ * and scrolls, the row of every key after it keeping its height. --- */
 .task-hub__create-line {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
     margin-bottom: 8px;
 }
 
 .task-hub__create-line[hidden] {
     display: none;
+}
+
+.task-hub__create-says {
+    min-height: 0;
+    overflow-y: auto;
 }
 
 .task-hub__create-says > :first-child {

@@ -76,7 +76,7 @@ obsidian obsidian-task-viewer:list tag=work format=json output-fields=content,st
 | `type` | タスク notation で絞り込み | `type=taskviewer` |
 | `root` | 親タスクを持たないタスクのみ | `root` |
 | `filter-file` | FilterState JSON (.json) またはビューテンプレート (.md) | `filter-file=filters/tag.json` |
-| `list` | ピン留めリスト名（`.md` テンプレート用）。ビューのフィルタは、リストの「ビューフィルターを適用」がオンのときだけ重ねる（ビューの表示と同じ） | `list=urgent` |
+| `list` | ピン留めリスト名（`.md` テンプレート用）。テンプレートのビュー（Timeline、Calendar、Kanban）のサイドバーにあるリストの名前で、Kanban の列は指せない。ビューのフィルタは、リストの「ビューフィルターを適用」がオンのときだけ重ねる（ビューの表示と同じ） | `list=urgent` |
 | `start-hour` | この呼び出しだけの日の境目（0〜23 の整数。省くと設定の値。`0` で暦日） | `start-hour=0` |
 
 > `date` は期間の条件 `period overlaps <date>`、`from`/`to` は `period overlaps { from, to }` の略記です。窓と期間が重なるタスクが対象になります（例: 6/28〜7/2 のタスクは `from=2026-07-01` に含まれます）。片方だけなら、その側だけの開いた範囲です。`date` と `from`/`to` の同時指定と、`from` が `to` より後の範囲はエラーです。日時の値（`date="2026-10-04 10:00"`）は、その瞬間に期間がかかるタスクに当たります。
@@ -305,11 +305,11 @@ obsidian obsidian-task-viewer:export-image template="My Timeline"
 
 `width`、`wait`、`keep-open` は一時ビューにだけ効きます。開いているビューの書き出しは、ビューの今の幅で写します。既定のファイル名は書き出した日で決まるので、同じ日に同じビューを書き出すと、前のファイルを上書きします。
 
-対象ビュー自身の設定フラグもそのまま渡せます（例: timeline の `days-to-show`、1以上30以下の整数。calendar の `week-offset` は `anchor-date` の月の格子から送る週の数）。これを1つでも渡すと一時ビューでの書き出しになります。値が JSON の設定フラグ（`sidebar`、Kanban の `grid`、`astronomy-display`、`filter-state`）は、UTF-8 の JSON を base64 にして渡します。素の JSON を渡すと、`filter-state` はエラーになり、ほかのフラグは黙って無視されます。
+対象ビュー自身の設定フラグもそのまま渡せます（例: timeline の `days-to-show`、1以上30以下の整数。calendar の `week-offset` は `anchor-date` の月の格子から送る週の数）。これを1つでも渡すと一時ビューでの書き出しになります。値が JSON の設定フラグ（`sidebar`、Kanban の `board`、`astronomy-display`、`filter-state`）は、UTF-8 の JSON を base64 にして渡します。素の JSON を渡すと、`filter-state` はエラーになり、ほかのフラグは黙って無視されます。
 
 vault 相対のフォルダは vault を通して書くので、ファイルシステムでない vault でも書けます。絶対パスのフォルダはデスクトップ版でだけ書けます。テンプレートやフラグのフィルタに読めない条件があると、書き出さずにエラーを返します。
 
-画像には、ビューが描いたものを写します。サイドバーの markdown の枠の中の表や、プラグインが canvas に描いたグラフも写ります。次のものは空で写ることがあります。書き出しはそのまま続きます。
+画像には、ビューが描いたものを写します。サイドバーを写すのは Timeline だけで、Calendar は格子だけを、Kanban は列の並びだけを写します。サイドバーの markdown の枠の中の表や、プラグインが canvas に描いたグラフも写ります。次のものは空で写ることがあります。書き出しはそのまま続きます。
 
 - 別のオリジンの画像を描いた canvas
 - WebGL で描いた canvas

@@ -553,6 +553,59 @@
     cursor: move;
 }
 
+/* --- The strip a board's card is moved by ---
+   Down the card's right edge, inside the card, always shown, the whole
+   strip its grip, as wide as Timeline's move handle. The strip is a part
+   of the card's surface: the card's shape paints it, a shade laid over the
+   card's colour with a line on its inner side, so a coloured card's
+   strip is that colour darker, and the frame of hover and selection
+   (`__shape::after`, over the shape's background) goes round the strip as
+   round the rest of the card. The handle over it is the grip alone, with
+   no surface of its own, showing its glyph. On a desktop the shade deepens
+   under the pointer. The card's text and its top right keep clear of it,
+   the ghost's too (a clone of the card, outside the board); a view's image,
+   whose clone loses the handle, loses the strip and its room with it. */
+.task-card__handle--move-right {
+    top: 0;
+    bottom: 0;
+    right: 0;
+}
+
+.task-card__handle--move-right .task-card__handle-btn {
+    height: 100%;
+    background: none;
+    border: none;
+    border-radius: 0;
+    box-shadow: none;
+    cursor: grab;
+}
+
+.task-card:has(> .task-card__handle--move-right) {
+    --task-card-strip-shade: var(--tv-task-strip-shade);
+    padding-right: calc(var(--handle-size) + 2px);
+}
+
+body:not(.is-mobile) .task-card:has(> .task-card__handle--move-right:hover) {
+    --task-card-strip-shade: var(--tv-task-strip-shade-hover);
+}
+
+/* The line over the shade, the shade under it: two layers, so the line
+   stays apart from the shade as the shade deepens. */
+.task-card:has(> .task-card__handle--move-right) > .task-card__shape {
+    background-image:
+        linear-gradient(to left,
+            transparent calc(var(--handle-size) - 1px),
+            var(--tv-task-strip-line) 0 var(--handle-size),
+            transparent 0),
+        linear-gradient(to left,
+            var(--task-card-strip-shade) var(--handle-size),
+            transparent 0);
+}
+
+.task-card:has(> .task-card__handle--move-right) > .task-card__time {
+    right: calc(var(--handle-size) + 6px);
+}
+
 /* ==========================================================================
    5. SCROLLBAR
    ========================================================================== */

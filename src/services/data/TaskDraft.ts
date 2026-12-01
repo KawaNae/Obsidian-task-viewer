@@ -1,4 +1,5 @@
 import type { Properties, Task } from '../../types';
+import type { FilterState } from '../filter/FilterTypes';
 import type { Inheritance } from './Inheritance';
 import { TagExtractor } from '../parsing/utils/TagExtractor';
 
@@ -32,6 +33,32 @@ export interface DraftSeed {
     linestyle?: string | null;
     mask?: string | null;
     properties?: Properties;
+}
+
+/**
+ * Values a draft is made to have that the place it is put in may give
+ * already: what a line there inherits has the same shape
+ * (`Task.cascadeContext`). Where the place gives a value, the draft needs
+ * not write it.
+ */
+export type DraftGiven = NonNullable<Task['cascadeContext']>;
+
+/** What a draft is opened with besides its seed and its place. */
+export interface DraftOptions {
+    /** Values the place the draft is put in may give already: written where it does not. */
+    given?: DraftGiven;
+    /** What the task is made to meet: warned of while it does not. */
+    wants?: DraftWants;
+}
+
+/**
+ * The filter a task is made to meet, and what it is made from, which the
+ * warning names while the task does not meet it: a list's conditions, or
+ * the Kanban board's filter.
+ */
+export interface DraftWants {
+    readonly filter: FilterState;
+    readonly from: 'list' | 'kanban';
 }
 
 /**

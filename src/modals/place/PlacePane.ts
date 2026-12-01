@@ -5,8 +5,7 @@ import type { DestinationAsk } from '../../services/data/NotePlaces';
 import { notWritten, refusalText, type WriteAnswer } from '../../services/operations/WriteAnswer';
 import type { FieldFocus } from '../../utils/FieldFocus';
 import { placeFocus } from '../../views/sharedUI/FocusPlacement';
-import { keyOf } from '../../views/sharedUI/PressCommit';
-import { IssueBoard, issueKey, type FormIssue } from '../form/FormIssue';
+import { IssueBoard, type FormIssue } from '../form/FormIssue';
 import { DestinationField } from '../noteops/DestinationField';
 import type { HubPlace } from '../hub/HubHost';
 import { PlaceFields, type PlaceField, type PlaceFieldsHost, type PlaceSurface, type PlaceViewState, type VaultChange, type VaultChanges } from './PlaceFields';
@@ -110,7 +109,8 @@ export class PlacePane implements HubPlace, PlaceSurface {
             onEnter: () => opts.onEnter?.(),
         });
         // Every issue is of a field, said under its row; the group stands for any with no row.
-        this.issues = new IssueBoard<PlaceField>({ field: (at) => this.field.slot(at), form: group });
+        // The button gone with the focus on it (the note made), the focus goes where the pane's does.
+        this.issues = new IssueBoard<PlaceField>({ field: (at) => this.field.slot(at), form: group, gone: () => placeFocus(this.focus()) });
 
         // What the fields show as they open, not the options they were built
         // from: the logic asks of what the user sees, by construction.
@@ -127,6 +127,11 @@ export class PlacePane implements HubPlace, PlaceSurface {
         if (enabled === this.enabled) return;
         this.enabled = enabled;
         this.draw();
+    }
+
+    /** Name the note at `path`, as one picked from the note field's list: the fields are read again, as when typed in. Nothing while they are shut. */
+    nameNote(path: string): void {
+        if (this.enabled) this.field.nameNote(path);
     }
 
     /** Nothing to draw again: its fields hold what the user typed, and the host follows them, not they the host. */
@@ -155,23 +160,17 @@ export class PlacePane implements HubPlace, PlaceSurface {
     private draw(): void {
         const { issues, made } = this.state;
         const first = made !== null && this.make ? issues.findIndex(issue => issue.at === 'note') : -1;
-        const active = this.el.ownerDocument?.activeElement as HTMLElement | null | undefined;
-        const focused = first >= 0 && !!active && keyOf(active) === issueKey(issues[first]);
-        const had = !!active && keyOf(active)?.startsWith('issue:note:') === true && active.classList?.contains('tv-form__issue-action') === true;
         const drawn: FormIssue<'note' | 'heading'>[] = issues.map((issue, i) => (i !== first ? issue : {
             ...issue,
             action: {
                 label: t(this.making?.path === made ? 'modal.destination.making' : 'modal.destination.makeNow'),
                 disabled: !this.enabled,
                 busy: this.making !== null,
-                focused,
                 run: () => { void this.makeNote(made!); },
             },
         }));
         if (this.notMade !== null) drawn.push({ at: 'note', tone: 'error', text: this.notMade.why });
         this.issues.set('place', drawn);
-        // The button gone with the focus on it (the note made): the focus would fall to the page.
-        if (had && !focused) placeFocus(this.focus());
     }
 
     /** Make the note at `path`, as its button was pressed: drawn as creating until the fields name another, or it was not made. */

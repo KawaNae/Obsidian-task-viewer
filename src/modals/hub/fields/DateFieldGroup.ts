@@ -16,7 +16,8 @@ import { CascadeSource } from '../CascadeSource';
 import type { FieldGroupContext } from './FieldGroupContext';
 import { FieldLookView } from './FieldLookView';
 import { FieldMenus } from './FieldMenus';
-import { FieldKinds, FieldStates, type FieldAction, type FieldKind, type FieldState } from './FieldState';
+import { FieldKinds, FieldStates, type FieldAction, type FieldKind, type FieldState, type OwnSide } from './FieldState';
+import type { Moment } from '../../../services/filter/FilterSeed';
 
 export type DateGroupKey = 'start' | 'end' | 'due';
 /** One of the six fields: a group's date or its time. */
@@ -221,6 +222,21 @@ export class DateFieldGroup {
                 // A date has no way of saying no value: the table offers none.
                 return;
         }
+    }
+
+    /**
+     * Make the date of `group` the task's own `to`, as its menu does: put in
+     * its fields and committed as what is typed is, so a rule it breaks
+     * keeps it from being written, the text left in the fields and why said
+     * under them. A date with no time keeps the time the field holds; none
+     * empties both. A date has no way of saying no value: that writes
+     * nothing.
+     */
+    write(group: DateGroupKey, to: OwnSide<Moment>): void {
+        if (this.ctx.isShut() || to.kind === 'noValue') return;
+        const [dateKey, timeKey] = GROUP_KEYS[group];
+        if (to.kind === 'none') this.putAndCommit({ [dateKey]: '', [timeKey]: '' });
+        else this.putAndCommit({ [dateKey]: to.value.date, ...(to.value.time !== undefined && { [timeKey]: to.value.time }) });
     }
 
     /** Put `texts` in their fields and commit them, as a blur of each would: the first refused, the rest are not tried. */

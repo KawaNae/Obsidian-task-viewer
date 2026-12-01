@@ -4,8 +4,15 @@ import { pressKey, showsOnly } from '../../views/sharedUI/PressCommit';
 import { IssueBoard, type FormIssue } from '../form/FormIssue';
 import type { MoveChoice, MoveShown } from './MovePlan';
 
-/** What the line above the create says, by where it comes from: where the task goes, and why a create was refused. */
-export type CreateLineSource = 'place' | 'write';
+/**
+ * What the line above the create says, by where it comes from: where the
+ * task goes, why a create was refused, and what the task made would not
+ * meet of what it was made to meet (a list's conditions).
+ */
+export type CreateLineSource = 'place' | 'write' | 'filter';
+
+/** The sources whose change shows no hidden line again: they change as the fields are typed in. */
+const QUIET: ReadonlySet<string> = new Set(['move', 'filter']);
 
 /**
  * The line above the write of a hub whose host holds something not written
@@ -37,6 +44,15 @@ export type CreateLineSource = 'place' | 'write';
  * which it does as the destination's note is typed: only the row of every
  * key coming where there was none does.
  *
+ * A task made to meet conditions (a list's) is warned of above the create
+ * where it would not meet them, and so not be shown there (`'filter'`), the
+ * conditions it does not meet listed under the warning, each that the
+ * fields can meet a button. It stands beside what the place says, and
+ * changes as the fields are typed in: a hidden line does not show again as
+ * it or its list changes. A button gone with the focus on it (its condition
+ * met) gives the focus to the first button after it, and with none, to the
+ * write.
+ *
  * The sentences stand in a box of their own inside the line, where the
  * board lays them out (`IssueBoard`); the row of every key stands after the
  * box, out of it. The line itself takes no press.
@@ -53,18 +69,19 @@ export class CreateLine {
     private act: string | null = null;
     /** What the place and the write say, as last drawn: a change shows the line again. */
     private said = '';
-    /** What the move says of the tags as last drawn, which is no part of what a change of shows the line again. */
-    private moveSays: readonly FormIssue<never>[] = [];
+    /** What each quiet source says as last drawn (the move's tags, what the task would not meet), which is no part of what a change of shows the line again. */
+    private readonly quiet = new Map<string, readonly FormIssue<never>[]>();
 
     /**
      * @param foot the overlay's foot: the line goes there, before the row of buttons.
      * @param chooseAll the user chose `choice` of every key of the move (`HubHost.chooseMove`).
+     * @param focusAct put the focus on the write: where it goes once a button of the line that had it is gone with none after it (a condition met), so it is not lost.
      */
-    constructor(private readonly foot: HTMLElement, chooseAll: (choice: MoveChoice) => void) {
+    constructor(private readonly foot: HTMLElement, chooseAll: (choice: MoveChoice) => void, focusAct?: () => void) {
         this.at = foot.children.length;
         this.line = foot.createDiv({ cls: 'task-hub__create-line' });
         const texts = this.line.createDiv({ cls: 'tv-form__says task-hub__create-says' });
-        this.says = new IssueBoard<never>({ field: () => null, form: texts });
+        this.says = new IssueBoard<never>({ field: () => null, form: texts, ...(focusAct && { gone: focusAct }) });
         this.all = new AllRow(this.line, chooseAll);
         // Out of the foot until the host is told to hold a write (`offer`), its place kept.
         foot.removeChild(this.line);
@@ -85,15 +102,30 @@ export class CreateLine {
         return button;
     }
 
-    /** Say `issues` as what `source` says now, in place of what it said before; a change shows the line. */
+    /**
+     * Say `issues` as what `source` says now, in place of what it said
+     * before; a change shows the line, but of a quiet source (what the task
+     * would not meet), which changes as the fields are typed in.
+     */
     say(source: CreateLineSource, issues: readonly FormIssue<never>[]): void {
+        this.set(source, issues);
+        this.render();
+    }
+
+    /** Hold `issues` as what `source` says now; a change of a source not quiet shows the line. */
+    private set(source: string, issues: readonly FormIssue<never>[]): void {
         this.says.set(source, issues);
+        if (QUIET.has(source)) {
+            // The board keeps these very objects: what a change of shows the line again is read without them.
+            this.quiet.set(source, issues);
+            return;
+        }
+        const quiet = [...this.quiet.values()].flat();
         const now = JSON.stringify(this.says.all()
-            .filter(issue => !this.moveSays.includes(issue))
+            .filter(issue => !quiet.includes(issue))
             .map(issue => [issue.tone, issue.text]));
         if (now !== this.said) this.shown = true;
         this.said = now;
-        this.render();
     }
 
     /**
@@ -108,13 +140,11 @@ export class CreateLine {
         if (choices > 0 && !this.all.present()) this.shown = true;
         this.all.show(choices, shown?.allChosen ?? { current: false, destination: false }, enabled);
         const added = shown?.added ?? [];
-        // The board keeps these very objects: what a change of shows the line again is read without them (`say`).
-        this.moveSays = added.length === 0 ? [] : [{
+        this.set('move', added.length === 0 ? [] : [{
             at: 'form',
             tone: 'info',
             text: t('modal.hub.move.lineTagsAdded', { tags: added.map(tag => `#${tag}`).join(t('modal.hub.fieldJoin')) }),
-        }];
-        this.says.set('move', this.moveSays);
+        }]);
         this.render();
     }
 

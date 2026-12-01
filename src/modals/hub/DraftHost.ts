@@ -1,22 +1,27 @@
 import { Notice } from 'obsidian';
 import { t } from '../../i18n';
-import type { Task, TaskViewerSettings } from '../../types';
+import type { DisplayTask, Task, TaskViewerSettings } from '../../types';
 import { samePlace, type CreatePlace, type CreatePlaces, type PlaceFacts, type PlaceInNote } from '../../services/data/CreatePlaces';
 import type { NoteRead, PlaceAnswer, PlaceFound, PlaceRead } from '../../services/data/NotePlaces';
 import { RowDraft, type RowDraftRefusal } from '../../services/data/RowDraft';
-import { seedChange, withPlace, type DraftAt, type DraftSeed } from '../../services/data/TaskDraft';
+import { seedChange, withPlace, type DraftAt, type DraftGiven, type DraftSeed } from '../../services/data/TaskDraft';
 import { LineBreakInLine } from '../../services/persistence/FileLines';
 import { refusalNotice } from '../../services/core/RefusalClause';
 import { notWritten, refusalText, type WriteAnswer } from '../../services/operations/WriteAnswer';
 import { logError, logWarn } from '../../log/log';
 import type { CloseAnswer } from '../../views/sharedUI/CloseGate';
-import type { FormIssue, Tone } from '../form/FormIssue';
+import type { FormIssue, IssueItem, Tone } from '../form/FormIssue';
+import type { FilterCondition } from '../../services/filter/FilterTypes';
+import type { Unmet } from '../../services/filter/FilterUnmet';
+import type { FixFacts, UnmetFix } from '../../services/filter/FilterFix';
 import { DestinationText } from '../noteops/DestinationText';
 import type { ShownPlace } from '../place/PlaceShown';
-import type { TaskLookup } from '../../services/display/DisplayTaskConverter';
+import { toDisplayTask, type TaskLookup } from '../../services/display/DisplayTaskConverter';
 import type { Written } from '../form/bindField';
 import { drawPlaced, type HubDraft, type HubForm, type HubPanel, type HubShut, type PanelHost } from './HubHost';
+import { DraftFill, type FillAnswer } from './DraftFill';
 import { DraftSource, draftRefusal } from './DraftSource';
+import { MovePlans } from './MovePlan';
 import type { RowSourceLink, SourceSeat } from './TaskHubSource';
 
 export interface DraftHostDeps {
@@ -30,6 +35,22 @@ export interface DraftHostDeps {
     indentUnit: () => string;
     /** The hub's source mode, told when the host holds the draft for its create; none, the hub has none. */
     source?: RowSourceLink;
+    /** What the task is made to meet; none, nothing is warned of. */
+    wanted?: DraftWanted;
+}
+
+/**
+ * What a task not written yet is made to meet (a list's conditions): what of
+ * it the task as it would be read once written does not meet (`unmetOf`),
+ * none when it meets it; what is said above the create while it does not;
+ * the sentence each condition it does not meet is said in under that; and
+ * how the fields meet the condition (`fixOf`).
+ */
+export interface DraftWanted {
+    unmet(task: DisplayTask): readonly Unmet[];
+    readonly why: string;
+    words(condition: FilterCondition): string;
+    fix(condition: FilterCondition, facts: FixFacts): UnmetFix;
 }
 
 /**
@@ -89,6 +110,30 @@ export interface DraftHostDeps {
  *   could not be read is said so, and keeps nothing of the place left; the
  *   place asked again after a refusal that could not be read stays as it
  *   was last read.
+ * - Values given that a place may give already (`DraftGiven`: what a list's
+ *   filter names) are written as the draft's own while no place is known,
+ *   and each place answered fills the draft as a move fills its draft
+ *   (`DraftFill`): a task made is a move of a row that inherited them, from
+ *   nowhere. What the place gives the same of is taken out, what it does
+ *   not give is written back, and what the user changed stays. Only their
+ *   keys are compared: nothing is written of a key not given. Whether
+ *   anything was given is then the draft against the draft as the fill
+ *   alone has it. A fill that would change the lines while the source is
+ *   open waits, no create offered, and the place is asked again once the
+ *   source goes back; so is one the draft refuses, why said above the
+ *   create after where the task goes in the place answered, as a move says
+ *   it above its write, until a fill is taken or fails, or the fields name
+ *   no note, or one a heading names no one section of.
+ *   With none given, nothing is filled.
+ * - A task made to meet something (`DraftWanted`: a list's conditions) is
+ *   warned of above the create while, as it would be read once written
+ *   where the place puts it, it does not meet it: the list would not show
+ *   it. Under the warning stand the conditions it does not meet, and a
+ *   choice none of whose branches it meets. The create is offered all the
+ *   same. It is asked as the place
+ *   answers, a field's change is drawn and the source's text is taken in;
+ *   while no place is read (the note field empty, a place not read yet),
+ *   where the task would be read is not known, and nothing is said.
  * - While the fields or the place are being read, the create looks as it
  *   did, so it does not flicker at each key typed.
  * - A create is under way from its press until it is written or found not
@@ -124,6 +169,12 @@ export class DraftHost implements PanelHost {
     private readonly row: RowDraft;
     /** The draft's lines as it opened, the seed's values given: what {@link changed} compares with. */
     private readonly opened: readonly string[];
+    /**
+     * The draft filled for each place answered, of the values given that a
+     * place may give already, and the draft as the fill alone has it, which
+     * {@link changed} compares with instead; null where none were given.
+     */
+    private readonly filling: DraftFill | null;
     /** One level of indentation the draft's lines are written with. */
     private readonly unit: string;
     /** The place now; null while the place fields name no note. */
@@ -174,14 +225,24 @@ export class DraftHost implements PanelHost {
         keep: () => this.source.keep(),
     };
 
-    constructor(place: CreatePlace | null, seed: DraftSeed, private readonly deps: DraftHostDeps) {
+    /**
+     * @param given values the place the task is put in may give already:
+     *   written as the task's own, and filled as a move fills its draft
+     *   (`DraftFill`) for each place answered. None, nothing is filled.
+     */
+    constructor(place: CreatePlace | null, seed: DraftSeed, private readonly deps: DraftHostDeps, given: DraftGiven | null = null) {
         this.place = place;
         this.openedOn = place;
         this.at = { file: (place && deps.places.noteOf(place)) ?? '', inherits: {} };
         this.unit = deps.indentUnit();
-        this.row = RowDraft.blank(draftSettings(deps.settings()), this.unit);
+        const settings = draftSettings(deps.settings());
+        this.row = RowDraft.blank(settings, this.unit);
         const refused = this.change(seedChange(seed));
         if (refused !== null) logWarn(`[DraftHost] the seed's values were not taken: ${refused}`);
+        this.filling = given && DraftFill.given(this.row, seeded(settings, this.unit, seed), given, {
+            refusal: (refused) => this.refusalOf(refused),
+            name: 'DraftHost',
+        });
         this.opened = this.row.subtree();
         this.source = new DraftSource(this.row, {
             sending: () => this.creating(),
@@ -192,13 +253,17 @@ export class DraftHost implements PanelHost {
             putTyped: () => this.form?.putTyped() ?? false,
             refusal: (refused) => this.refusalOf(refused),
             drafted: () => {
+                this.filling?.drafted();
                 this.form?.sayPut(null);
                 this.form?.refresh();
                 this.panel?.redrawPreview();
+                this.judge();
             },
             changed: () => {
-                this.form?.showShut();
+                this.showShut();
                 this.form?.showDraft();
+                // A fill that waited for the source, or that the draft refused, is asked again: the lines may be mended.
+                if (!this.source.isOpen() && this.filling?.resumes()) void this.lookUp();
             },
             submit: () => this.form?.write(),
             edited: () => this.form?.edited(),
@@ -264,11 +329,13 @@ export class DraftHost implements PanelHost {
     put(updates: Partial<Task> | null): Written {
         if (this.making || this.source.isOpen()) return false;
         if (!updates) return true;
-        const refused = this.change(updates);
+        // A custom property put in stands where the fill keeps it, as a move puts it.
+        const refused = this.change(this.filling ? this.filling.ordered(updates) : updates);
         if (refused !== null) {
             this.form?.sayPut(refused);
             return 'dropped';
         }
+        this.filling?.drafted();
         this.form?.sayPut(null);
         this.drawSoon();
         return true;
@@ -301,6 +368,49 @@ export class DraftHost implements PanelHost {
         queueMicrotask(() => this.drawNow());
     }
 
+    /**
+     * Say above the create whether the task, as it would be read once
+     * written where the place puts it, meets what it is made to meet: a
+     * warning where it does not, nothing where it does. Asked each time the
+     * draft or its place changes, as they are drawn. Until a place is read,
+     * how the task would be read there is not known (its note, what it
+     * inherits): nothing is judged, and nothing said. Under the warning
+     * stands what of it the task does not meet ({@link unmetItems}), each
+     * condition the fields can meet a button that meets it as they would
+     * (`HubForm.meet`), of the task as it is now: as it is read there, and
+     * its own lines alone, which tell a value of its own from one its place
+     * gives. The buttons cannot be pressed while the fields are shut, and
+     * are drawn again as they are shut or opened.
+     */
+    private judge(): void {
+        const wanted = this.deps.wanted;
+        if (!wanted || this.closed) return;
+        const { startHour } = this.deps.settings();
+        const task = toDisplayTask(this.task(), startHour, this.cardRows());
+        const unmet = this.read === null ? [] : wanted.unmet(task);
+        if (unmet.length === 0) {
+            this.form?.sayFilter([]);
+            return;
+        }
+        const facts: FixFacts = {
+            task,
+            own: toDisplayTask(withPlace(this.row.task(), { file: this.at.file, inherits: {} }), startHour, this.cardRows()),
+            // Under a row, the place is the row's, and no field names a note.
+            noteFixed: this.openedOn?.kind === 'childOf',
+        };
+        const press = (condition: FilterCondition): IssueItem['press'] => {
+            const fix = wanted.fix(condition, facts);
+            return fix.kind === 'none' ? undefined : (button) => this.form?.meet(fix, button);
+        };
+        this.form?.sayFilter([{ at: 'form', tone: 'warning', text: wanted.why, list: unmetItems(unmet, wanted, press, this.shut() !== null) }]);
+    }
+
+    /** Have the form show whether its fields are shut, and the conditions' buttons drawn as they are. */
+    private showShut(): void {
+        this.form?.showShut();
+        this.judge();
+    }
+
     /** Draw what was put and is not drawn yet, at once: the draw put off for it then draws nothing. */
     drawNow(): void {
         if (!this.drawing) return;
@@ -308,6 +418,7 @@ export class DraftHost implements PanelHost {
         if (this.closed) return;
         this.panel?.redrawPreview();
         this.form?.refresh();
+        this.judge();
     }
 
     /**
@@ -322,10 +433,14 @@ export class DraftHost implements PanelHost {
         return null;
     }
 
-    /** Whether a create may be asked: while the fields or the place are being read, as the place last read says. */
+    /**
+     * Whether a create may be asked: while the fields or the place are being
+     * read, as the place last read says. Not while the draft is not filled
+     * for the place last answered.
+     */
     canCreate(): boolean {
         return this.place !== null && this.read !== null && !placeIssues(this.read.known).some(issue => issue.tone === 'error')
-            && this.making === null && !this.closed;
+            && (this.filling?.ready() ?? true) && this.making === null && !this.closed;
     }
 
     /** Whether the place fields or the place are being read: a create asked now waits for them. */
@@ -352,7 +467,8 @@ export class DraftHost implements PanelHost {
     }
 
     changed(): boolean {
-        return !same(this.place, this.openedOn) || !sameLines(this.row.subtree(), this.opened) || this.source.pending();
+        const lines = this.filling ? this.filling.changed() : !sameLines(this.row.subtree(), this.opened);
+        return !same(this.place, this.openedOn) || lines || this.source.pending();
     }
 
     /**
@@ -372,7 +488,7 @@ export class DraftHost implements PanelHost {
         this.unwritten = false;
         this.making = making();
         this.form?.sayWrite(null);
-        this.form?.showShut();
+        this.showShut();
         this.form?.showDraft();
         if (!this.waiting()) this.write(this.making);
     }
@@ -411,7 +527,7 @@ export class DraftHost implements PanelHost {
         }
         this.unwritten = true;
         this.form?.sayWrite(refusalText(answer.refused));
-        this.form?.showShut();
+        this.showShut();
         this.form?.showDraft();
         // The note may have changed under the write: its headings, its sections.
         void this.lookUp();
@@ -431,7 +547,7 @@ export class DraftHost implements PanelHost {
         const waited = this.making;
         if (waited) {
             this.making = null;
-            this.form?.showShut();
+            this.showShut();
             const offered = this.canCreate();
             if (offered) this.form?.write();
             const again = this.making as Making | null;
@@ -457,7 +573,7 @@ export class DraftHost implements PanelHost {
         this.unwritten = true;
         waited.end(false);
         this.form?.sayWrite(why);
-        this.form?.showShut();
+        this.showShut();
         this.form?.showDraft();
     }
 
@@ -517,6 +633,8 @@ export class DraftHost implements PanelHost {
     /** The place fields name no note, or could not be read: the draft is in no place, why is said, and no create is offered. */
     private moveToNone(answer: Exclude<PlaceAnswer, { kind: 'to' }>): void {
         this.place = null;
+        // Why a fill was refused is of a place no longer named.
+        this.filling?.placeNone();
         this.form?.sayWrite(null);
         // No asking still under way is taken: it is of the place left.
         this.settled = ++this.asked;
@@ -529,6 +647,7 @@ export class DraftHost implements PanelHost {
         this.at = { file: '', inherits: {} };
         this.form?.sayPlace(issues);
         drawPlaced(this.form, this.panel);
+        this.judge();
     }
 
     /** The hub closed: no answer is taken any more, a create waiting for one ends unwritten (one being written ends with the write's answer), and a refusal that comes after is told by a notice. */
@@ -582,15 +701,65 @@ export class DraftHost implements PanelHost {
         }
     }
 
-    /** The draft put in `place` as it was read (`known`), said where it goes, and drawn again. */
+    /**
+     * The draft put in `place` as it was read (`known`), filled for it where
+     * values were given, said where it goes, and drawn again. A fill that
+     * waits for the source to go back, or that the draft refuses, leaves the
+     * draft where it was, and no create is offered: refused, why is said
+     * above the create; failed, as a place not read.
+     */
     private take(place: CreatePlace, known: PlaceKnown): void {
+        const filled = this.fill(place, known);
+        if (filled === 'failed') this.putNowhere(UNREAD_ISSUES);
+        if (filled === 'refused') this.form?.sayPlace(this.placeSays(known));
+        if (filled !== 'filled') {
+            this.form?.showDraft();
+            this.readDone();
+            return;
+        }
         this.read = { of: place, known };
         const { inherits, inheritedFrom } = known;
         this.at = { file: this.deps.places.noteOf(place) ?? this.at.file, inherits, ...(inheritedFrom && { inheritedFrom }) };
-        this.form?.sayPlace(placeIssues(known));
+        this.form?.sayPlace(this.placeSays(known));
         drawPlaced(this.form, this.panel);
+        this.judge();
         this.readDone();
     }
+
+    /**
+     * Fill the draft for `place`, read as `known`, where values were given;
+     * filled where none were. A place a heading names no one section of
+     * keeps the draft filled as it was (`MovePlans.placeOf`), and is put
+     * there: no create is offered there. Why a fill was refused is then of
+     * no place named, as when the fields name no note.
+     */
+    private fill(place: CreatePlace, known: PlaceKnown): FillAnswer {
+        if (!this.filling) return 'filled';
+        const moved = known.kind === 'existing' || known.kind === 'new' ? MovePlans.placeOf({ kind: 'to', place: known }) : { inheritance: known };
+        if (!moved) {
+            this.filling.placeNone();
+            return 'filled';
+        }
+        return this.filling.fill(moved, this.source.isOpen(), this.deps.places.noteOf(place) ?? '');
+    }
+
+    /**
+     * What is said above the create of the place answered, read as `known`:
+     * where the task goes there (`placeIssues`), and why the draft refused
+     * to be filled for it, while it did, as a move says it above its write:
+     * until a fill is taken or fails, or a place names no one to fill for.
+     */
+    private placeSays(known: PlaceKnown): FormIssue<never>[] {
+        const refused = this.filling?.refused() ?? null;
+        return refused === null ? placeIssues(known) : [...placeIssues(known), { at: 'form', tone: 'error', text: refused }];
+    }
+}
+
+/** A draft of a task not written yet, `seed`'s values given it as the host gives them. */
+function seeded(settings: TaskViewerSettings, unit: string, seed: DraftSeed): RowDraft {
+    const draft = RowDraft.blank(settings, unit);
+    draft.apply(seedChange(seed));
+    return draft;
 }
 
 /** A create under way: whether it was written, told once as it ends, and whether its write is made (it waits for a read until then). */
@@ -604,6 +773,33 @@ function making(): Making {
     let end: (written: boolean) => void = () => { };
     const done = new Promise<boolean>(resolve => { end = resolve; });
     return { done, end, writing: false };
+}
+
+/**
+ * What of a filter a task does not meet, as the items under the warning:
+ * a condition by its sentence, a choice under "One of the following" with
+ * an item each of its branches, a branch of more than one condition under
+ * "All of the following". A condition `press` gives a press of is a button,
+ * one each, a condition of each branch too, keyed by where it stands in the
+ * filter, so its button keeps its focus as the headings and the conditions
+ * before it go; `disabled`, none can be pressed now. The headings are no
+ * buttons.
+ */
+export function unmetItems(
+    unmet: readonly Unmet[], wanted: Pick<DraftWanted, 'words'>,
+    press: (condition: FilterCondition) => IssueItem['press'] = () => undefined, disabled = false,
+): IssueItem[] {
+    const items = (of: readonly Unmet[]) => unmetItems(of, wanted, press, disabled);
+    return unmet.map((one): IssueItem => {
+        if (one.kind === 'anyOf') {
+            return {
+                text: t('modal.newTask.unmet.anyOf'),
+                list: one.branches.map(branch => (branch.length === 1 ? items(branch)[0] : { text: t('modal.newTask.unmet.allOf'), list: items(branch) })),
+            };
+        }
+        const pressed = press(one.condition);
+        return { text: wanted.words(one.condition), key: one.at.join('.'), ...(pressed && { press: pressed, disabled }) };
+    });
 }
 
 /** What is said above the create while what the place fields name, or the place moved to, could not be read. */
@@ -633,13 +829,14 @@ export function draftSettings(settings: TaskViewerSettings): TaskViewerSettings 
 
 /**
  * What a form making a task line says while its place fields name no note:
- * the field empty asks for one, as the hub opened to choose it does; a name
+ * the field empty asks for one in a warning, as the hub opened to choose it
+ * does (not an error: a hub nobody has touched would open red); a name
  * no note can have and more than one note by the name are errors, said as
  * under the field, so they are seen from another tab too.
  */
 export function noPlaceIssues(read: Exclude<PlaceAnswer, { kind: 'to' }>): FormIssue<never>[] {
     if (read.kind === 'unread') return UNREAD_ISSUES;
-    if (read.kind === 'unnamed' && read.why.why === 'empty') return [{ at: 'form', tone: 'info', text: t('modal.newTask.noNote') }];
+    if (read.kind === 'unnamed' && read.why.why === 'empty') return [{ at: 'form', tone: 'warning', text: t('modal.newTask.noNote') }];
     const text = read.kind === 'unnamed' ? DestinationText.unnamed(read) : DestinationText.ambiguous(read);
     return [{ at: 'form', tone: 'error', text }];
 }

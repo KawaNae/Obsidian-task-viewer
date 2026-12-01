@@ -29,6 +29,7 @@ import {
     PRELUDE, addDays, closeViews, ev, gridDays, monthGridStart, openView, readSettings,
 } from '../helpers/view-helper';
 import { waitForFileDeindexed } from '../helpers/waits';
+import { DROP_POINT } from '../helpers/drop-point';
 
 const FILE = 'test-int-lanes.md';
 
@@ -132,11 +133,14 @@ function days(name: string): { start: string | null; end: string | null } {
  * Drag a handle of the bar of `name` in `view` to the day `to`: select the
  * card, press the handle (`handle`: its class modifier), move over the
  * point `aim` finds for the day, and release there. Returns what was found,
- * for the failure message.
+ * for the failure message. Throws before the press on the handle when the
+ * point is covered by something out of the view (`pointIn`), as a drop
+ * there would be on that thing.
  */
 function drag(view: string, name: string, handle: string, to: string, aim: string): string {
     return ev<string>(`(async () => {
         ${PRELUDE}
+        ${DROP_POINT}
         const el = V(${JSON.stringify(view)}).contentEl;
         const card = [...el.querySelectorAll('.cal-week-row .task-card, .allday-section .task-card')]
             .find(c => (c.querySelector('.task-card__content')?.textContent ?? c.textContent).includes(${JSON.stringify(name)}));
@@ -163,6 +167,7 @@ function drag(view: string, name: string, handle: string, to: string, aim: strin
         // What is under the points, for the failure message.
         const hit = (p) => document.elementFromPoint(p.x, p.y)?.className ?? null;
         const seen = { handle: hit(from), drop: hit(target) };
+        pointIn(el, target);
         fire('pointerdown', btn, from);
         seen.dragging = card.classList.contains('is-dragging');
         const steps = 6;

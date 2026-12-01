@@ -1,7 +1,14 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import realMoment from 'moment';
 import { Notice } from '../mocks/obsidian';
-import { DraftHost, noPlaceIssues, placeIssues, placeText } from '../../../src/modals/hub/DraftHost';
+import { DraftHost, noPlaceIssues, placeIssues, placeText, unmetItems } from '../../../src/modals/hub/DraftHost';
+import type { FilterCondition, FilterGroup, FilterItem, FilterState } from '../../../src/services/filter/FilterTypes';
+import { unmetOf } from '../../../src/services/filter/FilterUnmet';
+import { toDisplayTask } from '../../../src/services/display/DisplayTaskConverter';
+import { IssueBoard } from '../../../src/modals/form/FormIssue';
+import { FakeEl, asEl } from '../helpers/fakeDom';
+import { makeTask } from '../helpers/makeTask';
+import { testContext } from '../helpers/filterContext';
 import type { HubForm } from '../../../src/modals/hub/HubHost';
 import { CreatePlaces, type CreatePlace, type PlaceFacts } from '../../../src/services/data/CreatePlaces';
 import type { NoteDestination, NoteRead, PlaceAnswer, PlaceFound, PlaceRead } from '../../../src/services/data/NotePlaces';
@@ -105,6 +112,8 @@ function rig(seed: ConstructorParameters<typeof DraftHost>[1] = {}, place: Creat
         sayPut(refusal) { this.put.push(refusal); },
         sayWrite(refusal) { this.said.push(refusal); },
         sayPlace(issues) { this.place.push(issues); },
+        sayFilter: () => { },
+        meet: () => { },
         showDraft: vi.fn(() => { told.push(`draft:${host.canCreate()}:${host.creating()}`); }),
         // The form's create, its fields all saved: it asks the host's.
         write: vi.fn(() => { host.create(); }),
@@ -521,7 +530,7 @@ describe('DraftHost moved by the place fields', () => {
 
         expect(r.places.facts).not.toHaveBeenCalled();
         expect(r.readPlace).not.toHaveBeenCalled();
-        expect(r.form.place.at(-1)).toEqual([{ at: 'form', tone: 'info', text: t('modal.newTask.noNote') }]);
+        expect(r.form.place.at(-1)).toEqual([{ at: 'form', tone: 'warning', text: t('modal.newTask.noNote') }]);
         expect(r.host.canCreate()).toBe(false);
         expect(r.host.task().file).toBe('');
         r.host.create();
@@ -619,7 +628,7 @@ describe('DraftHost moved by the place fields', () => {
 
     it('is on no place once an answer names no note, saying why, with no create', async () => {
         for (const [answer, issues] of [
-            [EMPTY, [{ at: 'form', tone: 'info', text: t('modal.newTask.noNote') }]],
+            [EMPTY, [{ at: 'form', tone: 'warning', text: t('modal.newTask.noNote') }]],
             [CHARS, [{ at: 'form', tone: 'error', text: DestinationText.unnamed(CHARS) }]],
             [AMBIGUOUS, [{ at: 'form', tone: 'error', text: DestinationText.ambiguous(AMBIGUOUS) }]],
         ] as const) {
@@ -1131,7 +1140,7 @@ describe('DraftHost, a create ending unwritten', () => {
 
 describe('noPlaceIssues', () => {
     it('asks for a note while the field is empty, and says why one cannot be named otherwise', () => {
-        expect(noPlaceIssues(EMPTY as Extract<PlaceAnswer, { kind: 'unnamed' }>)).toEqual([{ at: 'form', tone: 'info', text: t('modal.newTask.noNote') }]);
+        expect(noPlaceIssues(EMPTY as Extract<PlaceAnswer, { kind: 'unnamed' }>)).toEqual([{ at: 'form', tone: 'warning', text: t('modal.newTask.noNote') }]);
         expect(noPlaceIssues(CHARS)).toEqual([{ at: 'form', tone: 'error', text: DestinationText.unnamed(CHARS) }]);
         expect(noPlaceIssues(AMBIGUOUS)).toEqual([{ at: 'form', tone: 'error', text: DestinationText.ambiguous(AMBIGUOUS) }]);
         expect(noPlaceIssues({ kind: 'unread' })).toEqual(UNREAD_SAID);
@@ -1166,5 +1175,59 @@ describe('placeText', () => {
         expect(at({ spot: 'end', heading: null, note: 'new' })).toEqual({ text: t('modal.newTask.toNewNoteEnd', note), tone: 'warning' });
         expect(at({ spot: 'end', heading: null, note: 'new', seed: 'daily' })).toEqual({ text: t('modal.newTask.toNewEnd', note), tone: 'info' });
         expect(at({ note: 'new' })).toEqual({ text: t('modal.newTask.toNewNote', { ...note, heading: 'Tasks' }), tone: 'warning' });
+    });
+});
+
+describe('unmetItems', () => {
+    const c = (tag: string): FilterCondition => ({ property: 'tag', operator: 'includes', value: [tag] });
+    const words = { words: (condition: FilterCondition) => (condition.property === 'tag' ? (condition.value ?? []).join() : '') };
+    it('lists a condition by its sentence, keyed by where it stands, a choice under "One of the following", a branch of more than one condition under "All of the following"', () => {
+        expect(unmetItems([
+            { kind: 'condition', condition: c('a'), at: [0] },
+            { kind: 'anyOf', branches: [[{ kind: 'condition', condition: c('b'), at: [1, 0] }], [{ kind: 'condition', condition: c('c'), at: [1, 1, 0] }, { kind: 'condition', condition: c('d'), at: [1, 1, 1] }]] },
+        ], words)).toEqual([
+            { text: 'a', key: '0' },
+            {
+                text: t('modal.newTask.unmet.anyOf'),
+                list: [{ text: 'b', key: '1.0' }, { text: t('modal.newTask.unmet.allOf'), list: [{ text: 'c', key: '1.1.0' }, { text: 'd', key: '1.1.1' }] }],
+            },
+        ]);
+    });
+
+    describe('keeps the focus of a button gone on the next condition\'s, as the headings and the conditions before it go', () => {
+        const or = (...filters: FilterItem[]): FilterGroup => ({ filters, logic: 'or' });
+        const and = (...filters: FilterItem[]): FilterGroup => ({ filters, logic: 'and' });
+        /** The items of what a task of `tags` does not meet of `filter`, drawn by a board whose drawer puts the focus on the create once none is after it. */
+        function board(filter: FilterState) {
+            const formEl = new FakeEl();
+            const gone: string[] = [];
+            const issues = new IssueBoard<never>({ field: () => null, form: asEl(formEl), gone: () => gone.push('create') });
+            const press = () => () => { };
+            const say = (...tags: string[]) => issues.set('filter', [{
+                at: 'form', tone: 'warning', text: 'not shown',
+                list: unmetItems(unmetOf(toDisplayTask(makeTask({ id: 't', tags }), 0, () => undefined), filter, testContext()), words, press),
+            }]);
+            const button = (text: string) => formEl.findAll('tv-form__issue-press').find(b => b.text === text)!;
+            const focused = () => (formEl.ownerDocument.activeElement as unknown as FakeEl | null)?.text;
+            return { say, button, focused, gone };
+        }
+
+        it('of two choices, the first met: the second choice\'s first condition', () => {
+            const b = board(and(or(c('a'), c('b')), or(c('c'), c('d'))));
+            b.say();
+            b.button('a').focus();
+            b.say('a');
+            expect(b.focused()).toBe('c');
+            expect(b.gone).toEqual([]);
+        });
+
+        it('of a branch of two conditions, the first met: the other of the branch, not the next branch', () => {
+            const b = board(or(and(c('a'), c('b')), c('c')));
+            b.say();
+            b.button('a').focus();
+            b.say('a');
+            expect(b.focused()).toBe('b');
+            expect(b.gone).toEqual([]);
+        });
     });
 });

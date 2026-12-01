@@ -1,25 +1,25 @@
-import type { Operations } from '../../services/operations/Operations';
-import type { PluginContext } from '../../PluginContext';
-import type { SelectionController } from '../selection/SelectionController';
-import type { DragContext } from './DragStrategy';
-import { DragRouter } from './DragRouter';
+import type { DragContext, PointerRouter } from './DragStrategy';
 import { DragSession } from './DragSession';
+import { HANDLE_GRIP_CLASS } from './constants';
 
 /**
- * View が直接保持する drag 系の facade。
+ * View が直接保持する drag 系の facade。どの面のドラッグにも共通の殻で、
+ * 面ごとの違いは context の型 `C` と、外から渡される router だけが持つ。
  *
  * 責務は 3 つに絞られている:
- *   1. DOM に listener を bind / unbind する (lifecycle ownership)
+ *   1. DOM (`context.container`) に listener を bind / unbind する (lifecycle ownership)
  *   2. popout window 切替時の document swap (ownerDocument 変更追従)
- *   3. View からもらった依存を `DragContext` 1 つに束ねて Router/Session に注入
+ *   3. 掴む handle への touchstart で、ブラウザのスクロールと Obsidian の
+ *      gesture を止める
  *
- * pointerdown の解析 / Strategy 生成は `DragRouter`、active gesture の
- * lifecycle (start/move/up、行の確認とドラッグの保留) は `DragSession` に委譲。
+ * pointerdown の解析 / Strategy 生成は面の router（`makeRouter` が作る）、
+ * active gesture の lifecycle (start/move/up、行の確認とドラッグの保留) は
+ * `DragSession` に委譲。
  */
-export class DragHandler {
-    private readonly context: DragContext;
-    private readonly session: DragSession;
-    private readonly router: DragRouter;
+export class DragHandler<C extends DragContext> {
+    private readonly container: HTMLElement;
+    private readonly session: DragSession<C>;
+    private readonly router: PointerRouter;
 
     private currentDoc: Document;
 
@@ -30,30 +30,10 @@ export class DragHandler {
     private readonly boundTouchMove: (e: TouchEvent) => void;
     private readonly boundPointerCancel: () => void;
 
-    constructor(
-        private readonly container: HTMLElement,
-        operations: Operations,
-        plugin: PluginContext,
-        selectionController: SelectionController,
-        onTaskClick: (taskId: string) => void,
-        getViewStartDate: () => string,
-        getViewEndDate: () => string,
-        getZoomLevel: () => number,
-    ) {
-        this.context = {
-            container,
-            index: plugin.getIndex(),
-            operations,
-            plugin,
-            selectionController,
-            onTaskClick,
-            getDateFromCol: (el) => el.dataset.date || null,
-            getViewStartDate,
-            getViewEndDate,
-            getZoomLevel,
-        };
-        this.session = new DragSession(this.context, container, operations, this.context.index);
-        this.router = new DragRouter(this.context, this.session, container);
+    constructor(context: C, makeRouter: (session: DragSession<C>) => PointerRouter) {
+        this.container = context.container;
+        this.session = new DragSession(context);
+        this.router = makeRouter(this.session);
 
         this.boundPointerDown = this.onPointerDown.bind(this);
         this.boundPointerMove = this.onPointerMove.bind(this);
@@ -129,7 +109,7 @@ export class DragHandler {
      */
     private onTouchStart(e: TouchEvent): void {
         const target = e.target as HTMLElement;
-        if (target.closest('.task-card__handle-btn')) {
+        if (target.closest(`.${HANDLE_GRIP_CLASS}`)) {
             e.stopPropagation();
             // WebKit/Blink finalize the scroll-gesture decision at touchstart;
             // dynamic touchAction='none' in pointerdown arrives too late.

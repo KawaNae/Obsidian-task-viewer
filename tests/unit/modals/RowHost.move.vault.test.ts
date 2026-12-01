@@ -101,6 +101,8 @@ async function open(lines: string[] = NOTE, opts: { opening?: MoveStart; beforeA
         sayPut: (why) => { put.push(why); },
         sayWrite: vi.fn(),
         sayPlace: (issues) => { place.push(issues); },
+        sayFilter: () => { },
+        meet: () => { },
         showDraft: vi.fn(() => { told.push(`draft:${host.draft() !== null}`); }),
         // The form's write, its fields all saved: it asks the host's.
         write: vi.fn(() => { if (host.draft()?.canWrite()) host.draft()!.write(); }),

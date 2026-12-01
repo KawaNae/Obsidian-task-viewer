@@ -89,6 +89,8 @@ async function rig(files: Record<string, string>, place: (p: CreatePlaces) => Cr
         sayPut: () => { },
         sayWrite(refusal) { this.said.push(refusal); },
         sayPlace(issues) { this.place.push(issues); },
+        sayFilter: () => { },
+        meet: () => { },
         showDraft: () => { told.push(`draft:${host.canCreate()}:${host.creating()}`); },
         write: vi.fn(() => { told.push('form create'); host.create(); }),
         putTyped: () => true,
@@ -269,7 +271,7 @@ describe('the hub on a task not written yet, its place fields read over a vault'
     it('opened on none: asks for a note, and moves to the one typed once it is read', async () => {
         const r = await rig(VAULT, () => null);
         await r.release();
-        expect(r.form.place.at(-1)).toEqual([{ at: 'form', tone: 'info', text: t('modal.newTask.noNote') }]);
+        expect(r.form.place.at(-1)).toEqual([{ at: 'form', tone: 'warning', text: t('modal.newTask.noNote') }]);
         expect(r.host.canCreate()).toBe(false);
 
         r.type('other');

@@ -1,24 +1,22 @@
 /**
  * Renders one saved list as a collapsible section: a header carrying its name,
- * task count and sort / filter / more buttons, plus a body of task cards.
+ * task count and create / sort / filter / more buttons, plus a body of task
+ * cards.
  *
  * `TaskListSections` builds every saved list with it: the pinned lists
- * stacked down the sidebar (`SidebarFrames`) and Kanban's cells on its
- * grid, one per cell.
+ * stacked down the sidebar (`SidebarFrames`).
  *
  * The header row is a part of its own (`renderSectionHeader`): the mark of
  * the fold, the name and the ⋯ button, and the fold a click on the row
  * works. A section that is no list (a markdown frame of the sidebar) is
  * headed by the same row.
  *
- * The BEM block name is a parameter rather than something this module decides.
- * What genuinely differs between the two is how the section looks — a compact
- * sidebar row versus a card with its own background and border — and the block
- * name is the handle for that. Unifying the names would mean rewriting both
- * stylesheets to no benefit, so `kanban-view__cell-*` keeps its name.
+ * The BEM block name is a parameter rather than something this module
+ * decides: the place a section is in styles it under its own names.
  */
 
 import { setIcon } from 'obsidian';
+import { t } from '../../i18n';
 import { hasConditions, type FilterState } from '../../services/filter/FilterTypes';
 import { hasSortRules, type SortState } from '../../services/sort/SortTypes';
 import { onFormEnter } from '../../modals/form/formEnter';
@@ -74,6 +72,8 @@ export interface ListSectionParams {
     sortState: SortState | undefined;
     /** Marks the filter button active. */
     filterState: FilterState | undefined;
+    /** Create a task of what the list shows (the "+" after the count). */
+    onCreateClick: (anchorEl: HTMLElement) => void;
     /** Text between the count and the buttons is view-specific; leave it out. */
     onSortClick: (anchorEl: HTMLElement) => void;
     onFilterClick: (anchorEl: HTMLElement) => void;
@@ -149,6 +149,14 @@ export function renderListSection(
         collapsed: params.collapsed,
         fill: (row) => {
             row.createSpan({ text: `(${params.taskCount})`, cls: classes.count });
+
+            // The list's act on what it shows comes first; the buttons that set the list itself follow.
+            const createBtn = makeHeaderButton(row, classes.button, 'plus');
+            createBtn.setAttribute('aria-label', t('pinnedList.createTask'));
+            createBtn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                params.onCreateClick(createBtn);
+            });
 
             const sortBtn = makeHeaderButton(row, classes.button, 'arrow-up-down');
             if (params.sortState && hasSortRules(params.sortState)) sortBtn.addClass('is-sorted');

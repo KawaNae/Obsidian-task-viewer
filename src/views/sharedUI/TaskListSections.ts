@@ -1,16 +1,14 @@
 /**
  * The saved lists of a view, drawn from their definitions: the list frames
- * of Timeline's and Calendar's sidebar (`SidebarFrames`) and the cells of
- * Kanban.
+ * of the sidebar of Timeline, Calendar and Kanban (`SidebarFrames`).
  *
  * One list is one section (`ListSectionRenderer`): which tasks it shows
- * (`PinnedListQuery`), its pages, its cards, its sort and filter popovers,
- * its rename, the top-right editor and the items its ⋯ menu shares. What
- * differs is only where the lists sit, and that is the placement's: it holds
- * the lists, writes them, and adds its own menu items (reorder and remove in
- * the sidebar, rows and columns on the board). A placement that holds
- * nothing but lists draws them all at once (`draw`); one that draws other
- * things between them draws each where it stands (`drawList`).
+ * (`PinnedListQuery`), its pages, its cards (`drawCardBatch`, as a board's
+ * column draws its own), its sort and filter popovers, its rename, the
+ * top-right editor and the items its ⋯ menu shares. Where the lists sit is
+ * the placement's: it holds the lists, writes them, and adds its own menu
+ * items (reorder and remove in the sidebar). It draws each list where it
+ * stands among the other things it holds (`drawList`).
  */
 
 import type { Menu } from 'obsidian';
@@ -21,6 +19,8 @@ import type { TaskReadService } from '../../services/data/TaskReadService';
 import type { IndexReads } from '../../services/core/TaskIndex';
 import { createDefaultListFilterState, type FilterState } from '../../services/filter/FilterTypes';
 import { PinnedListQuery } from '../../services/filter/PinnedListQuery';
+import { seedOfFilter } from '../../services/filter/FilterSeed';
+import { createToMeet } from '../sharedLogic/CreateToMeet';
 import { FilterValueCollector } from '../../services/filter/FilterValueCollector';
 import { createEmptySortState } from '../../services/sort/SortTypes';
 import { newListId } from '../../services/viewConfig/ListIds';
@@ -31,6 +31,7 @@ import { TopRightConfigEditor } from '../customMenus/TopRightConfigEditor';
 import { renderListSection, startListSectionRename, type ListSectionClasses } from './ListSectionRenderer';
 import { TaskPagingController } from './TaskPagingController';
 import type { CardReconciler } from './CardReconciler';
+import { drawCardBatch } from './CardBatch';
 
 /** What the lists read and draw with: the view's card renderer, the tasks, the plugin's menus and settings. */
 export interface ListSectionDeps {
@@ -109,17 +110,10 @@ export class TaskListSections {
         this.pendingRenameId = id;
     }
 
-    /** Draw `lists`, all the lists of the placement, into `container`, in order, one section each. */
-    draw(container: HTMLElement, lists: readonly PinnedListDefinition[], ctx: ListDrawContext): void {
-        this.keepPagesOf(lists);
-        for (const list of lists) this.drawList(container, list, ctx);
-    }
-
     /**
      * Forget the page of every list that is not among `lists`: the page a
-     * list was paged to is kept while the list is there. A placement that
-     * draws its lists one by one calls it with all of them, before it draws
-     * them.
+     * list was paged to is kept while the list is there. The placement
+     * calls it with all of its lists, before it draws them.
      */
     keepPagesOf(lists: readonly PinnedListDefinition[]): void {
         this.paging.pruneRemovedLists(new Set(lists.map(l => l.id)));
@@ -150,6 +144,7 @@ export class TaskListSections {
             collapsed: ctx.collapsed[list.id] ?? false,
             sortState: list.sortState,
             filterState: list.filterState,
+            onCreateClick: () => this.createIn(query.filter),
             onSortClick: (anchorEl) => this.openSort(list, anchorEl),
             onFilterClick: (anchorEl) => this.openFilter(list, anchorEl),
             onMoreClick: (anchorEl, event) => this.showMenu(event, list, anchorEl, nameEl()),
@@ -182,20 +177,23 @@ export class TaskListSections {
         list: PinnedListDefinition,
         reconciler: CardReconciler | null,
     ): void {
-        const settings = this.deps.plugin.settings;
-        const topRight = list.topRight
-            ? { mode: 'fields' as const, config: list.topRight }
-            : { mode: 'none' as const };
-        // Each list is its own place, so a task in several lists, or in a
-        // list and on the view's grid, is opened apart in each.
-        const scope = `${this.placement.scopePrefix}-${list.id}`;
-        for (const task of tasks) {
-            const key = { scope, name: task.id };
-            const reused = reconciler?.acquire(key, task);
-            const card = reused ?? body.createDiv('task-card');
-            if (reused) body.appendChild(reused);
-            this.deps.taskRenderer.render(card, task, settings, { key, topRight });
-        }
+        drawCardBatch(body, tasks, {
+            renderer: this.deps.taskRenderer,
+            settings: this.deps.plugin.settings,
+            // Each list is its own place, so a task in several lists, or in a
+            // list and in the view's body, is opened apart in each.
+            scope: `${this.placement.scopePrefix}-${list.id}`,
+            topRight: list.topRight ? { mode: 'fields', config: list.topRight } : { mode: 'none' },
+        }, reconciler);
+    }
+
+    /**
+     * Open "Create new task" on what the list shows, `filter` (the view's
+     * filter added where the list applies it), warned of while the task
+     * does not meet it (`createToMeet`).
+     */
+    private createIn(filter: FilterState): void {
+        createToMeet(this.deps.plugin, seedOfFilter(filter, this.deps.readService.windowContext()), { filter, from: 'list' });
     }
 
     private openSort(list: PinnedListDefinition, anchorEl: HTMLElement): void {
