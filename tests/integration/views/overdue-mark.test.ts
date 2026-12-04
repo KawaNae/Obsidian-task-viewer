@@ -7,9 +7,9 @@
  * has one. A done parent kept open by a child not done has the same mark.
  *
  * An overdue card also draws stripes in the task's colour from right of its
- * accent bar to its checkbox's right edge, in every view, and fills its own
- * checkbox's empty box with its surface. A card not overdue, or done, has
- * none.
+ * accent bar to its checkbox's right edge, in every view, crossed past the
+ * due and slanted one way past the end, and fills its own checkbox's empty
+ * box with its surface. A card not overdue, or done, has none.
  *
  * The tasks are on a day long past, in a note of the test's own; the views
  * are opened on that day. A card is found by the name its text starts with.
@@ -299,6 +299,8 @@ interface Stripes {
     barEnd: number;
     /** Whether the stripes' image holds the colour of the card's mark, the task's. */
     taskColour: boolean;
+    /** The slant of each layer of stripes in the image, in its order. */
+    slants: string[];
     /** The parent's checkbox: its right edge, whether it is checked, and whether its fill is the card's surface. */
     box: { right: number; checked: boolean; surface: boolean } | null;
     /** Whether the card's name is in its band (a timed card lower than 22px). */
@@ -343,6 +345,7 @@ function stripes(view: string, pinned = false, css: Record<string, string> = {})
                 right: b.right - c.left,
                 barEnd: parseFloat(bar.left) + parseFloat(bar.width),
                 taskColour: getComputedStyle(box).backgroundImage.includes(accent),
+                slants: getComputedStyle(box).backgroundImage.split('repeating-linear-gradient(').slice(1).map(layer => layer.split(',')[0].trim()),
                 box: input ? {
                     right: input.getBoundingClientRect().right - c.left,
                     checked: input.checked,
@@ -363,6 +366,7 @@ function eachOverdueHasStripes(r: Record<string, Stripes[]>): number {
         const at = JSON.stringify(card);
         expect(card.shows, at).toBe(true);
         expect(card.taskColour, at).toBe(true);
+        expect(card.slants, at).toEqual(card.overdue === 'past-due' ? ['-45deg', '45deg'] : ['-45deg']);
         expect(card.left, at).toBeCloseTo(card.barEnd + 1, 0);
         // A band lies over the stripes past its left edge, its checkbox in it.
         if (!card.band) {
@@ -384,6 +388,9 @@ describe('the stripes', () => {
 
     it("run from right of the bar to the checkbox's right edge on each overdue card of Timeline, timed and all-day, low and in a band", () => {
         expect(eachOverdueHasStripes(r)).toBeGreaterThanOrEqual(7);
+        // Crossed past the due, one way past the end.
+        expect(r['od-tall'][0]).toMatchObject({ overdue: 'past-due', slants: ['-45deg', '45deg'] });
+        expect(r['od-low'][0]).toMatchObject({ overdue: 'past-end', slants: ['-45deg'] });
         expect(r['od-band'][0].band).toBe(true);
         expect(r['od-low'][0].band).toBe(false);
     });
