@@ -1,7 +1,7 @@
 /**
  * A card's overdue mark, in the running E2E vault: a lucide icon of the
  * overdue level (`calendar-x` past the due, `clock-alert` past the end), in
- * the level's colour, before the start time when the top right shows one,
+ * the task's colour, before the start time when the top right shows one,
  * else before the name, right after the checkbox. A timed card too low for
  * its time row (32px or lower) shows the mark before its name instead, in
  * its name band when it has one. A done parent kept open by a child not
@@ -35,6 +35,8 @@ const NOTE = [
     `- [x] od-parent #${TAG} @${DAY}T17:00>18:30`,
     `    - [ ] od-child`,
     `- [ ] od-allday #${TAG} @${DAY}>>${DAY}`,
+    `- [ ] od-tinted #${TAG} @${DAY}T19:00>20:00`,
+    `    - tv-color:: teal`,
     '',
 ].join('\n');
 
@@ -162,24 +164,22 @@ afterAll(async () => {
 
 describe("Timeline's timed cards", () => {
     let r: Record<string, Mark[]>;
-    let red: string;
-    let orange: string;
+    let link: string;
 
     beforeAll(() => {
         openView('od-tl', 'timeline-view', { date: DAY, daysToShow: 1, zoomLevel: 1, showSidebar: false });
         r = marks('od-tl');
-        red = colorOf('od-tl', 'var(--color-red)');
-        orange = colorOf('od-tl', 'var(--color-orange)');
+        link = colorOf('od-tl', 'var(--tv-link)');
     });
 
-    it('show the mark before the start time on a card tall enough for its time, in full and in the colour of its level', () => {
+    it('show the mark before the start time on a card tall enough for its time, in full and in the colour of a task with none, a link\'s', () => {
         const [card] = r['od-tall'];
         expect(card.height).toBeGreaterThan(32);
         expect(card.overdue).toBe('past-due');
         const mark = shown(card);
         expect(mark.at).toBe('time');
         expect(mark.icon).toContain('lucide-calendar-x');
-        expect(mark.color).toBe(red);
+        expect(mark.color).toBe(link);
         expect(card.timeOpacity).toEqual(['1', '0.8']);
         // Named for its tooltip, and a pointer reaches it through the time row, which takes none.
         expect(mark.label).toBe(tr('aria.pastDue'));
@@ -194,7 +194,12 @@ describe("Timeline's timed cards", () => {
         const mark = shown(card);
         expect(mark).toMatchObject({ at: 'name', afterBox: true });
         expect(mark.icon).toContain('lucide-clock-alert');
-        expect(mark.color).toBe(orange);
+        expect(mark.color).toBe(link);
+    });
+
+    it("show the mark in the task's colour", () => {
+        const [card] = r['od-tinted'];
+        expect(shown(card).color).toBe(colorOf('od-tl', 'teal'));
     });
 
     it('show the mark in the name band of a card that has one', () => {
