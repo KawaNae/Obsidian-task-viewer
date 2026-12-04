@@ -249,7 +249,9 @@
     "openDailyNote": "Open daily note: {{label}}",
     "openWeeklyNote": "Open weekly note: {{label}}",
     "due": "Due: {{date}}",
-    "alias": "Alias"
+    "alias": "Alias",
+    "pastDue": "Past due",
+    "pastEnd": "Past end"
   },
   "command": {
     "openTimeline": "Open Timeline View",

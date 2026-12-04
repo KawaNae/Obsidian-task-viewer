@@ -249,7 +249,9 @@
     "openDailyNote": "デイリーノートを開く: {{label}}",
     "openWeeklyNote": "週次ノートを開く: {{label}}",
     "due": "期限: {{date}}",
-    "alias": "エイリアス"
+    "alias": "エイリアス",
+    "pastDue": "期限を過ぎています",
+    "pastEnd": "終了を過ぎています"
   },
   "command": {
     "openTimeline": "タイムラインビューを開く",
