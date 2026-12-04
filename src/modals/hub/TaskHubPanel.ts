@@ -219,7 +219,7 @@ export class TaskHubPanel {
             source.link,
             opening,
         );
-        const makePlace: PlaceMaker = (parent) => new RowPlace(app, parent, host, !host.task().isReadOnly, (path) => deps.plugin.getCreatePlaces().openNote(path));
+        const makePlace: PlaceMaker = (parent) => new RowPlace(app, deps.plugin.menuPresenter, parent, host, !host.task().isReadOnly, (path) => deps.plugin.getCreatePlaces().openNote(path));
         const panelOptions: TaskHubPanelOptions = 'move' in options ? { focusField: 'place' } : options;
         return new TaskHubPanel(app, host, deps, panelOptions, {
             source: source.make, turns: TaskHubPanel.rowHubs, place: makePlace, title: t('modal.hub.title'),
@@ -262,8 +262,8 @@ export class TaskHubPanel {
         const source = hubSource(app, () => host.seat());
         const { host, fields } = draftHostOf(app, place, seed, { ...deps, settings: () => deps.plugin.settings, source: source.link }, opening);
         const makePlace: PlaceMaker = fields
-            ? (parent) => new PlacePane(app, parent, fields)
-            : (parent) => new PlaceShown(parent, () => host.shown(), { why: t('modal.newTask.childFixed') });
+            ? (parent) => new PlacePane(app, parent, { ...fields, menus: deps.plugin.menuPresenter })
+            : (parent) => new PlaceShown(parent, () => host.shown(), deps.plugin.menuPresenter, { why: t('modal.newTask.childFixed') });
         const options: TaskHubPanelOptions = { focusField: place === null ? 'place' : 'name' };
         return new TaskHubPanel(app, host, deps, options, {
             source: source.make, turns: null, place: makePlace, title: t('modal.newTask.title'), beginMove: null,
@@ -515,7 +515,7 @@ export function draftHostOf(
     seed: DraftSeed,
     deps: DraftPlaceDeps & { settings: () => TaskViewerSettings; source?: RowSourceLink },
     opening: DraftOpening = {},
-): { host: DraftHost; fields: PlacePaneOptions | null } {
+): { host: DraftHost; fields: Omit<PlacePaneOptions, 'menus'> | null } {
     const newFolder = () => NoteName.defaultFolder(app, '');
     const opened = place ?? undefined;
     const seedFor = (path: string) => deps.places.seedAt(path, opened);

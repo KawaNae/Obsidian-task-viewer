@@ -147,6 +147,12 @@ export class PlaceFields {
         return { headings: read.headings, issues: [...noteIssues(read), ...headingIssues(read)], made: null };
     }
 
+    /** The path of the note the fields name, as last answered: there, or to be made; null where they name none, or it could not be read. */
+    path(): string | null {
+        const read = this.answer.value;
+        return read && (read.kind === 'new' || read.kind === 'existing') ? read.path : null;
+    }
+
     dispose(): void {
         this.disposed = true;
         this.unlisten();

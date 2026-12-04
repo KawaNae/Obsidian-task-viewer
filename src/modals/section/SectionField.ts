@@ -2,7 +2,7 @@ import type { App } from 'obsidian';
 import { t } from '../../i18n';
 import { renderComplex } from '../../suggest/candidateView';
 import { ShownSuggest } from '../../suggest/ShownSuggest';
-import { createClearableInput, type ClearButton } from '../form/ClearButton';
+import { createClearableInput, type FieldEnd } from '../form/ClearButton';
 import { onFormEnter } from '../form/formEnter';
 import { TextPick } from '../form/TextPick';
 import { createFormRow } from '../form/formRow';
@@ -42,7 +42,7 @@ export class SectionField {
     private readonly headingInput: HTMLInputElement;
     private readonly headingSays: HTMLElement;
     private readonly suggest: SectionChoiceSuggest;
-    private readonly headingClear: ClearButton;
+    private readonly headingClear: FieldEnd;
     /** The heading picked: the note it was picked in, and its line there. */
     private readonly picked: TextPick<{ path: string; line: number }>;
 
@@ -57,7 +57,7 @@ export class SectionField {
 
         const { row, says } = createFormRow(container, t('modal.heading'), { icon: 'heading' });
         this.headingSays = says;
-        ({ input: this.headingInput, clear: this.headingClear } = createClearableInput(row, t('modal.section.wholeNote')));
+        ({ input: this.headingInput, end: this.headingClear } = createClearableInput(row, t('modal.section.wholeNote')));
         const { heading } = opts.initial;
         this.headingInput.value = heading.text;
         this.headingClear.sync();

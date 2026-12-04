@@ -3,7 +3,7 @@ import { t } from '../../i18n';
 import type { NoteAsk } from '../../services/data/NoteName';
 import type { FieldFocus, SelectionOnFocus } from '../../utils/FieldFocus';
 import { NoteSuggest } from '../../suggest/NoteSuggest';
-import { createClearableInput, type ClearButton } from '../form/ClearButton';
+import { createClearableInput, type FieldEnd } from '../form/ClearButton';
 import { onFormEnter } from '../form/formEnter';
 import { TextPick } from '../form/TextPick';
 import { createFormRow } from '../form/formRow';
@@ -12,7 +12,8 @@ import { createFormRow } from '../form/formRow';
  * How the text of a field that names a note or a heading is met as the
  * focus comes to it: the caret after it. Such a name has no fixed shape, and
  * is mended (a part of it changed, `Tasks` to `Tasks 2`) as often as
- * replaced; the field's × empties it in one press for a name typed anew.
+ * replaced; the field's × (the hub's …, Clear value) empties it for a name
+ * typed anew.
  */
 export const NAME_ON_FOCUS: SelectionOnFocus = 'end';
 
@@ -25,6 +26,8 @@ export interface NoteFieldOptions {
     onChange: () => void;
     /** Enter in the field, when it is not picking from its list. */
     onEnter: () => void;
+    /** What stands at the field's end and empties it, built in the field's box: a × (`createClearableInput`) where none is given. */
+    end?: (box: HTMLElement, input: HTMLInputElement) => FieldEnd;
 }
 
 /**
@@ -42,9 +45,9 @@ export interface NoteFieldOptions {
  * no note is there. The note is picked while the field holds the text the
  * pick put in, typed back or not, and the text is read on its own while it
  * differs (`TextPick`). An unresolved link picks none and puts its text in,
- * which names the note the form makes. Its ×
- * empties it as deleting the text does, the focus left in it
- * (`createClearableInput`). Which note that is, and what is said of it
+ * which names the note the form makes. What stands at its end (`end`: a ×,
+ * the focus left in the field, or the hub's …) empties it as deleting the
+ * text does (`createClearableInput`). Which note that is, and what is said of it
  * under the row ({@link says}), is the form's to find out.
  */
 export class NoteField {
@@ -52,7 +55,8 @@ export class NoteField {
     /** The line under the row, where what is said of the note goes. */
     readonly says: HTMLElement;
     private readonly suggest: NoteSuggest;
-    private readonly clear: ClearButton;
+    /** What empties the field, at its end: a ×, or the hub's …. */
+    private readonly end: FieldEnd;
     /** The path of the note picked. */
     private readonly picked: TextPick<string>;
     /** Whom a change of the field is told to. */
@@ -61,9 +65,9 @@ export class NoteField {
     constructor(app: App, container: HTMLElement, opts: NoteFieldOptions) {
         const { row, says } = createFormRow(container, t('modal.note'), { icon: 'file-text' });
         this.says = says;
-        ({ input: this.input, clear: this.clear } = createClearableInput(row, t('modal.notePlaceholder')));
+        ({ input: this.input, end: this.end } = createClearableInput(row, t('modal.notePlaceholder'), opts.end));
         this.input.value = opts.initial.text;
-        this.clear.sync();
+        this.end.sync();
         this.picked = new TextPick(opts.initial.picked, opts.initial.text);
         this.input.addEventListener('input', () => opts.onChange());
         this.suggest = new NoteSuggest(app, this.input, {
@@ -89,7 +93,7 @@ export class NoteField {
     private put(picked: string | null, text: string): void {
         this.picked.pick(picked, text);
         this.input.value = text;
-        this.clear.sync();
+        this.end.sync();
         this.changed();
     }
 
@@ -98,10 +102,10 @@ export class NoteField {
         return { to: this.input, selection: NAME_ON_FOCUS };
     }
 
-    /** The field taking input or not, its × with it. */
+    /** The field taking input or not, what stands at its end with it. */
     setEnabled(enabled: boolean): void {
         this.input.disabled = !enabled;
-        this.clear.sync();
+        this.end.sync();
     }
 
     /** What the field holds now. */
