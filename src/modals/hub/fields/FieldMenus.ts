@@ -1,6 +1,6 @@
 import { t } from '../../../i18n';
 import type { CascadeSourceKind } from '../CascadeSource';
-import type { FieldMenuHead, FieldMenuItem } from '../../form/FieldMenuButton';
+import { CLEAR_VALUE_LINE, type FieldMenuHead, type FieldMenuItem } from '../../form/FieldMenuButton';
 import type { DropName, FieldAction, FieldMenuHeadModel } from './FieldState';
 
 /**
@@ -51,11 +51,11 @@ const SOURCE_LINES: Record<CascadeSourceKind, readonly [title: string, icon: str
 const ACTION_LINES: Record<Exclude<FieldAction['action'], 'dropOwn'>, readonly [title: string, icon: string]> = {
     openSource: ['modal.hub.openInheritedLine', 'external-link'],
     noValue: ['modal.hub.setNoValue', 'ban'],
-    writeInherited: ['modal.hub.writeInherited', 'copy'],
+    writeInherited: ['modal.hub.writeInherited', 'arrow-down-to-line'],
 };
 
 const DROP_LINES: Record<DropName, readonly [title: string, icon: string]> = {
-    clearValue: ['modal.hub.clearValue', 'eraser'],
+    clearValue: CLEAR_VALUE_LINE,
     clearToInherited: ['modal.hub.clearToInherited', 'undo-2'],
     followInherited: ['modal.hub.followInherited', 'undo-2'],
     deleteKey: ['modal.hub.deleteKey', 'trash'],

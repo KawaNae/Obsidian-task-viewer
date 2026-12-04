@@ -4,6 +4,7 @@ import type { Task } from '../../../src/types';
 import { formatRow } from '../../../src/services/parsing/TaskLineFormat';
 import { nameOutsideIndex, readLine } from '../helpers/readLine';
 import { makeTask as baseMakeTask } from '../helpers/makeTask';
+import { t } from '../../../src/i18n';
 
 const parser = new TVInlineParser();
 
@@ -427,6 +428,31 @@ describe('TVInlineParser', () => {
                 expect(again.validation?.rule, line).toBe('parse-error');
                 expect(formatRow(again)).toBe(formatted);
             }
+        });
+
+        // A due of a time alone names no due: the block is not read, the task
+        // is told why, and the line keeps the block through a write-back.
+        it('reads no dates of a block whose due writes a time alone, and flags it', () => {
+            for (const line of ['- [ ] task @2026-10-12>>17:00', '- [ ] task @>>17:00', '- [ ] task @2026-10-12T09:00>10:00>17:00']) {
+                const task = nameOutsideIndex(parser.parse(line, 'test.md', 0)!);
+                expect(task.startDate, line).toBeUndefined();
+                expect(task.startTime, line).toBeUndefined();
+                expect(task.endTime, line).toBeUndefined();
+                expect(task.due, line).toBeUndefined();
+                expect(task.content, line).toBe('task');
+                expect(task.validation?.rule, line).toBe('parse-error');
+                expect(task.validation?.severity, line).toBe('error');
+                expect(task.validation?.message, line).toBe(t('validation.dueWithoutDate', { value: '17:00' }));
+                const formatted = formatRow({ ...task, statusChar: 'x' });
+                expect(formatted, line).toBe(line.replace('[ ]', '[x]'));
+            }
+        });
+
+        it('tells both a day that does not exist and a due of a time alone', () => {
+            const task = parser.parse('- [ ] task @2026-02-30>>17:00', 'test.md', 0)!;
+            expect(task.validation?.message).toBe(
+                `${t('validation.noSuchDate', { values: '2026-02-30' })} ${t('validation.dueWithoutDate', { value: '17:00' })}`,
+            );
         });
 
         it('writes new dates before a block that does not read, which stays as written', () => {

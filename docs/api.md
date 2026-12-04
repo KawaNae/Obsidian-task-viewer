@@ -600,3 +600,28 @@ const api = app.plugins.plugins['obsidian-task-viewer'].api;
 const result = await api.list({ tag: 'reading', status: ' ' });
 dv.list(result.tasks.map(t => `${t.content} (${t.due ?? 'no due'})`));
 ```
+
+### 描き直しでのちらつき
+
+Dataview は、保管庫のどのノートが変わっても、しばらくあとに（設定の `refreshEnabled` と `refreshInterval`。既定では約 2.5 秒後）dataviewjs のブロックを描き直します。描き直しの最初にブロックを空にし、そのあとでスクリプトが終わるのを待ちます。スクリプトの中に、ファイルの読み込みのような本当に待つ処理があると、空のブロックが数コマ描かれ、ブロックが縮んでまた戻ります（ちらつき）。本当に待たないスクリプトは、1 コマの中で描き終わるので、空の状態は描かれません。ちらつきは、ノートの中のブロックにも、サイドバーの markdown の枠に置いたブロックにも起きます。
+
+空にする処理と待つ処理は Dataview のものなので、プラグインの側では直せません。ブロックのスクリプトが本当に待たないように書きます。
+
+API の呼び出しは、次のとおりです。
+
+- `list`、`today`、`tasksForDateRange`、`categorizedTasksForDateRange`: `filterFile` を渡さなければ、ファイルを読みません。`filterFile`（`list` を添えた場合も）を渡すと、フィルタのファイルを読むので、描き直しのたびに待つ処理が入ります。フィルタは `filter` や `tag` などのパラメータで渡すと、読まずに済みます
+- `get`、`getStartHour`、`onChange`、`help`: 同期の関数で、待ちません
+- `create`、`update`、`delete`、`duplicate`、`insertChildTask`: ノートを読み書きします。描き直しのたびに走る場所には置かず、ボタンなどの操作から呼びます
+
+共有のスクリプトを `app.vault.adapter.read` で毎回読むと、ブロックのたびに待つ処理が入ります。ファイルの更新時刻が変わるまで、読んだ中身を覚えておくと、待たずに済みます。
+
+```dataviewjs
+const f = app.vault.getAbstractFileByPath('Scripts/shared.js');
+const c = window.__sharedScript;
+const src = c?.mtime === f.stat.mtime ? c.src
+  : (window.__sharedScript = { mtime: f.stat.mtime, src: await app.vault.cachedRead(f) }).src;
+const _m = { exports: {} };
+new Function('module', 'exports', src)(_m, _m.exports);
+```
+
+更新時刻が前と同じなら、覚えた中身を使い、`await` が実行されません。変わったときだけ `cachedRead` で読みます。Dataview の版による違いは確かめていません。

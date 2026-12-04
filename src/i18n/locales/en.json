@@ -77,9 +77,9 @@
       "childCollapseThresholdDesc": "Task cards collapse their child items into a toggle when the count reaches this number. Set to 1 to always collapse cards that have any children.",
       "timeline": "Timeline",
       "pastDaysToShow": "Past Days to Show",
-      "pastDaysToShowDesc": "Number of past days to always display in the timeline, even when there are no incomplete tasks on those days.",
+      "pastDaysToShowDesc": "Number of past days to always display in the timeline, even when there are no incomplete tasks on those days. A view can override it.",
       "startFromOldestOverdue": "Start from oldest overdue task",
-      "startFromOldestOverdueDesc": "When enabled, the timeline starts at the date of the oldest overdue task if any exist. When disabled, overdue tasks are ignored and the timeline starts from today (with the configured Past Days to Show).",
+      "startFromOldestOverdueDesc": "When enabled, the timeline starts at the date of the oldest overdue task if any exist. When disabled, overdue tasks are ignored and the timeline starts from today (with the configured Past Days to Show). A view can override it.",
       "defaultZoomLevel": "Default Zoom Level",
       "defaultZoomLevelDesc": "Default zoom level for new Timeline views. Each view can override this independently.",
       "calendarMiniCalendar": "Calendar / Mini Calendar",
@@ -99,8 +99,8 @@
       "homeLatitudeDesc": "-90 to 90. Used to compute sunrise / sunset times.",
       "homeLongitude": "Longitude",
       "homeLongitudeDesc": "-180 to 180. Used to compute sunrise / sunset times.",
-      "showWeekNumbers": "Show Week Numbers",
-      "showWeekNumbersDesc": "Show week numbers in Calendar and Mini Calendar views. The number matches the week-number token of the weekly note filename format.",
+      "showWeekColumn": "Show week column",
+      "showWeekColumnDesc": "Show a week-number column in Calendar and Mini Calendar views. The number matches the week-number token of the weekly note filename format. A view can override it.",
       "timer": "Timer",
       "customWorkMinutes": "Custom Pomodoro Work Minutes",
       "customWorkMinutesDesc": "Custom Work duration in minutes for the Pomodoro timer.",
@@ -121,7 +121,7 @@
       "overlapModeAuto": "Switch automatically",
       "overlapModeSideBySide": "Side by side",
       "showWeekRow": "Show week row",
-      "showWeekRowDesc": "Show a week-number row above the date header in Timeline and Schedule views.",
+      "showWeekRowDesc": "Show a week-number row above the date header in Timeline and Schedule views. A view can override it.",
       "mobileTopOffset": "Mobile top offset (px)",
       "mobileTopOffsetDesc": "Top offset for mobile views when the header is hidden. Prevents overlap with the OS status bar.",
       "fixMobileGradientWidth": "Fix mobile gradient width",
@@ -249,7 +249,9 @@
     "openDailyNote": "Open daily note: {{label}}",
     "openWeeklyNote": "Open weekly note: {{label}}",
     "due": "Due: {{date}}",
-    "alias": "Alias"
+    "alias": "Alias",
+    "pastDue": "Past due",
+    "pastEnd": "Past end"
   },
   "command": {
     "openTimeline": "Open Timeline View",
@@ -273,8 +275,12 @@
     "toggleMoonPhase": "Show moon phase",
     "toggleAllDay": "All-day section",
     "toggleTimeline": "Timeline",
-    "followGlobal": "Follow global setting",
-    "overlapMode": "Overlapping cards"
+    "overlapMode": "Overlapping cards",
+    "restoreDisplay": "Reset display to plugin settings",
+    "weekRow": "Week row",
+    "weekColumn": "Week column",
+    "pastDaysOne": "1 day",
+    "pastDaysCount": "{{n}} days"
   },
   "toolbar": {
     "today": "Today",
@@ -551,6 +557,7 @@
       "tabBasic": "General",
       "tabDetail": "Details",
       "readOnlyNotice": "This task is read-only (external plugin format) — editing is disabled.",
+      "readOnlyFixed": "A read-only task's location cannot be changed",
       "taskMissing": "This task no longer exists.",
       "tags": "Tags",
       "color": "Color",
@@ -577,6 +584,9 @@
       "clearToInherited": "Clear and follow inherited value",
       "followInherited": "Follow inherited value",
       "writeInherited": "Write inherited value to this task",
+      "copyValue": "Copy value",
+      "copyNoteName": "Copy note name",
+      "copyNotePath": "Copy path from vault folder",
       "deleteKey": "Delete key",
       "typeText": "Type: text",
       "typeNumber": "Type: number",
@@ -766,7 +776,7 @@
     "sameDayInversion": "End time ({{endTime}}) is before start time ({{startTime}}) on the same day.",
     "endBeforeStart": "End date ({{endDate}}) is before start date ({{startDate}}).",
     "endTimeWithoutStart": "End time specified without start time.",
-    "dueWithoutDate": "Due must include a date (YYYY-MM-DD).",
+    "dueWithoutDate": "The date block's due writes a time and no date: {{value}}. A due needs a date (YYYY-MM-DD); the block is not read, and stays as written.",
     "startRequiresDate": "Start: date is required when time is specified.",
     "endRequiresDate": "End: date is required when there is no start date.",
     "dueRequiresDate": "Due: date is required when time is specified.",
@@ -780,8 +790,7 @@
     "sameDayInversion": "Correct the end time or change the end date.",
     "endBeforeStart": "Correct the end date.",
     "endTimeWithoutStart": "Add a start time.",
-    "endTimeWithoutStartExample": "Write a start time. For example, `{{sameDay}}` to end at {{time}} the same day, or `{{otherDay}}` to end at {{time}} on {{endDate}}.",
-    "dueWithoutDate": "Add a date to the due field."
+    "endTimeWithoutStartExample": "Write a start time. For example, `{{sameDay}}` to end at {{time}} the same day, or `{{otherDay}}` to end at {{time}} on {{endDate}}."
   },
   "menu": {
     "properties": "Properties",
@@ -970,6 +979,8 @@
     "exportFailed": "Export failed. See console for details.",
     "logCopied": "Log copied to clipboard",
     "logCopyFailed": "Failed to copy log",
+    "valueCopied": "Value copied to clipboard",
+    "valueCopyFailed": "Failed to copy value",
     "imageSaved": "Image saved to {{path}}"
   },
   "sidebar": {

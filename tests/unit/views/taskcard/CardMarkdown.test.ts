@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { FakeEl } from '../../helpers/cardDom';
 
 /**
  * A card's markdown is drawn by one call that does not wait: the body is in
@@ -75,5 +76,34 @@ describe('renderCardMarkdown', () => {
 
         await expect(m.renderCardMarkdown({} as never, '- [ ] a', el(), 'a.md', {} as never)).resolves.toBeUndefined();
         expect(m.errors().map(e => e.message)).toEqual([expect.stringContaining('boom')]);
+    });
+});
+
+describe('prependToLine', () => {
+    /** A task's line as Obsidian draws it: the box and the text in the item, or both in a paragraph of a loose list. */
+    function line(loose: boolean) {
+        const item = new FakeEl('li', 'task-list-item');
+        const host = loose ? item.createEl('p') : item;
+        const box = host.createEl('input', { cls: 'task-list-item-checkbox' });
+        host.appendText('name');
+        item.createEl('ul');
+        return { item, host, box };
+    }
+
+    it.each([false, true])('puts the element right after the checkbox (loose: %s)', async (loose) => {
+        const { prependToLine } = await import('../../../../src/views/taskcard/CardMarkdown');
+        const { item, host, box } = line(loose);
+        const mark = new FakeEl('span');
+        prependToLine(item as unknown as HTMLElement, mark as unknown as HTMLElement);
+        expect(host.childNodes.slice(0, 3)).toEqual([box, mark, expect.objectContaining({ textContent: 'name' })]);
+    });
+
+    it('puts the element before the text of a line with no checkbox', async () => {
+        const { prependToLine } = await import('../../../../src/views/taskcard/CardMarkdown');
+        const item = new FakeEl('li');
+        item.appendText('name');
+        const mark = new FakeEl('span');
+        prependToLine(item as unknown as HTMLElement, mark as unknown as HTMLElement);
+        expect(item.childNodes[0]).toBe(mark);
     });
 });

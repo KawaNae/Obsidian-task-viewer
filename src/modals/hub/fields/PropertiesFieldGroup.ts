@@ -10,7 +10,7 @@ import { PropertyValueInput, type PropertyLineValue } from '../../../services/pa
 import type { Read } from '../../../utils/values/Read';
 import { CascadeSource } from '../CascadeSource';
 import { TaskUpdateBuilder } from '../../form/TaskUpdateBuilder';
-import { FieldMenuButton, type FieldMenu, type FieldMenuHead, type FieldMenuItem } from '../../form/FieldMenuButton';
+import { FieldMenuButton, copyItems, type FieldMenu, type FieldMenuHead, type FieldMenuItem } from '../../form/FieldMenuButton';
 import { createFormRow } from '../../form/formRow';
 import { onFormEnter } from '../../form/formEnter';
 import { bindField, onWritten, type BoundField, type Written } from '../../form/bindField';
@@ -49,7 +49,8 @@ import {
  * - メニュー: 先頭に灰色で押せない属性の行（型、継承元）と区切り線を出す。自分の
  *   文字の値は「リストに変換する」で 1 項目のリストに、項目が 1 つの自分のリストは
  *   「単一の値に変換する」でその項目の値になる。「継承した値をこのタスクに書く」は
- *   選んだ時点で、継承した値をその綴りのまま書く
+ *   選んだ時点で、継承した値をその綴りのまま書く。「値をコピー」は行に見えている値
+ *   （打った字、自分の値、無ければ継承した値。リストは項目をつないだもの）をコピーする
  *
  * 行はキーを大文字と小文字を区別せずに1つずつ出し（`PropertyKey`）、キーは
  * 効いている値を書いた層の綴りで出す。
@@ -346,8 +347,8 @@ export class PropertiesFieldGroup implements ClosingPart {
         this.valueSays.set(folded, says);
 
         const buttons: FieldMenuButton[] = [];
-        /** The row's menu button, put in `box` (`inline` in a line of chips), over the row's `fields`. */
-        const menu: RowMenu = (box, inline, fields) => { buttons.push(this.menuButton(box, folded, key, inline, fields)); };
+        /** The row's menu button, put in `box` (`inline` in a line of chips), over the row's `fields`, copying what `shown` gives. */
+        const menu: RowMenu = (box, inline, fields, shown) => { buttons.push(this.menuButton(box, folded, key, inline, fields, shown)); };
         let restyleField = (_now: PropertyRow) => { /* a list's or a blank field's look is its shape's */ };
         if (field.kind === 'text') restyleField = this.textField(row, folded, key, disabled, menu);
         else if (field.kind === 'list') this.listField(row, folded, key, field, disabled, menu);
@@ -381,14 +382,14 @@ export class PropertiesFieldGroup implements ClosingPart {
      * written first. An item done builds the rows anew, and puts the focus
      * in no field: a tap brings up no keyboard.
      */
-    private menuButton(box: HTMLElement, folded: string, key: string, inline: boolean, fields: () => readonly HTMLElement[]): FieldMenuButton {
+    private menuButton(box: HTMLElement, folded: string, key: string, inline: boolean, fields: () => readonly HTMLElement[], shown: () => string): FieldMenuButton {
         return new FieldMenuButton(box, {
             label: t('modal.hub.fieldMenu', { field: key }),
             key: `${propField(key)}:menu`,
             fields,
             menu: () => {
                 const prop = this.rowNow(folded);
-                return prop ? this.drawnMenu(prop) : { heads: [], items: [] };
+                return prop ? this.drawnMenu(prop, shown()) : { heads: [], items: [] };
             },
             presenter: this.ctx.plugin.menuPresenter,
             disabled: () => this.ctx.isShut(),
@@ -397,8 +398,8 @@ export class PropertiesFieldGroup implements ClosingPart {
         });
     }
 
-    /** The row's menu as its button draws it. */
-    private drawnMenu(prop: PropertyRow): FieldMenu {
+    /** The row's menu as its button draws it, copying `shown`, what the row's field shows, first. */
+    private drawnMenu(prop: PropertyRow, shown: string): FieldMenu {
         const { type, menu } = this.menuOf(prop);
         const heads: FieldMenuHead[] = [];
         if (type) {
@@ -414,7 +415,7 @@ export class PropertiesFieldGroup implements ClosingPart {
             }
             return FieldMenus.item(entry, run);
         });
-        return { heads, items };
+        return { heads, items: [...copyItems(shown), ...items] };
     }
 
     /** Do what the menu item `entry` of the row `prop` does. */
@@ -501,7 +502,7 @@ export class PropertiesFieldGroup implements ClosingPart {
             signal: this.built.signal,
         });
         this.valueBound.set(folded, value);
-        if (!disabled) menu(box, false, () => [valueInput]);
+        if (!disabled) menu(box, false, () => [valueInput], () => look.shown());
 
         return (now) => {
             value.set(lineValueOf(valueOf(PropertyRows.fieldOf(now))));

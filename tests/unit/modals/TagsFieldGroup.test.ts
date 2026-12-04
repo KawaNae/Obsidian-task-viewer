@@ -1,10 +1,12 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { TagsFieldGroup } from '../../../src/modals/hub/fields/TagsFieldGroup';
 import type { FieldGroupContext } from '../../../src/modals/hub/fields/FieldGroupContext';
 import { holdPresses } from '../../../src/views/sharedUI/PressCommit';
 import type { Task } from '../../../src/types';
 import { makeTask } from '../helpers/makeTask';
 import { FocusDoc, asEl, type FocusEl } from '../helpers/focusDom';
+import { menuSpy } from '../helpers/menuSpy';
+import { t } from '../../../src/i18n';
 
 /**
  * A hub's tags in a stand-in DOM (`focusDom`) whose panel holds the presses
@@ -17,6 +19,7 @@ function setUp(tags: string[], inherited: string[] = []) {
     const doc = new FocusDoc();
     let task: Task = makeTask({ tags, ...(inherited.length > 0 ? { cascadeContext: { tags: inherited } } : {}) });
     const writes: string[][] = [];
+    const menus = menuSpy();
     const ctx = {
         task: () => task,
         isShut: () => false,
@@ -33,6 +36,7 @@ function setUp(tags: string[], inherited: string[] = []) {
         openSource: null,
         issues: { set: () => { }, redraw: () => { } },
         rebuilt: () => { },
+        plugin: { menuPresenter: menus.presenter },
     } as unknown as FieldGroupContext;
     const root = doc.root();
     holdPresses(asEl(root));
@@ -40,6 +44,8 @@ function setUp(tags: string[], inherited: string[] = []) {
     const chips = () => root.findAll('task-hub__tag-chip');
     return {
         doc,
+        menus,
+        root,
         writes,
         add: () => root.find('task-hub__tag-add-wrap')!.find('tv-ctrl__input')!,
         chips: () => chips().map(chip => chip.children[0].text),
@@ -73,5 +79,39 @@ describe('a tag of its own the task inherits as well', () => {
         expect(s.chips()).toEqual(['#a', '#b']);
         expect(s.inheritedChips()).toEqual(['#a']);
         expect(s.removeOf('a')).toBeNull();
+    });
+});
+
+describe('the tags\' …, at the add field\'s end', () => {
+    const menuButton = (s: ReturnType<typeof setUp>) => s.root.find('task-hub__tag-add-wrap')!.find('tv-form__menu-button')!;
+
+    it('copies the tags the chips show as #a #b, the inherited ones among them', async () => {
+        const written: string[] = [];
+        vi.stubGlobal('navigator', { clipboard: { writeText: async (text: string) => { written.push(text); } } });
+        try {
+            const s = setUp(['a', 'b'], ['c']);
+            menuButton(s).click();
+            const items = s.menus.last()!.items;
+            expect(items.map(item => [item.title, item.icon])).toEqual([[t('modal.hub.copyValue'), 'copy']]);
+            items[0].click!();
+            await Promise.resolve();
+            expect(written).toEqual(['#a #b #c']);
+        } finally {
+            vi.unstubAllGlobals();
+        }
+    });
+
+    it('is hidden while there is no tag', () => {
+        expect(menuButton(setUp([])).style.display).toBe('none');
+        expect(menuButton(setUp([], ['c'])).style.display).toBe('');
+    });
+
+    it('pressed with a tag typed in the add field, adds it first, as the hub\'s buttons do, and copies it with the rest', () => {
+        const s = setUp(['a']);
+        s.add().focus();
+        s.add().type('zz');
+        menuButton(s).press();
+        expect(s.writes).toEqual([['a', 'zz']]);
+        expect(s.menus.last()!.items.map(item => item.title)).toEqual([t('modal.hub.copyValue')]);
     });
 });

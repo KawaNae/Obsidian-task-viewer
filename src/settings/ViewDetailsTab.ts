@@ -94,8 +94,8 @@ export function render(el: HTMLElement, plugin: PluginContext, fields: SettingFi
     el.createEl('h3', { text: t('settings.views.calendarMiniCalendar'), cls: 'setting-section-header' });
 
     new Setting(el)
-        .setName(t('settings.views.showWeekNumbers'))
-        .setDesc(t('settings.views.showWeekNumbersDesc'))
+        .setName(t('settings.views.showWeekColumn'))
+        .setDesc(t('settings.views.showWeekColumnDesc'))
         .addToggle(toggle => toggle
             .setValue(plugin.settings.calendarShowWeekNumbers)
             .onChange(async (value) => {

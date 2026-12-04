@@ -53,11 +53,12 @@
     border-color: transparent;
 }
 
-/* / (half-done: left half filled) */
+/* / (half-done: left half filled; the right half shows what lies behind,
+   or `--tv-checkbox-empty` where a card fills its box, _task-card.css) */
 .task-viewer-global-styles input[data-task="/"].task-list-item-checkbox:checked,
 .task-viewer-global-styles li[data-task="/"]>input.task-list-item-checkbox:checked,
 .task-viewer-global-styles li[data-task="/"]>p>input.task-list-item-checkbox:checked {
-    background: linear-gradient(to right, var(--file-accent, var(--tv-accent)) 50%, transparent 50%) !important;
+    background: linear-gradient(to right, var(--file-accent, var(--tv-accent)) 50%, var(--tv-checkbox-empty, transparent) 50%) !important;
     border-color: var(--checkbox-border-color);
     -webkit-mask-image: none !important;
     mask-image: none !important;

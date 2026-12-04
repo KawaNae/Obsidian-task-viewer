@@ -2,13 +2,19 @@ import { setIcon } from 'obsidian';
 import { t } from '../../i18n';
 import { DateNavigator, ViewSettingsMenu, MaskToggleButton, ViewToolbarBase, appendCompactFilterAndMask, editViewFilter } from '../sharedUI/ViewToolbar';
 import { DateLabel } from '../sharedUI/DateLabel';
-import { appendAstronomyMenuSection } from '../sharedUI/AstronomyMenuSection';
+import { appendDisplaySection, DisplayItems, type DisplayItem } from '../sharedUI/DisplayMenuSection';
 import { FilterMenuComponent } from '../customMenus/FilterMenuComponent';
 import { renderSidebarToggleButton, type SidebarToggleCommands } from '../sidebar/SidebarToggleButton';
 import type { TaskLinkInteractionManager } from '../taskcard/TaskLinkInteractionManager';
 import type { TaskViewHoverParent } from '../taskcard/TaskViewHoverParent';
 import type { ViewToolbarContext } from '../base/TaskViewerView';
 import type { CalendarState } from './CalendarSchema';
+
+/** The display items of Calendar's settings menu: the moon, and the week-number column. */
+export const CALENDAR_DISPLAY: readonly DisplayItem[] = [
+    ...DisplayItems.astronomy(['moonPhase']),
+    DisplayItems.toggle('calendarShowWeekNumbers', () => t('viewOptions.weekColumn')),
+];
 
 /** What Calendar does that is not a change of its state, or reads from more than it. */
 export interface CalendarCommands extends SidebarToggleCommands {
@@ -134,12 +140,7 @@ export class CalendarToolbar extends ViewToolbarBase {
     private settingsOptions() {
         const { context } = this.deps;
         return context.settingsOptions((menu) => {
-            appendAstronomyMenuSection(menu, {
-                overlays: ['moonPhase'],
-                settings: context.plugin.settings.astronomy,
-                instance: this.store.get().astronomyDisplay,
-                onChange: (next) => this.store.update({ astronomyDisplay: next }),
-            });
+            appendDisplaySection(menu, { store: this.store, settings: context.plugin.settings }, CALENDAR_DISPLAY);
         });
     }
 

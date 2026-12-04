@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { t } from '../../../src/i18n';
-import { ClearButton, createClearableInput } from '../../../src/modals/form/ClearButton';
+import { ClearButton } from '../../../src/modals/form/ClearButton';
+import { createClearableInput } from '../../../src/modals/form/ClearableInput';
 import { FakeEl, asEl, focused } from '../helpers/fakeDom';
 import { FocusDoc, asEl as asFocusEl } from '../helpers/focusDom';
 import { holdPresses, ownCommit } from '../../../src/views/sharedUI/PressCommit';
@@ -172,7 +173,7 @@ describe('createClearableInput', () => {
 
     it('empties the field as deleting its text does: an input event, the value already empty, the focus in the field', () => {
         const row = new FakeEl();
-        const { input, clear } = createClearableInput(asEl(row), '');
+        const { input, end: clear } = createClearableInput(asEl(row), '');
         const field = input as unknown as FakeEl;
         field.value = 'Plan';
         clear.sync();

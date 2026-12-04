@@ -13,6 +13,8 @@ export interface ScheduleConfig {
     filterState?: FilterState;
     maskMode?: boolean;
     astronomyDisplay?: Partial<AstronomyDisplay>;
+    /** Per-view override of the week-number row above the date header. undefined = follow global. */
+    showWeekRow?: boolean;
 }
 
 export interface ScheduleTransient {
@@ -34,6 +36,8 @@ export const ScheduleSchema: ViewSchema<ScheduleConfig, ScheduleTransient> = {
         filterState:      F.filter('filterState', { legacyKeys: ['filter'] }),
         maskMode:         F.boolean('maskMode'),
         astronomyDisplay: F.astronomyDisplay('astronomyDisplay'),
+        // No default: a view that sets none follows the global setting.
+        showWeekRow:      F.boolean('showWeekRow'),
     },
     anchorKey: 'date',
     transient: {

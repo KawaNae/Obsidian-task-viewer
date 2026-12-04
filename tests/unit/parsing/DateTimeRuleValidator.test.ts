@@ -48,16 +48,6 @@ describe('DateTimeRuleValidator', () => {
             expect(result!.severity).toBe('error');
             expect(result!.rule).toBe('end-time-without-start');
         });
-
-        it('due-without-date returns error severity', () => {
-            const result = validateDateTimeRules({
-                due: '14:00',
-                endDateImplicit: false,
-            });
-            expect(result).toBeDefined();
-            expect(result!.severity).toBe('error');
-            expect(result!.rule).toBe('due-without-date');
-        });
     });
 
     describe("rule 4's hint writes the line's date and end time with a start time", () => {

@@ -106,9 +106,9 @@ describe('a card drawn from rows handed in', () => {
         expect(c.text).not.toContain('of the index');
     });
 
-    it('counts the children done among those rows, the compact card\'s count and the collapsed section\'s', () => {
-        expect(draw({ compact: true }, draftRows).count).toBe('🚨 0/1');
-        expect(draw({}, draftRows, 1).toggle).toContain('🚨 0/2');
+    it('counts the tasks below it done among those rows, children and theirs, the compact card\'s count as the collapsed section\'s', () => {
+        expect(draw({ compact: true }, draftRows).count).toBe('0/2');
+        expect(draw({}, draftRows, 1).toggle).toMatch(/<\/span> 0\/2$/);
     });
 
     it('is overdue as the children of those rows keep it, a done parent past its due with one not done', () => {
@@ -130,7 +130,7 @@ describe('a card drawn with no rows handed in', () => {
         expect(c.text).toContain('child of the index');
         expect(c.text).toContain('grandchild of the index');
         expect(c.text).not.toContain('of the draft');
-        expect(draw({ compact: true }).count).toBe('1/1');
+        expect(draw({ compact: true }).count).toBe('2/2');
         expect(draw({}, undefined, 1).toggle).toContain('2/2');
         expect(c.card.dataset.overdue).toBeUndefined();
         expect(c.card.dataset.inert).toBeUndefined();

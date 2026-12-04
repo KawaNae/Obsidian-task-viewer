@@ -9,7 +9,7 @@ import { dateRuleIssues, type DateTimeFields } from '../../TaskDateValidator';
 import { bindField, type BoundField, type Written } from '../../form/bindField';
 import { readIssue, type FormIssue, type IssueSlot } from '../../form/FormIssue';
 import { createPickerTextField, type PickerTextField } from '../../form/PickerTextField';
-import { FieldMenuButton, type FieldMenu } from '../../form/FieldMenuButton';
+import { FieldMenuButton, copyItems, type FieldMenu } from '../../form/FieldMenuButton';
 import { createFormRow } from '../../form/formRow';
 import { TaskUpdateBuilder } from '../../form/TaskUpdateBuilder';
 import { CascadeSource } from '../CascadeSource';
@@ -96,7 +96,9 @@ export function dateFieldsOf(task: Task): DateTimeFields {
  * 欄の見た目（破線の枠と薄い字）と … のメニューの項目は、欄ごとの状態の表
  * （`FieldStates.ofDate`）が決める。開始と終了の日付と時刻は、それぞれが 1 つの
  * 値である。期限の 2 つの欄は `due` 1 つの状態を共有し、項目は期限の全体に
- * 効く（時刻の欄の「値を消す」だけは時刻だけを消す）。継承した値が無い欄の
+ * 効く（時刻の欄の「値を消す」だけは時刻だけを消す）。「値をコピー」は欄ごとに、
+ * 欄に見えている値（打った字、自分の値、無ければ継承した値）をコピーし、期限の
+ * 日付の欄は日付だけ、時刻の欄は時刻だけである。継承した値が無い欄の
  * 薄い字は、規則で補った値か書式である。メニューの項目は、欄の字を差し替えて、
  * 打った値と同じ確定を通す：規則に反すれば書かず、字を残して理由を欄の下に出す。
  *
@@ -182,12 +184,19 @@ export class DateFieldGroup {
         return FieldStates.ofDate(this.ctx.task(), key);
     }
 
-    /** The field's menu as the task is now (`FieldStates.menu`). */
+    /**
+     * The field's menu as the task is now (`FieldStates.menu`), copying what
+     * the field shows first: a due's date field its date alone, its time
+     * field its time alone, as each shows it.
+     */
     private menuOf(key: DateKey): FieldMenu {
         const { head, items } = FieldStates.menu(this.stateOf(key), KINDS[key], { opensSource: this.ctx.openSource !== null, spell: wholeSpellOf(key) });
         return {
             heads: FieldMenus.heads(head),
-            items: items.map(action => FieldMenus.item(action, () => this.runMenu(key, action))),
+            items: [
+                ...copyItems(this.looks.get(key)!.shown()),
+                ...items.map(action => FieldMenus.item(action, () => this.runMenu(key, action))),
+            ],
         };
     }
 

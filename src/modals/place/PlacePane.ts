@@ -7,6 +7,7 @@ import type { FieldFocus } from '../../utils/FieldFocus';
 import { placeFocus } from '../../views/sharedUI/FocusPlacement';
 import { IssueBoard, type FormIssue } from '../form/FormIssue';
 import { DestinationField } from '../noteops/DestinationField';
+import type { MenuPresenter } from '../../interaction/menu/MenuPresenter';
 import type { HubPlace } from '../hub/HubHost';
 import { PlaceFields, type PlaceField, type PlaceFieldsHost, type PlaceSurface, type PlaceViewState, type VaultChange, type VaultChanges } from './PlaceFields';
 
@@ -92,8 +93,8 @@ export class PlacePane implements HubPlace, PlaceSurface {
     private enabled = true;
     private disposed = false;
 
-    /** Build the group at the end of `parent`, among the form's groups. */
-    constructor(app: App, parent: HTMLElement, opts: PlacePaneOptions) {
+    /** Build the group at the end of `parent`, among the form's groups, the fields' menus (…) shown by `menus`. */
+    constructor(app: App, parent: HTMLElement, menus: MenuPresenter, opts: PlacePaneOptions) {
         const group = parent.createDiv({ cls: 'tv-form__group task-hub__place' });
         this.el = group;
         this.make = opts.make ?? null;
@@ -107,6 +108,7 @@ export class PlacePane implements HubPlace, PlaceSurface {
                 this.fields.fieldsChanged(this.field.ask());
             },
             onEnter: () => opts.onEnter?.(),
+            menus,
         });
         // Every issue is of a field, said under its row; the group stands for any with no row.
         // The button gone with the focus on it (the note made), the focus goes where the pane's does.

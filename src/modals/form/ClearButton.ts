@@ -73,29 +73,3 @@ export class ClearButton {
         this.button.disabled = this.input.disabled;
     }
 }
-
-/**
- * A text field in a form row (`createFormRow`), in its box with a
- * {@link ClearButton} that empties it as deleting its text does: the value
- * '' and an `input` event, which whoever listens to the field (its owner,
- * its list of candidates) meets as it meets the user's typing. The focus
- * stays in the field, to type on. The note and the heading fields of the
- * send and the section dialogs, and of the hub on a task to make, are such
- * fields.
- */
-export function createClearableInput(row: HTMLElement, placeholder: string): { input: HTMLInputElement; clear: ClearButton } {
-    const box = row.createDiv({ cls: 'tv-form__control' });
-    const input = box.createEl('input', {
-        type: 'text',
-        cls: 'tv-ctrl__text-input tv-ctrl__text-input--md tv-ctrl__text-input--glow',
-        placeholder,
-    });
-    const clear = new ClearButton(box, input, {
-        clear: () => {
-            input.value = '';
-            input.dispatchEvent(new Event('input', { bubbles: true }));
-        },
-        focusesField: true,
-    });
-    return { input, clear };
-}

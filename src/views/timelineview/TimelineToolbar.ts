@@ -2,7 +2,7 @@ import { setIcon, type Menu } from 'obsidian';
 import { t } from '../../i18n';
 import { DateNavigator, DaysToShowSelector, ZoomSelector, ViewSettingsMenu, MaskToggleButton, ViewToolbarBase, appendCompactFilterAndMask, editViewFilter } from '../sharedUI/ViewToolbar';
 import { DateLabel } from '../sharedUI/DateLabel';
-import { appendAstronomyMenuSection } from '../sharedUI/AstronomyMenuSection';
+import { appendDisplaySection, DisplayItems, pastDaysItem, type DisplayItem } from '../sharedUI/DisplayMenuSection';
 import { FilterMenuComponent } from '../customMenus/FilterMenuComponent';
 import { renderSidebarToggleButton, type SidebarToggleCommands } from '../sidebar/SidebarToggleButton';
 import type { TaskLinkInteractionManager } from '../taskcard/TaskLinkInteractionManager';
@@ -12,6 +12,25 @@ import type { DayWindow } from './TimelineDays';
 import { daysToShowOf, effectiveZoom, MIN_DAYS_TO_SHOW, MAX_DAYS_TO_SHOW, type TimelineState } from './TimelineSchema';
 import { TIMELINE_OVERLAP_MODES } from '../../types';
 import { OVERLAP_MODE_LABEL } from '../../settings/TimelineOverlapModeLabel';
+
+/**
+ * The display items of Timeline's settings menu: the sun and moon, the
+ * parts drawn, and the days drawn before the day looked at.
+ */
+export const TIMELINE_DISPLAY: readonly DisplayItem[] = [
+    ...DisplayItems.astronomy(['sunTimes', 'moonPhase']),
+    DisplayItems.toggle('showAllDay', () => t('viewOptions.toggleAllDay')),
+    DisplayItems.toggle('showTimeline', () => t('viewOptions.toggleTimeline')),
+    DisplayItems.toggle('showWeekRow', () => t('viewOptions.weekRow')),
+    DisplayItems.choice(
+        'overlapMode',
+        () => t('viewOptions.overlapMode'),
+        () => TIMELINE_OVERLAP_MODES,
+        (mode) => OVERLAP_MODE_LABEL[mode](),
+    ),
+    pastDaysItem(),
+    DisplayItems.toggle('startFromOldestOverdue', () => t('settings.views.startFromOldestOverdue')),
+];
 
 /** What Timeline does that is not a change of its state, or reads from more than it. */
 export interface TimelineCommands extends SidebarToggleCommands {
@@ -156,68 +175,6 @@ export class TimelineToolbar extends ViewToolbarBase {
         this.sidebarToggle = renderSidebarToggleButton(toolbar, this.deps.commands);
     }
 
-    private appendSectionToggles(menu: Menu): void {
-        const state = this.store.get();
-        const effectiveAllDay = state.showAllDay ?? this.settings.showAllDay;
-        menu.addItem((item) => {
-            item.setTitle(t('viewOptions.toggleAllDay'))
-                .setChecked(effectiveAllDay)
-                .onClick(() => this.store.update({ showAllDay: !effectiveAllDay }));
-        });
-
-        const effectiveTimeline = state.showTimeline ?? this.settings.showTimeline;
-        menu.addItem((item) => {
-            item.setTitle(t('viewOptions.toggleTimeline'))
-                .setChecked(effectiveTimeline)
-                .onClick(() => this.store.update({ showTimeline: !effectiveTimeline }));
-        });
-    }
-
-    /**
-     * The view's own way of laying out overlapping cards
-     * (`TimelineOverlapMode`), or the global setting's (no value of its own).
-     */
-    private appendOverlapMode(menu: Menu): void {
-        const current = this.store.get().overlapMode;
-        menu.addItem((item) => {
-            item.setTitle(t('viewOptions.overlapMode'));
-            const sub = item.setSubmenu();
-            sub.addItem((choice) => {
-                choice.setTitle(t('viewOptions.followGlobal'))
-                    .setChecked(current === undefined)
-                    .onClick(() => this.store.update({ overlapMode: undefined }));
-            });
-            sub.addSeparator();
-            for (const mode of TIMELINE_OVERLAP_MODES) {
-                sub.addItem((choice) => {
-                    choice.setTitle(OVERLAP_MODE_LABEL[mode]())
-                        .setChecked(current === mode)
-                        .onClick(() => this.store.update({ overlapMode: mode }));
-                });
-            }
-        });
-    }
-
-    private appendFollowGlobal(menu: Menu): void {
-        const state = this.store.get();
-        const astro = state.astronomyDisplay;
-        const hasAstroOverride = astro != null && Object.keys(astro).length > 0;
-        const hasAllDayOverride = state.showAllDay !== undefined;
-        const hasTimelineOverride = state.showTimeline !== undefined;
-        const hasOverlapOverride = state.overlapMode !== undefined;
-        menu.addItem((item) => {
-            item.setTitle(t('viewOptions.followGlobal'))
-                .setIcon('rotate-ccw')
-                .setDisabled(!hasAstroOverride && !hasAllDayOverride && !hasTimelineOverride && !hasOverlapOverride)
-                .onClick(() => this.store.update({
-                    astronomyDisplay: undefined,
-                    showAllDay: undefined,
-                    showTimeline: undefined,
-                    overlapMode: undefined,
-                }));
-        });
-    }
-
     private daysToShow(): number {
         return daysToShowOf(this.store.get());
     }
@@ -258,16 +215,7 @@ export class TimelineToolbar extends ViewToolbarBase {
 
     private settingsOptions() {
         return this.deps.context.settingsOptions((menu) => {
-            appendAstronomyMenuSection(menu, {
-                overlays: ['sunTimes', 'moonPhase'],
-                settings: this.settings.astronomy,
-                instance: this.store.get().astronomyDisplay,
-                omitFollowGlobal: true,
-                onChange: (next) => this.store.update({ astronomyDisplay: next }),
-            });
-            this.appendSectionToggles(menu);
-            this.appendOverlapMode(menu);
-            this.appendFollowGlobal(menu);
+            appendDisplaySection(menu, { store: this.store, settings: this.settings }, TIMELINE_DISPLAY);
         });
     }
 

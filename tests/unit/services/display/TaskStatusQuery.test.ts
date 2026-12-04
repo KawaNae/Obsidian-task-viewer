@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { NO_TASK_LOOKUP, toDisplayTask } from '../../../../src/services/display/DisplayTaskConverter';
-import { isTaskCompleted, getOverdueLevel, exceedsDue } from '../../../../src/services/display/TaskStatusQuery';
+import { isTaskCompleted, getOverdueLevel, exceedsDue, taskCompletion } from '../../../../src/services/display/TaskStatusQuery';
 import { cardOverdueLevel } from '../../../../src/views/taskcard/TaskCardRenderer';
 import type { DisplayTask, Task, StatusDefinition } from '../../../../src/types';
 import { DEFAULT_STATUS_DEFINITIONS } from '../../../../src/types';
@@ -92,6 +92,35 @@ describe('isTaskCompleted', () => {
         expect(isTaskCompleted(dt, defs, mockReadService)).toBe(false);
     });
 
+    /** Answer `getDisplayTask` from `tasks`, by name. */
+    function lookupOf(...tasks: DisplayTask[]) {
+        vi.mocked(mockReadService.getDisplayTask).mockImplementation((id: string) => tasks.find(t => t.id === id));
+    }
+
+    it('parent and child complete + grandchild incomplete → false', () => {
+        const grand = makeDisplayTask({ id: 'grand-1', statusChar: ' ' });
+        const child = makeDisplayTask({ id: 'child-1', statusChar: 'x', childEntries: [{ kind: 'task', taskId: 'grand-1', bodyLine: 2 }] });
+        lookupOf(child, grand);
+        const dt = makeDisplayTask({ statusChar: 'x', childEntries: [{ kind: 'task', taskId: 'child-1', bodyLine: 1 }] });
+        expect(isTaskCompleted(dt, defs, mockReadService)).toBe(false);
+        expect(getOverdueLevel({ ...dt, dueMs: 0 }, defs, mockReadService, 1)).toBe('past-due');
+    });
+
+    it('every task below complete, however deep → true', () => {
+        const grand = makeDisplayTask({ id: 'grand-1', statusChar: '-' });
+        const child = makeDisplayTask({ id: 'child-1', statusChar: 'x', childEntries: [{ kind: 'task', taskId: 'grand-1', bodyLine: 2 }] });
+        lookupOf(child, grand);
+        const dt = makeDisplayTask({ statusChar: 'x', childEntries: [{ kind: 'task', taskId: 'child-1', bodyLine: 1 }] });
+        expect(isTaskCompleted(dt, defs, mockReadService)).toBe(true);
+    });
+
+    it('a child that names its ancestor is not walked again', () => {
+        const child = makeDisplayTask({ id: 'child-1', statusChar: 'x', childEntries: [{ kind: 'task', taskId: 'tv-inline:test.md:ln:1', bodyLine: 2 }] });
+        const dt = makeDisplayTask({ statusChar: 'x', childEntries: [{ kind: 'task', taskId: 'child-1', bodyLine: 1 }] });
+        lookupOf(child, dt);
+        expect(isTaskCompleted(dt, defs, mockReadService)).toBe(true);
+    });
+
     // A child line is never a checkbox; even a `- [ ]` inside a code fence is
     // an example, not an unfinished step.
     it('child lines never count, even one that looks like a checkbox', () => {
@@ -102,6 +131,45 @@ describe('isTaskCompleted', () => {
             ],
         });
         expect(isTaskCompleted(dt, defs, mockReadService)).toBe(true);
+    });
+});
+
+describe('taskCompletion', () => {
+    function lookupOf(...tasks: DisplayTask[]) {
+        vi.mocked(mockReadService.getDisplayTask).mockImplementation((id: string) => tasks.find(t => t.id === id));
+    }
+
+    it('is open when the own status is not complete, whatever is below', () => {
+        const child = makeDisplayTask({ id: 'child-1', statusChar: 'x' });
+        lookupOf(child);
+        const dt = makeDisplayTask({ statusChar: '/', childEntries: [{ kind: 'task', taskId: 'child-1', bodyLine: 1 }] });
+        expect(taskCompletion(dt, defs, mockReadService)).toBe('open');
+    });
+
+    it('is done when it and every task below are done', () => {
+        const child = makeDisplayTask({ id: 'child-1', statusChar: 'x' });
+        lookupOf(child);
+        const dt = makeDisplayTask({ statusChar: 'x', childEntries: [{ kind: 'task', taskId: 'child-1', bodyLine: 1 }] });
+        expect(taskCompletion(dt, defs, mockReadService)).toBe('done');
+    });
+
+    it('is partial for a done line with a task not done below it, however deep', () => {
+        const grand = makeDisplayTask({ id: 'grand-1', statusChar: ' ' });
+        const child = makeDisplayTask({ id: 'child-1', statusChar: 'x', childEntries: [{ kind: 'task', taskId: 'grand-1', bodyLine: 2 }] });
+        lookupOf(child, grand);
+        const dt = makeDisplayTask({ statusChar: 'x', childEntries: [{ kind: 'task', taskId: 'child-1', bodyLine: 1 }] });
+        expect(taskCompletion(dt, defs, mockReadService)).toBe('partial');
+        expect(taskCompletion(child, defs, mockReadService)).toBe('partial');
+        expect(taskCompletion(grand, defs, mockReadService)).toBe('open');
+    });
+
+    it('is partial for any status that counts as complete, not x alone', () => {
+        const child = makeDisplayTask({ id: 'child-1', statusChar: ' ' });
+        lookupOf(child);
+        for (const statusChar of ['-', '!']) {
+            const dt = makeDisplayTask({ statusChar, childEntries: [{ kind: 'task', taskId: 'child-1', bodyLine: 1 }] });
+            expect(taskCompletion(dt, defs, mockReadService)).toBe('partial');
+        }
     });
 });
 
@@ -191,6 +259,14 @@ describe('getOverdueLevel', () => {
         expect(level(makeDisplayTask({ statusChar: ' ' }))).toBe('none');
     });
 
+    it('does not walk the tasks below one its dates already say is not late', () => {
+        vi.mocked(mockReadService.getDisplayTask).mockClear();
+        const children = { childEntries: [{ kind: 'task' as const, taskId: 'child-1', bodyLine: 1 }] };
+        expect(level(makeDisplayTask({ statusChar: 'x', ...children }))).toBe('none');
+        expect(level(makeDisplayTask({ statusChar: 'x', due: '2026-07-14', ...children }))).toBe('none');
+        expect(mockReadService.getDisplayTask).not.toHaveBeenCalled();
+    });
+
     it('child incomplete makes parent not completed → overdue possible', () => {
         const childTask = makeDisplayTask({ id: 'child-1', statusChar: ' ' });
         vi.mocked(mockReadService.getDisplayTask).mockReturnValue(childTask);
@@ -228,7 +304,7 @@ describe('exceedsDue', () => {
         vi.useRealTimers();
     });
 
-    const exceeds = (dt: DisplayTask) => exceedsDue(dt, defs, mockReadService);
+    const exceeds = (dt: DisplayTask) => exceedsDue(dt);
 
     it('@2026-10-12>>2026-10-10 runs past its due', () => {
         expect(exceeds(makeDisplayTask({ startDate: '2026-10-12', due: '2026-10-10' }))).toBe(true);
@@ -242,10 +318,6 @@ describe('exceedsDue', () => {
         expect(exceeds(makeDisplayTask({ startDate: '2026-10-10', startTime: '10:00', due: '2026-10-10T09:00' }))).toBe(true);
     });
 
-    it('a completed task does not', () => {
-        expect(exceeds(makeDisplayTask({ statusChar: 'x', startDate: '2026-10-12', due: '2026-10-10' }))).toBe(false);
-    });
-
     it('a task with only a due, or no due, does not', () => {
         expect(exceeds(makeDisplayTask({ due: '2026-10-10' }))).toBe(false);
         expect(exceeds(makeDisplayTask({ startDate: '2026-10-12' }))).toBe(false);
@@ -254,7 +326,7 @@ describe('exceedsDue', () => {
 
 describe('cardOverdueLevel', () => {
     const at = (m: number, d: number, h: number) => new Date(2026, m - 1, d, h, 0).getTime();
-    const card = (dt: DisplayTask, now: number) => cardOverdueLevel(dt, defs, mockReadService, now);
+    const card = (dt: DisplayTask, now: number) => cardOverdueLevel(dt, taskCompletion(dt, defs, mockReadService), now);
 
     beforeEach(() => {
         vi.mocked(mockReadService.getDisplayTask).mockReturnValue(undefined);
@@ -272,6 +344,11 @@ describe('cardOverdueLevel', () => {
 
     // A span that has ended (past-end) and runs past the due has passed the
     // due as well, so past-end and exceedsDue meet only as past-due.
+
+    it('is none for a task that counts as complete, a span past its due too', () => {
+        expect(card(makeDisplayTask({ statusChar: 'x', startDate: '2026-10-12', due: '2026-10-10' }), at(10, 9, 10))).toBe('none');
+        expect(card(makeDisplayTask({ statusChar: 'x', due: '2026-10-01' }), at(10, 9, 10))).toBe('none');
+    });
 
     it('is the overdue level otherwise', () => {
         expect(card(makeDisplayTask({ startDate: '2026-10-10', due: '2026-10-10' }), at(10, 9, 10))).toBe('none');

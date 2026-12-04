@@ -166,7 +166,7 @@ describe('the hub hides an inherited value', () => {
             value: '',
             placeholder: 'red',
             dashed: true,
-            menu: [tr('modal.hub.fromSection'), tr('modal.hub.inheritedValue', { value: 'red' }), tr('modal.hub.openInheritedLine'), tr('modal.hub.writeInherited'), tr('modal.hub.setNoValue')],
+            menu: [tr('modal.hub.fromSection'), tr('modal.hub.inheritedValue', { value: 'red' }), tr('modal.hub.copyValue'), tr('modal.hub.openInheritedLine'), tr('modal.hub.writeInherited'), tr('modal.hub.setNoValue')],
         });
         run(`pickIn(colorRow(), ${JSON.stringify(tr('modal.hub.setNoValue'))}); await sleep(600); return 'ok';`);
         expect(readTestFile(TEST_FILE)).toBe(withLines(5, 5, '\t- tv-color::'));
@@ -204,7 +204,7 @@ describe('the hub hides an inherited value', () => {
         step(tr('modal.hub.writeInherited'));
         expect(readTestFile(TEST_FILE)).toBe(withLines(5, 5, '\t- tv-color:: red'));
         expect(look()).toEqual({ value: 'red', placeholder: 'red', struck: false });
-        expect(menu()).toEqual([tr('modal.hub.fromSection'), tr('modal.hub.inheritedValue', { value: 'red' }), tr('modal.hub.inheritedOverridden'), tr('modal.hub.openInheritedLine'), tr('modal.hub.setNoValue'), tr('modal.hub.clearToInherited')]);
+        expect(menu()).toEqual([tr('modal.hub.fromSection'), tr('modal.hub.inheritedValue', { value: 'red' }), tr('modal.hub.inheritedOverridden'), tr('modal.hub.copyValue'), tr('modal.hub.openInheritedLine'), tr('modal.hub.setNoValue'), tr('modal.hub.clearToInherited')]);
 
         step(tr('modal.hub.setNoValue'));
         expect(readTestFile(TEST_FILE)).toBe(withLines(5, 5, '\t- tv-color::'));
@@ -319,7 +319,7 @@ describe('the hub hides an inherited value', () => {
             });
         `);
         expect(before).toEqual({
-            wage: ['', '1450', false, [tr('modal.hub.typeNumber'), tr('modal.hub.fromFile'), tr('modal.hub.inheritedValue', { value: '1450' }), tr('modal.hub.openInheritedLine'), tr('modal.hub.writeInherited'), tr('modal.hub.setNoValue')]],
+            wage: ['', '1450', false, [tr('modal.hub.typeNumber'), tr('modal.hub.fromFile'), tr('modal.hub.inheritedValue', { value: '1450' }), tr('modal.hub.copyValue'), tr('modal.hub.openInheritedLine'), tr('modal.hub.writeInherited'), tr('modal.hub.setNoValue')]],
             mask: [tr('modal.hub.noValue'), [tr('modal.hub.fromFile'), tr('modal.hub.inheritedValue', { value: tr('modal.hub.noValue') }), tr('modal.hub.openInheritedLine')]],
         });
         run(`pickOf('時給', ${JSON.stringify(tr('modal.hub.setNoValue'))}); await sleep(600); return 'ok';`);

@@ -17,8 +17,12 @@
     display: flex;
     flex-direction: column;
 
-    /* Box Model */
-    padding: 2px 2px 2px 8px;
+    /* Box Model. Where the content starts, right of the accent bar, is a
+       property of its own: a card that moves it (a cut edge, a narrow
+       calendar) sets it, and what stands at a place in the content (the
+       overdue stripes, to the checkbox) reads it. */
+    --task-card-inline-start: 8px;
+    padding: 2px 2px 2px var(--task-card-inline-start);
     margin-bottom: var(--task-card-gap);
 
     /* Typography */
@@ -173,27 +177,50 @@
 }
 
 /* --- Accent border (linestyle bar) ---
-   Drawn on a markdown frame's card too, by the same data attribute. */
+   Drawn on a markdown frame's card too, by the same data attribute.
+   Where the bar starts and how wide it is are properties of the card, each
+   linestyle setting its width, so what stands right of the bar (the overdue
+   stripes) reads them. A card cut on its left (a split's sawtooth) moves the
+   bar's start past the teeth. */
+:is(.task-card, .markdown-frame__card) {
+    --task-card-accent-start: 0px;
+    --task-card-accent-width: var(--task-card-accent-solid-width, 4px);
+}
+:is(.task-card, .markdown-frame__card)[data-file-linestyle='dashed'] {
+    --task-card-accent-width: var(--task-card-accent-dashed-width, 4px);
+}
+:is(.task-card, .markdown-frame__card)[data-file-linestyle='dotted'] {
+    --task-card-accent-width: var(--task-card-accent-dotted-width, 4px);
+}
+:is(.task-card, .markdown-frame__card)[data-file-linestyle='double'] {
+    --task-card-accent-width: calc(
+        var(--task-card-accent-double-left-width, 1px) +
+        var(--task-card-accent-double-gap, 2px) +
+        var(--task-card-accent-double-right-width, 1px)
+    );
+}
+:is(.task-card, .markdown-frame__card)[data-file-linestyle='dashdotted'] {
+    --task-card-accent-width: var(--task-card-accent-dashdotted-width, 4px);
+}
+
 .task-card__shape::before {
     content: '';
     position: absolute;
     top: 0;
-    left: 0;
+    left: var(--task-card-accent-start);
     bottom: 0;
-    width: var(--task-card-accent-solid-width, 4px);
+    width: var(--task-card-accent-width);
     box-sizing: border-box;
     background-color: var(--file-accent, transparent);
     border-radius: 4px 0 0 4px;
 }
 
 :is(.task-card, .markdown-frame__card)[data-file-linestyle='solid'] .task-card__shape::before {
-    width: var(--task-card-accent-solid-width, 4px);
     background-color: var(--file-accent, var(--tv-accent));
     background-image: none;
 }
 
 :is(.task-card, .markdown-frame__card)[data-file-linestyle='dashed'] .task-card__shape::before {
-    width: var(--task-card-accent-dashed-width, 4px);
     background-color: transparent;
     background-image: repeating-linear-gradient(to bottom,
             var(--file-accent, var(--tv-accent)) 0 var(--task-card-accent-dashed-line, 6px),
@@ -203,7 +230,6 @@
 }
 
 :is(.task-card, .markdown-frame__card)[data-file-linestyle='dotted'] .task-card__shape::before {
-    width: var(--task-card-accent-dotted-width, 4px);
     background-color: transparent;
     background-image: repeating-linear-gradient(to bottom,
             var(--file-accent, var(--tv-accent)) 0 var(--task-card-accent-dotted-line, 6px),
@@ -213,11 +239,6 @@
 }
 
 :is(.task-card, .markdown-frame__card)[data-file-linestyle='double'] .task-card__shape::before {
-    width: calc(
-        var(--task-card-accent-double-left-width, 1px) +
-        var(--task-card-accent-double-gap, 2px) +
-        var(--task-card-accent-double-right-width, 1px)
-    );
     background-color: transparent;
     background-image: linear-gradient(to right,
             var(--file-accent, var(--tv-accent)) 0 var(--task-card-accent-double-left-width, 1px),
@@ -228,7 +249,6 @@
 }
 
 :is(.task-card, .markdown-frame__card)[data-file-linestyle='dashdotted'] .task-card__shape::before {
-    width: var(--task-card-accent-dashdotted-width, 4px);
     background-color: transparent;
     background-image: repeating-linear-gradient(to bottom,
             var(--file-accent, var(--tv-accent)) 0 var(--task-card-accent-dashdotted-line1, 7px),
@@ -253,7 +273,7 @@
 
 .task-card__content>ul,
 .task-card__content>ol {
-    padding-inline-start: 30px;
+    padding-inline-start: var(--task-card-list-indent);
 }
 
 .task-card__content li>ul,
@@ -271,6 +291,18 @@
 
 .task-card__content .task-list-item {
     list-style: none;
+}
+
+/* A line whose own status is done but with a task not done below it
+   (`data-completion='partial'`, `taskCompletion`) counts as open, so it is
+   drawn as an open line: without the strike and the faint colour Obsidian
+   gives a done one (`ul > li.task-list-item[data-task=x]`). A struck line
+   then has only done lines below it, so its strike, which runs into the
+   lines nested in it, never crosses one not done. The checkbox keeps its
+   status's look. */
+.task-card__content ul > li.task-list-item[data-completion='partial'] {
+    text-decoration: none;
+    color: inherit;
 }
 
 .task-card__content a {
@@ -316,6 +348,91 @@
 .task-card__time-unit {
     flex-shrink: 0;
     white-space: pre;
+}
+
+/* --- Overdue mark ---
+   The glyph of the overdue level (`createOverdueMark`) before the name,
+   right after the checkbox (`placeOverdueMark`), on every card: a filled
+   circle with a cross past the due, a filled triangle with an exclamation
+   mark past the end. The shape tells the levels apart; its colour is the
+   task's, as the accent bar and the stripes take it, the theme's accent
+   where the task has none. The cross and the exclamation mark are cut out
+   of the shape in the card's surface. */
+.task-card__overdue-icon {
+    display: inline-block;
+    width: 0.95em;
+    height: 0.95em;
+    margin-right: 3px;
+    vertical-align: -0.1em;
+    color: var(--file-accent, var(--tv-accent));
+}
+
+.task-card__overdue-icon > svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+}
+
+.task-card__overdue-fill {
+    fill: currentColor;
+}
+
+.task-card__overdue-cut {
+    stroke: var(--task-card-surface);
+}
+
+/* --- Overdue stripes ---
+   An overdue card draws stripes in the task's colour from right of its
+   accent bar to its checkbox's right edge, behind the checkbox: in a row of
+   cards laid over one another, the left of a card behind is what shows of
+   it, and its icon may be covered. Past the end they slant one way; past
+   the due they cross, the same stripes laid both ways, so the level shows
+   there too. The box is in `__shape` (`task-card__overdue-stripes`), so the
+   shape's sawtooth cuts it and the selection frame lies over it.
+
+   Both ends are read from the card: the bar's start and width, and the
+   checkbox's right edge, which is where the content starts, the list's
+   indent, and Obsidian's place for the checkbox in it (its margin of -1.5
+   checkbox sizes, so half a size before the indent ends). A view or theme
+   that moves the content or sizes the checkbox moves the stripes with it.
+   A card whose name is in its band (a low timed card) has the band over
+   its stripes, past the band's left edge. */
+.task-card__overdue-stripes {
+    display: none;
+}
+
+.task-card[data-overdue] > .task-card__shape > .task-card__overdue-stripes {
+    display: block;
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: calc(var(--task-card-accent-start) + var(--task-card-accent-width) + var(--task-card-overdue-stripe-inset));
+    right: calc(100% - var(--task-card-inline-start) - var(--task-card-list-indent) + var(--checkbox-size) / 2);
+    /* One stripe and the room after it, across the slant. */
+    --task-card-overdue-stripe:
+        var(--file-accent, var(--tv-accent)) 0 var(--task-card-overdue-stripe-line),
+        transparent var(--task-card-overdue-stripe-line) calc(var(--task-card-overdue-stripe-line) + var(--task-card-overdue-stripe-gap));
+    background-image: repeating-linear-gradient(-45deg, var(--task-card-overdue-stripe));
+}
+
+.task-card[data-overdue='past-due'] > .task-card__shape > .task-card__overdue-stripes {
+    background-image:
+        repeating-linear-gradient(-45deg, var(--task-card-overdue-stripe)),
+        repeating-linear-gradient(45deg, var(--task-card-overdue-stripe));
+}
+
+/* The checkbox of the card's own line keeps the stripes out: what it leaves
+   empty is filled with the card's surface (`--tv-checkbox-empty`, which a
+   status that fills part of its box reads too). A checked box keeps its
+   status's fill. The lines of the children stand right of the stripes. */
+.task-card[data-overdue] > .task-card__content > ul > li > input.task-list-item-checkbox,
+.task-card[data-overdue] > .task-card__content > ul > li > p > input.task-list-item-checkbox {
+    --tv-checkbox-empty: var(--task-card-surface);
+}
+
+.task-card[data-overdue] > .task-card__content > ul > li > input.task-list-item-checkbox:not(:checked),
+.task-card[data-overdue] > .task-card__content > ul > li > p > input.task-list-item-checkbox:not(:checked) {
+    background-color: var(--tv-checkbox-empty);
 }
 
 .task-card--split-continues-before .task-card__time {
@@ -743,15 +860,16 @@ body:not(.is-mobile) .task-card:has(> .task-card__handle--move-right:hover) {
 
 /* horizontal cut の continues-before 側は sawtooth 自体が「続きカード」
    のシグナルなので linestyle bar を出さない。アクセントバーは「タスク
-   起点」のサインに意味を絞る。 */
-.task-card--multi-day.task-card--split-continues-before .task-card__shape::before {
-    display: none;
+   起点」のサインに意味を絞る。bar の幅を 0 にして消すので、bar の右に
+   並ぶもの (過ぎたカードの縞) は sawtooth のすぐ右から始まる。 */
+.task-card--multi-day.task-card--split-continues-before {
+    --task-card-accent-width: 0px;
 }
 
 .task-card--multi-day.task-card--split-continues-before.task-card--split-continues-after {
     padding-top: 2px;
     padding-bottom: 2px;
-    padding-left: calc(8px + var(--task-card-split-zig));
+    --task-card-inline-start: calc(8px + var(--task-card-split-zig));
     padding-right: calc(2px + var(--task-card-split-zig));
 }
 
@@ -1267,7 +1385,7 @@ body:not(.is-mobile) .task-card:has(> .task-card__handle--move-right:hover) {
     position: relative;
     left: 4px;
     width: calc(100% - 8px);
-    padding: 4px 2px 4px 8px;
+    padding: 4px 2px 4px var(--task-card-inline-start);
 }
 
 .timeline-view .allday-section .task-card > .task-card__content {

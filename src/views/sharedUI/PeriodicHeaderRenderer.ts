@@ -27,12 +27,15 @@ interface Segment {
     isCurrent: boolean;
 }
 
+/**
+ * The week-number row above the date header, in Timeline and Schedule.
+ * Whether the row is drawn is the view's to say (its own `showWeekRow`, or
+ * the setting), so it calls `render` only when it shows the row.
+ */
 export class PeriodicHeaderRenderer {
     constructor(private deps: PeriodicHeaderRendererDeps) {}
 
-    render(parent: HTMLElement, params: PeriodicHeaderRenderParams): HTMLElement | null {
-        if (!this.deps.plugin.settings.showWeekRow) return null;
-
+    render(parent: HTMLElement, params: PeriodicHeaderRenderParams): HTMLElement {
         const { dates, gridTemplateColumns } = params;
         const todayVisualDate = DateUtils.getVisualDateOfNow(this.deps.plugin.settings.startHour);
         const weekStartDay = this.deps.plugin.settings.weekStartDay;

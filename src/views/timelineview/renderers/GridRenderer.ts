@@ -1,5 +1,6 @@
 import type { HoverParent } from 'obsidian';
 import type { TimelineState } from '../TimelineSchema';
+import { effectiveSetting } from '../../base/ViewSettings';
 import type { PluginContext } from '../../../PluginContext';
 import type { MenuHandler } from '../../../interaction/menu/MenuHandler';
 import { DateUtils } from '../../../utils/DateUtils';
@@ -64,11 +65,13 @@ export class GridRenderer {
             }
         }
 
-        // 2. Periodic header (week row only, controlled by setting)
-        this.periodicHeaderRenderer.render(grid, {
-            dates,
-            gridTemplateColumns: colTemplate,
-        });
+        // 2. Periodic header (the week row, where the view shows it)
+        if (effectiveSetting(state, this.plugin.settings, 'showWeekRow')) {
+            this.periodicHeaderRenderer.render(grid, {
+                dates,
+                gridTemplateColumns: colTemplate,
+            });
+        }
 
         // 3. Date header — reference year-month from the first day drawn, for contextual labels
         const refYear = parseInt(dates[0].substring(0, 4), 10);
@@ -93,8 +96,8 @@ export class GridRenderer {
             moonRenderer.render(moonRow, dates);
         }
 
-        const showAllDay = state.showAllDay ?? this.plugin.settings.showAllDay;
-        const showTimeline = state.showTimeline ?? this.plugin.settings.showTimeline;
+        const showAllDay = effectiveSetting(state, this.plugin.settings, 'showAllDay');
+        const showTimeline = effectiveSetting(state, this.plugin.settings, 'showTimeline');
 
         // 5. Scroll Area (allday + timeline grid)
         const scrollArea = grid.createDiv('timeline-scroll-area');

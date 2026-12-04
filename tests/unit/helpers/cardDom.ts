@@ -63,6 +63,10 @@ export class FakeEl {
     get children(): FakeEl[] { return this.childNodes.filter((n): n is FakeEl => n instanceof FakeEl); }
     get firstChild(): FakeNode | null { return this.childNodes[0] ?? null; }
     get lastChild(): FakeNode | null { return this.childNodes[this.childNodes.length - 1] ?? null; }
+    get nextSibling(): FakeNode | null {
+        const siblings = this.parentElement?.childNodes ?? [];
+        return siblings[siblings.indexOf(this) + 1] ?? null;
+    }
     get className(): string { return [...this.classes].join(' '); }
     set className(cls: string) { this.classes = new Set(cls.split(/\s+/).filter(Boolean)); }
     get isConnected(): boolean { return true; }
@@ -110,12 +114,15 @@ export class FakeEl {
     }
     remove(): void { this.parentElement?.removeChild(this); }
 
+    /** `class` is the element's classes, as an SVG element's is set. */
     getAttribute(name: string): string | null {
+        if (name === 'class') return this.className;
         const key = dataKey(name);
         if (key !== null) return this.dataset[key] ?? null;
         return this.attrs.get(name) ?? null;
     }
     setAttribute(name: string, value: string): void {
+        if (name === 'class') { this.className = value; return; }
         const key = dataKey(name);
         if (key !== null) this.dataset[key] = value;
         else this.attrs.set(name, value);
@@ -275,6 +282,7 @@ export class FakeComponent {
 export function stubCardDocument(): void {
     vi.stubGlobal('document', {
         createElement: (tag: string) => new FakeEl(tag),
+        createElementNS: (_ns: string, tag: string) => new FakeEl(tag),
         createDocumentFragment: () => new FakeEl('fragment'),
         createTreeWalker: (root: FakeEl) => {
             const texts = root.texts();

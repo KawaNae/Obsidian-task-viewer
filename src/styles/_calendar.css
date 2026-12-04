@@ -113,14 +113,14 @@
         0 0 / 100% calc(2 * var(--task-card-split-zig)) repeat-y;
 }
 
-.calendar-view .task-card--split-continues-before .task-card__shape::before {
-    left: var(--task-card-split-zig);
+.calendar-view .task-card--split-continues-before {
+    --task-card-accent-start: var(--task-card-split-zig);
 }
 
 .calendar-view .task-card--split-continues-before.task-card--split-continues-after {
     padding-top: 2px;
     padding-bottom: 2px;
-    padding-left: calc(8px + var(--task-card-split-zig));
+    --task-card-inline-start: calc(8px + var(--task-card-split-zig));
     padding-right: calc(2px + var(--task-card-split-zig));
     margin-left: 0;
     margin-right: 0;
@@ -202,6 +202,7 @@
 
     .cal-week-row > .task-card {
         font-size: 0.72em;
-        padding: 3px 2px 3px 6px;
+        --task-card-inline-start: 6px;
+        padding: 3px 2px 3px var(--task-card-inline-start);
     }
 }

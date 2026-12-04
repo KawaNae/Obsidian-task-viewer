@@ -6,10 +6,17 @@ import type { ShownPlace } from '../../../src/modals/place/PlaceShown';
 import type { PlaceRead } from '../../../src/services/data/NotePlaces';
 import type { WriteAnswer } from '../../../src/services/operations/WriteAnswer';
 import { FocusDoc, asEl, type FocusEl } from '../helpers/focusDom';
+import { menuSpy } from '../helpers/menuSpy';
+
+// The icon a button shows, read back from its element.
+vi.mock('obsidian', async (importOriginal) => ({
+    ...await importOriginal<typeof import('obsidian')>(),
+    setIcon: (el: FocusEl, icon: string) => { el.setAttribute('data-icon', icon); },
+}));
 
 /**
  * Where a row stands, as the hub on it shows it (`RowPlace`): the place shown
- * with no field, and a button on the note's row that begins a move; in a
+ * with no field, and a button at its rows' right that begins a move; in a
  * move, the destination's fields in its place, drawn as the move's send
  * says. Which of the two it is comes from the host each time it is
  * refreshed. The move is a stand-in that records what it is told, and whose
@@ -32,7 +39,7 @@ function setUp(movable = true, make?: (path: string) => Promise<WriteAnswer>) {
         moving: () => move,
         beginMove: vi.fn<RowPlaceHost['beginMove']>(async () => { }),
     };
-    const place = new RowPlace(app, asEl(pane), host, movable, make);
+    const place = new RowPlace(app, menuSpy().presenter as never, asEl(pane), host, !movable, make);
     /** The reads the move's fields asked, each answered when the test says. */
     const reads: ((read: PlaceRead) => void)[] = [];
     const made = () => ({
@@ -70,19 +77,34 @@ const STATE: SendViewState = {
 };
 
 describe('out of a move', () => {
-    it('shows where the row stands with a button at the end of the note\'s row, named as the menu\'s item, that begins a move there', () => {
+    it('shows where the row stands with a button after the rows, named and drawn as the menu\'s item, that begins a move there', () => {
         const s = setUp();
         const button = s.button()!;
         expect(button.attrs.get('aria-label')).toBe(t('menu.sendToNote'));
+        expect(button.attrs.get('data-icon')).toBe('send');
+        expect(button.disabled).toBe(false);
         const rows = s.shownGroup()!.findAll('tv-form__row');
         expect(rows).toHaveLength(3);
-        expect(rows[0].children.at(-1)).toBe(button);
+        expect(button.parent).toBe(s.shownGroup()!.find('task-hub__shown-body'));
+        expect(rows.some(row => row.find('task-hub__move') !== null)).toBe(false);
         button.dispatchEvent(new Event('click'));
         expect(s.host.beginMove).toHaveBeenCalledWith('here');
     });
 
-    it('has no button on a row read only; the button is shut with the form', () => {
-        expect(setUp(false).button()).toBeNull();
+    it('has the button shut on a row read only, named by why, said nowhere under the rows; it stays shut as the form opens again', () => {
+        const fixed = setUp(false);
+        const button = fixed.button()!;
+        expect(button.disabled).toBe(true);
+        expect(button.attrs.get('aria-label')).toBe(t('modal.hub.readOnlyFixed'));
+        expect(button.attrs.get('data-icon')).toBe('send');
+        expect(fixed.shownGroup()!.find('tv-form__says')).toBeNull();
+        fixed.place.setEnabled(true);
+        expect(button.disabled).toBe(true);
+        button.dispatchEvent(new Event('click'));
+        expect(fixed.host.beginMove).not.toHaveBeenCalled();
+    });
+
+    it('shuts the button with the form', () => {
         const s = setUp();
         s.place.setEnabled(false);
         expect(s.button()!.disabled).toBe(true);

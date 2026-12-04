@@ -122,8 +122,25 @@ describe('readDateBlock', () => {
         const text = 'x @2026-02-30>2026-03-01T99:99>2026-03-02 @2026-03-05';
         const reading = readDateBlock(text)!;
         expect(reading.values).toEqual({});
-        expect(reading.unread!.map(span => cut(text, span))).toEqual(['2026-02-30', '2026-03-01T99:99']);
+        expect(reading.unread!.map(u => [cut(text, u.span), u.reason])).toEqual([['2026-02-30', 'no-such-date'], ['2026-03-01T99:99', 'no-such-date']]);
         expect(reading.extraBlocks.map(e => e.text)).toEqual(['@2026-03-05']);
+    });
+
+    // A due is a date, with a time or without: a due segment of a time alone
+    // names no due, and the block is not read, as for a day that does not exist.
+    it('reads no dates of a block whose due writes a time and no date', () => {
+        for (const text of ['x @2026-10-12>>17:00', 'x @>>17:00', 'x @2026-10-12T09:00>10:00>17:00']) {
+            const reading = readDateBlock(text)!;
+            expect(reading.values, text).toEqual({});
+            expect(reading.unread!.map(u => [cut(text, u.span), u.reason]), text).toEqual([['17:00', 'undated-due']]);
+        }
+    });
+
+    it('tells a due of a time alone from a segment naming a day that does not exist', () => {
+        const text = 'x @2026-02-30>>17:00';
+        const reading = readDateBlock(text)!;
+        expect(reading.unread!.map(u => [cut(text, u.span), u.reason])).toEqual([['2026-02-30', 'no-such-date'], ['17:00', 'undated-due']]);
+        expect(readDateBlock('x @2026-02-30>>2026-03-01')!.unread!.map(u => u.reason)).toEqual(['no-such-date']);
     });
 
     it('reads a block whose days exist, a leap day included', () => {
@@ -148,11 +165,6 @@ describe('spansForRule', () => {
         }
     });
 
-    it('maps due-without-date to the due segment', () => {
-        const spans = spansForRule('due-without-date', loc);
-        expect(cut(line, spans[0])).toBe('2026-01-20');
-    });
-
     it('falls back to the whole block when the segment is absent or empty', () => {
         const startOnly = readLineDateBlock('- [ ] foo @2026-01-15')!;
         expect(spansForRule('end-before-start', startOnly)).toEqual([startOnly.block]);
@@ -172,6 +184,12 @@ describe('spansForRule', () => {
         const line = '- [ ] foo @2026-01-15>2026-02-30 bar @2026-02-01';
         const spans = spansForRule('parse-error', readLineDateBlock(line)!);
         expect(spans.map(s => cut(line, s))).toEqual(['2026-02-30', '@2026-02-01']);
+    });
+
+    it('maps parse-error to a due of a time alone', () => {
+        const line = '- [ ] foo @2026-10-12>>17:00';
+        const spans = spansForRule('parse-error', readLineDateBlock(line)!);
+        expect(spans.map(s => cut(line, s))).toEqual(['17:00']);
     });
 
     it('falls back to the block for parse-error without structural spans', () => {

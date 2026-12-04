@@ -77,9 +77,9 @@
       "childCollapseThresholdDesc": "子要素がこの数以上のとき、タスクカードを折りたたみ表示にします。1にすると子が1つでも折りたたまれます。",
       "timeline": "タイムライン",
       "pastDaysToShow": "過去の表示日数",
-      "pastDaysToShowDesc": "未完了タスクがない日でもタイムラインに表示する過去の日数。",
+      "pastDaysToShowDesc": "未完了タスクがない日でもタイムラインに表示する過去の日数。ビューごとに上書きできます。",
       "startFromOldestOverdue": "最も古い未完了タスクから表示",
-      "startFromOldestOverdueDesc": "有効にすると、過去に未完了タスクがある場合、その日付を起点にタイムラインを構築します。無効にすると、過去の未完了タスクを無視して当日（と過去の表示日数）を起点にします。",
+      "startFromOldestOverdueDesc": "有効にすると、過去に未完了タスクがある場合、その日付を起点にタイムラインを構築します。無効にすると、過去の未完了タスクを無視して当日（と過去の表示日数）を起点にします。ビューごとに上書きできます。",
       "defaultZoomLevel": "デフォルトズーム倍率",
       "defaultZoomLevelDesc": "新しいタイムラインビューのデフォルトズームレベル。各ビューで個別に変更できます。",
       "calendarMiniCalendar": "カレンダー / ミニカレンダー",
@@ -99,8 +99,8 @@
       "homeLatitudeDesc": "-90 〜 90。日の出 / 日の入りの計算に使用します。",
       "homeLongitude": "経度",
       "homeLongitudeDesc": "-180 〜 180。日の出 / 日の入りの計算に使用します。",
-      "showWeekNumbers": "週番号を表示",
-      "showWeekNumbersDesc": "カレンダーおよびミニカレンダービューに週番号を表示します。番号は週次ノートのファイル名フォーマットに合わせます。",
+      "showWeekColumn": "週番号列を表示",
+      "showWeekColumnDesc": "カレンダーおよびミニカレンダービューに週番号の列を表示します。番号は週次ノートのファイル名フォーマットに合わせます。ビューごとに上書きできます。",
       "timer": "タイマー",
       "customWorkMinutes": "ポモドーロ作業時間",
       "customWorkMinutesDesc": "ポモドーロタイマーのカスタム作業時間（分）。",
@@ -121,7 +121,7 @@
       "overlapModeAuto": "自動で切り替え",
       "overlapModeSideBySide": "横並び",
       "showWeekRow": "週番号行を表示",
-      "showWeekRowDesc": "タイムライン・スケジュールの日付ヘッダー上部に週番号行を表示します。",
+      "showWeekRowDesc": "タイムライン・スケジュールの日付ヘッダー上部に週番号行を表示します。ビューごとに上書きできます。",
       "mobileTopOffset": "モバイル上部オフセット (px)",
       "mobileTopOffsetDesc": "ヘッダー非表示時のモバイルビューの上部オフセット。OSステータスバーとの重なりを防ぎます。",
       "fixMobileGradientWidth": "モバイルグラデーション幅を修正",
@@ -249,7 +249,9 @@
     "openDailyNote": "デイリーノートを開く: {{label}}",
     "openWeeklyNote": "週次ノートを開く: {{label}}",
     "due": "期限: {{date}}",
-    "alias": "エイリアス"
+    "alias": "エイリアス",
+    "pastDue": "期限を過ぎています",
+    "pastEnd": "終了を過ぎています"
   },
   "command": {
     "openTimeline": "タイムラインビューを開く",
@@ -273,8 +275,12 @@
     "toggleMoonPhase": "月相",
     "toggleAllDay": "終日",
     "toggleTimeline": "タイムライン",
-    "followGlobal": "全体設定に従う",
-    "overlapMode": "重なるカードの並べ方"
+    "overlapMode": "重なるカードの並べ方",
+    "restoreDisplay": "表示をプラグインの設定に戻す",
+    "weekRow": "週番号行",
+    "weekColumn": "週番号列",
+    "pastDaysOne": "1日",
+    "pastDaysCount": "{{n}}日"
   },
   "toolbar": {
     "today": "今日",
@@ -551,6 +557,7 @@
       "tabBasic": "基本",
       "tabDetail": "詳細",
       "readOnlyNotice": "このタスクは読み取り専用です（外部プラグイン記法）— 編集はできません。",
+      "readOnlyFixed": "読み取り専用のタスクの位置は変えられません",
       "taskMissing": "このタスクは存在しません。",
       "tags": "タグ",
       "color": "カラー",
@@ -577,6 +584,9 @@
       "clearToInherited": "値を消して、継承した値に従う",
       "followInherited": "継承した値に従う",
       "writeInherited": "継承した値をこのタスクに書く",
+      "copyValue": "値をコピー",
+      "copyNoteName": "ノート名をコピー",
+      "copyNotePath": "保管庫フォルダからのパスをコピー",
       "deleteKey": "キーを削除する",
       "typeText": "タイプ：文字",
       "typeNumber": "タイプ：数",
@@ -766,7 +776,7 @@
     "sameDayInversion": "同日内で終了時刻（{{endTime}}）が開始時刻（{{startTime}}）より前です。",
     "endBeforeStart": "終了日（{{endDate}}）が開始日（{{startDate}}）より前です。",
     "endTimeWithoutStart": "開始時刻なしで終了時刻が指定されています。",
-    "dueWithoutDate": "期限には日付（YYYY-MM-DD）が必要です。",
+    "dueWithoutDate": "日付ブロックの期限が、日付のない時刻だけです: {{value}}。期限には日付（YYYY-MM-DD）が必要です。読まずに、書かれたまま残します。",
     "startRequiresDate": "開始: 時刻を指定する場合は日付が必要です。",
     "endRequiresDate": "終了: 開始日がない場合は終了日が必要です。",
     "dueRequiresDate": "期限: 時刻を指定する場合は日付が必要です。",
@@ -780,8 +790,7 @@
     "sameDayInversion": "終了時刻を修正するか、終了日を変更してください。",
     "endBeforeStart": "終了日を修正してください。",
     "endTimeWithoutStart": "開始時刻を追加してください。",
-    "endTimeWithoutStartExample": "開始時刻を書いてください。例: 同じ日の {{time}} までなら `{{sameDay}}`、{{endDate}} の {{time}} までなら `{{otherDay}}`",
-    "dueWithoutDate": "期限に日付を追加してください。"
+    "endTimeWithoutStartExample": "開始時刻を書いてください。例: 同じ日の {{time}} までなら `{{sameDay}}`、{{endDate}} の {{time}} までなら `{{otherDay}}`"
   },
   "menu": {
     "properties": "プロパティ",
@@ -970,6 +979,8 @@
     "exportFailed": "書き出しに失敗しました。詳細はコンソールを確認してください。",
     "logCopied": "ログをクリップボードにコピーしました",
     "logCopyFailed": "ログのコピーに失敗しました",
+    "valueCopied": "値をクリップボードにコピーしました",
+    "valueCopyFailed": "値のコピーに失敗しました",
     "imageSaved": "画像を {{path}} に保存しました"
   },
   "sidebar": {

@@ -59,22 +59,17 @@ export function validateDateRequirements(fields: DateTimeFields, ctx: Validation
  * Cross-midnight, same-day inversion, end-before-start are all handled by the shared rules.
  */
 export function validateDateRange(fields: DateTimeFields, ctx: ValidationContext = {}): DateValidationError | null {
-    const due = DateUtils.joinDateTime(fields.dueDate, fields.dueTime);
-
     const result = validateDateTimeRules({
         startDate: fields.startDate || undefined,
         startTime: fields.startTime || undefined,
         endDate: fields.endDate || undefined,
         endTime: fields.endTime || undefined,
-        due,
         endDateImplicit: !fields.endDate,
         implicitStartDate: ctx.implicitStartDate,
     });
     if (!result) return null;
 
     const field: DateValidationError['field'] =
-        result.rule === 'end-time-without-start' ? 'endTime'
-        : result.rule === 'due-without-date' ? 'dueDate'
-        : 'endDate';
+        result.rule === 'end-time-without-start' ? 'endTime' : 'endDate';
     return { field, message: result.message, hint: result.hint };
 }

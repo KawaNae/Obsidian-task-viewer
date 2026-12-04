@@ -18,6 +18,8 @@ import type { FieldLook } from './FieldState';
  */
 export class FieldLookView {
     private struck: { outer: HTMLElement; text: HTMLElement } | null = null;
+    /** The look last put on the field. */
+    private look: FieldLook | null = null;
 
     /** @param box the element the field's frame is drawn in: the input's box (`tv-form__control`) */
     constructor(private readonly box: HTMLElement, private readonly input: HTMLInputElement) {}
@@ -29,6 +31,7 @@ export class FieldLookView {
      * inherited due with no time, in the due's time field).
      */
     show(look: FieldLook, fallback = ''): void {
+        this.look = look;
         this.box.toggleClass('tv-form__control--inherited', look.frame === 'inherited');
         const { faint } = look;
         this.input.placeholder = faint === null ? fallback
@@ -43,6 +46,20 @@ export class FieldLookView {
             this.struck = null;
         }
         this.box.toggleClass('tv-form__has-struck', this.struck !== null);
+    }
+
+    /**
+     * The value the field shows, as its copy item copies it: its text,
+     * typed or its own value; with none, the value it inherits, as its faint
+     * text shows it. Nothing for a field showing no value: empty, a value a
+     * rule fills in or a format (the kind's), no value, or a value hidden
+     * (struck through, not the field's).
+     */
+    shown(): string {
+        const text = this.input.value.trim();
+        if (text !== '') return text;
+        const faint = this.look?.faint;
+        return faint?.kind === 'value' ? faint.text : '';
     }
 
     /** The text drawn over the field, put after the input: `_form.css` shows it while the input's placeholder shows. */

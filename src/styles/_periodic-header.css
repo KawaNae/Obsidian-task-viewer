@@ -1,8 +1,8 @@
 /* =============================================================================
    Periodic Header (Week row)
    Sits above .date-header in TimelineView and ScheduleView. Renders week
-   number segments that link to weekly notes. Visibility controlled by the
-   showWeekRow plugin setting.
+   number segments that link to weekly notes. Drawn where the view shows it:
+   the view's own showWeekRow, or the plugin setting.
 ============================================================================= */
 
 .periodic-header {

@@ -16,6 +16,8 @@ export interface CalendarConfig {
     showSidebar?: boolean;
     /** The frames of the sidebar, in the order they are stacked. */
     sidebar?: SidebarFrame[];
+    /** Per-view override of the week-number column. undefined = follow global. */
+    calendarShowWeekNumbers?: boolean;
 }
 
 export interface CalendarTransient {
@@ -47,6 +49,8 @@ export const CalendarSchema: ViewSchema<CalendarConfig, CalendarTransient> = {
         astronomyDisplay: F.astronomyDisplay('astronomyDisplay'),
         showSidebar:      F.boolean('showSidebar'),
         sidebar:          F.sidebarFrames('sidebar', { legacyKeys: ['pinnedLists'] }),
+        // No default: a view that sets none follows the global setting.
+        calendarShowWeekNumbers: F.boolean('calendarShowWeekNumbers'),
     },
     anchorKey: 'date',
     anchorOffsetKeys: ['weekOffset'],

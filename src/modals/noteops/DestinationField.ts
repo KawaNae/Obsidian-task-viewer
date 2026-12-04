@@ -2,7 +2,9 @@ import type { App } from 'obsidian';
 import { t } from '../../i18n';
 import type { DestinationAsk } from '../../services/data/NotePlaces';
 import { ShownSuggest } from '../../suggest/ShownSuggest';
-import { createClearableInput, type ClearButton } from '../form/ClearButton';
+import { createClearableInput, emptyField, type FieldEnd } from '../form/ClearableInput';
+import { FieldMenuButton, clearItem, copyItems } from '../form/FieldMenuButton';
+import type { MenuPresenter } from '../../interaction/menu/MenuPresenter';
 import { onFormEnter } from '../form/formEnter';
 import { createFormRow } from '../form/formRow';
 import type { IssueSlot } from '../form/FormIssue';
@@ -17,6 +19,8 @@ export interface DestinationFieldOptions {
     onChange: () => void;
     /** Enter in a field, when it is not picking from a list. */
     onEnter: () => void;
+    /** Where the fields' menus (…) are shown. */
+    menus: MenuPresenter;
 }
 
 /**
@@ -26,8 +30,13 @@ export interface DestinationFieldOptions {
  * make, and on a row while the hub moves it.
  * The heading field left empty stands for the note's end, under no
  * heading, for every form (`NotePlaces.readPlace` reads it so); the field
- * says so in its place. Each field's × empties it as deleting its text does
- * (`createClearableInput`).
+ * says so in its place. Each field's … (`FieldMenuButton`, as the hub's
+ * other fields have) copies the text the field holds, as typed (the
+ * heading with no `#`), and empties it as deleting its text does
+ * (`createClearableInput`). Neither moves the focus. It is shown while the
+ * field holds a text. What a field copies is its text alone, not the note
+ * or the heading it is read as: that is read as the text is typed, and
+ * the menu stays the same while it is.
  *
  * It holds what the user typed and nothing of the operation it is for:
  * what the note is, which headings it has and whether a field is wrong are
@@ -37,24 +46,38 @@ export interface DestinationFieldOptions {
 export class DestinationField {
     private readonly note: NoteField;
     private readonly headingInput: HTMLInputElement;
-    private readonly headingClear: ClearButton;
+    private readonly headingClear: FieldEnd;
     private readonly headingSays: HTMLElement;
     private readonly headingSuggest: HeadingSuggest;
 
     constructor(app: App, container: HTMLElement, opts: DestinationFieldOptions) {
+        /** The field's …: Copy value of its text, then Clear value; none while it holds no text. */
+        const menuEnd = (at: 'note' | 'heading') => (box: HTMLElement, input: HTMLInputElement): FieldEnd =>
+            new FieldMenuButton(box, {
+                label: t('modal.hub.fieldMenu', { field: t(at === 'note' ? 'modal.note' : 'modal.heading') }),
+                key: `place:${at}:menu`,
+                fields: () => [input],
+                menu: () => {
+                    const text = input.value.trim();
+                    return { heads: [], items: text === '' ? [] : [...copyItems(text), clearItem(() => emptyField(input))] };
+                },
+                presenter: opts.menus,
+                disabled: () => input.disabled,
+            });
         this.note = new NoteField(app, container, {
             initial: opts.initial.note,
             // A send makes the note an unresolved link names.
             offersUnresolved: true,
             onChange: opts.onChange,
             onEnter: opts.onEnter,
+            end: menuEnd('note'),
         });
 
         const { row, says } = createFormRow(container, t('modal.heading'), { icon: 'heading' });
         this.headingSays = says;
-        const heading = createClearableInput(row, t('modal.destination.headingEmpty'));
+        const heading = createClearableInput(row, t('modal.destination.headingEmpty'), menuEnd('heading'));
         this.headingInput = heading.input;
-        this.headingClear = heading.clear;
+        this.headingClear = heading.end;
         this.headingInput.value = opts.initial.heading;
         this.headingClear.sync();
         this.headingInput.addEventListener('input', () => opts.onChange());
@@ -72,7 +95,7 @@ export class DestinationField {
         this.note.name(path);
     }
 
-    /** Both fields taking input or not, their × with them. */
+    /** Both fields taking input or not, their … with them. */
     setEnabled(enabled: boolean): void {
         this.note.setEnabled(enabled);
         this.headingInput.disabled = !enabled;

@@ -152,7 +152,7 @@ const openDraft = async () => {
     await opened();
     await until(() => (hub().querySelector('.task-hub__create-says')?.children.length ?? 0) > 0);
 };
-/** A move begun on the row by its pencil, the place's fields drawn. */
+/** A move begun on the row by its move button, the place's fields drawn. */
 const openMove = async name => {
     plugin.openTaskHub(rowTask(name).id, { focusField: 'name' });
     await opened();
@@ -337,7 +337,7 @@ describe('a button of another part pressed with a field typed in, on a task not 
 
     it('the name typed, the start date\'s menu button: the menu open once, the name in the draft, the focus in the name, and clear chosen in it makes the date none', () => {
         const out = pickedIn('draft name, date …', 'nameInput()', '新しい名前', 'dateMenu(START, \'date\')', tr('modal.hub.clearValue'), 'dateInput(START, \'date\').value === \'\'', '{}');
-        expect(out).toMatchObject({ acted: true, menus: 1, focus: 'name', menu: [tr('modal.hub.clearValue')], picked: true });
+        expect(out).toMatchObject({ acted: true, menus: 1, focus: 'name', menu: [tr('modal.hub.copyValue'), tr('modal.hub.clearValue')], picked: true });
         expect(String(out.card)).toContain('新しい名前');
     });
 
@@ -405,7 +405,7 @@ describe('a button of another part pressed with a field typed in, on a row', () 
             closeMenus();
             return JSON.stringify({ acted, ...seen, focus: focusNow() });
         `);
-        expect(out).toMatchObject({ acted: true, menus: 1, tags: ['#zz'], menu: [tr('modal.hub.typeText'), tr('modal.hub.toList'), tr('modal.hub.deleteKey')], writes: 1 });
+        expect(out).toMatchObject({ acted: true, menus: 1, tags: ['#zz'], menu: [tr('modal.hub.typeText'), tr('modal.hub.copyValue'), tr('modal.hub.toList'), tr('modal.hub.deleteKey')], writes: 1 });
     });
 
     it('a color typed, a list\'s item ×: both written, the item out of the list as it is once the color came back', () => {
@@ -462,7 +462,7 @@ describe('a property\'s menu button pressed with a value typed in its own field'
         expect(out).toMatchObject({
             acted: true,
             menus: 1,
-            menu: [tr('modal.hub.typeText'), tr('modal.hub.fromSection'), tr('modal.hub.inheritedValue', { value: 'home' }), tr('modal.hub.inheritedOverridden'), tr('modal.hub.openInheritedLine'), tr('modal.hub.toList'), tr('modal.hub.setNoValue'), tr('modal.hub.clearToInherited')],
+            menu: [tr('modal.hub.typeText'), tr('modal.hub.fromSection'), tr('modal.hub.inheritedValue', { value: 'home' }), tr('modal.hub.inheritedOverridden'), tr('modal.hub.copyValue'), tr('modal.hub.openInheritedLine'), tr('modal.hub.toList'), tr('modal.hub.setNoValue'), tr('modal.hub.clearToInherited')],
             writes: 1,
             disk: lines.join('\n'),
         });

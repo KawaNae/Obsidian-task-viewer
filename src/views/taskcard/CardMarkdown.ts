@@ -66,6 +66,32 @@ export function drawTaskLineFrame(el: HTMLElement): HTMLElement {
     return item;
 }
 
+/**
+ * Put `el` at the head of the line of `item`, a list item `renderCardMarkdown`
+ * drew: right after its checkbox, wherever Obsidian put the box (in the item,
+ * or in the paragraph of a loose list), else before the line's text. The
+ * card's mark before a name (its overdue mark) goes in here, into the drawn
+ * DOM and not into the markdown, as `appendToLine` puts what follows a name.
+ */
+export function prependToLine(item: HTMLElement, el: HTMLElement): void {
+    const host = lineHostOf(item);
+    const box = host.querySelector<HTMLElement>(':scope > input.task-list-item-checkbox');
+    if (box) {
+        host.insertBefore(el, box.nextSibling);
+        return;
+    }
+    host.insertBefore(el, host.firstChild);
+}
+
+/** The element that holds the text of `item`'s line: one of `LINE_HOSTS`, else the item. */
+function lineHostOf(item: HTMLElement): HTMLElement {
+    for (const selector of LINE_HOSTS) {
+        const host = item.querySelector<HTMLElement>(selector);
+        if (host) return host;
+    }
+    return item;
+}
+
 /** Where Obsidian puts the text of a list item's line, when not in the item itself. */
 const LINE_HOSTS = [
     ':scope > .task-list-item-description',
@@ -85,12 +111,10 @@ const LINE_HOSTS = [
  * note's path make an emphasis that takes the link apart.
  */
 export function appendToLine(item: HTMLElement, el: HTMLElement): void {
-    for (const selector of LINE_HOSTS) {
-        const host = item.querySelector<HTMLElement>(selector);
-        if (host) {
-            host.appendChild(el);
-            return;
-        }
+    const host = lineHostOf(item);
+    if (host !== item) {
+        host.appendChild(el);
+        return;
     }
     const nested = Array.from(item.children).find(child => child.matches('ul, ol') || child.querySelector('ul, ol') !== null);
     item.insertBefore(el, nested ?? null);

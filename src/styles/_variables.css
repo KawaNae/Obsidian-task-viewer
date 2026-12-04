@@ -54,6 +54,17 @@
     --task-card-accent-dashdotted-line2: 4px;
     --task-card-accent-dashdotted-gap2: 6px;
 
+    /* How far a card's task list stands in from its content's left edge;
+       its checkbox stands in Obsidian's place in that indent. */
+    --task-card-list-indent: 30px;
+
+    /* An overdue card's stripes (_task-card.css, Overdue stripes): each
+       line and the room after it, across the slant, and the room between
+       the accent bar and the first. */
+    --task-card-overdue-stripe-line: 2px;
+    --task-card-overdue-stripe-gap: 3px;
+    --task-card-overdue-stripe-inset: 1px;
+
     /* Split (cross-day boundary) sawtooth depth */
     --task-card-split-zig: 8px;
 

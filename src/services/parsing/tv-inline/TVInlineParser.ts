@@ -6,7 +6,7 @@ import type { LeafParserStrategy } from '../strategies/ParserStrategy';
 import { TagExtractor } from '../utils/TagExtractor';
 import { TaskLineClassifier } from '../utils/TaskLineClassifier';
 import { validateDateTimeRules, type DateTimeValidationResult } from '../utils/DateTimeRuleValidator';
-import { readDateBlock, taskContentText, withoutDateBlocks, type DateBlockReading } from './DateBlock';
+import { readDateBlock, taskContentText, withoutDateBlocks, type DateBlockReading, type UnreadReason } from './DateBlock';
 
 /**
  * The blocks of `text` the dates are not read from, verbatim and in order:
@@ -47,10 +47,10 @@ export class TVInlineParser implements LeafParserStrategy {
         const { text, blockId } = taskContentText(classified.rawContent);
 
         // 2. The date block (@start>end>due): the first block is the dates,
-        // unless it names a day or a time that does not exist. The blocks the
-        // dates are not read from are kept verbatim, so that writing the row
-        // back keeps them (`formatTaskLine`). The content is the text without
-        // any.
+        // unless it names a day or a time that does not exist, or a due of a
+        // time alone. The blocks the dates are not read from are kept
+        // verbatim, so that writing the row back keeps them
+        // (`formatTaskLine`). The content is the text without any.
         const dates = readDateBlock(text);
         const content = dates ? withoutDateBlocks(text, dates) : text;
         const { startDate: date, startTime, endDate, endTime, due } = dates?.values ?? {};
@@ -64,7 +64,7 @@ export class TVInlineParser implements LeafParserStrategy {
         // 3. Validate date/time constraints: the line's own verdict. The
         // command's is the extraction's to add (`NoteTasks`), after these.
         let validation: Task['validation'];
-        const ruleResult = this.validateDateBlock(date, startTime, endDate, endTime, due);
+        const ruleResult = this.validateDateBlock(date, startTime, endDate, endTime);
         const parseWarning = dates ? this.blockWarning(text, dates) : undefined;
         if (ruleResult) {
             validation = ruleResult;
@@ -99,14 +99,20 @@ export class TVInlineParser implements LeafParserStrategy {
 
     /**
      * What the notation does not read in a line's blocks: a first block
-     * naming a day or a time that does not exist, separators past the
-     * second, and blocks past the first.
+     * naming a day or a time that does not exist, or with a due of a time
+     * alone, separators past the second, and blocks past the first.
      */
     private blockWarning(text: string, dates: DateBlockReading): string | undefined {
         const warnings: string[] = [];
-        if (dates.unread) {
-            const values = dates.unread.map(span => text.slice(span.start, span.end)).join(', ');
-            warnings.push(t('validation.noSuchDate', { values }));
+        const unread = (reason: UnreadReason) => (dates.unread ?? [])
+            .filter(segment => segment.reason === reason)
+            .map(segment => text.slice(segment.span.start, segment.span.end));
+        const noSuchDate = unread('no-such-date');
+        if (noSuchDate.length > 0) {
+            warnings.push(t('validation.noSuchDate', { values: noSuchDate.join(', ') }));
+        }
+        for (const value of unread('undated-due')) {
+            warnings.push(t('validation.dueWithoutDate', { value }));
         }
         if (dates.separators > 2) {
             warnings.push(t('validation.tooManySeparators', { count: dates.separators }));
@@ -125,11 +131,10 @@ export class TVInlineParser implements LeafParserStrategy {
         startTime: string | undefined,
         endDate: string | undefined,
         endTime: string | undefined,
-        due: string | undefined,
     ): DateTimeValidationResult | undefined {
         return validateDateTimeRules({
             startDate: date,
-            startTime, endDate, endTime, due,
+            startTime, endDate, endTime,
             endDateImplicit: !endDate,
         });
     }

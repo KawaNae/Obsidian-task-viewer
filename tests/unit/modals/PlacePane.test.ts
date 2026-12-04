@@ -8,6 +8,7 @@ import type { DestinationAsk, PlaceRead } from '../../../src/services/data/NoteP
 import { refusalText, type WriteAnswer } from '../../../src/services/operations/WriteAnswer';
 import type { IndexRefusal } from '../../../src/services/core/RefusalClause';
 import { FakeEl, asEl } from '../helpers/fakeDom';
+import { menuSpy } from '../helpers/menuSpy';
 
 const { noteSuggests } = vi.hoisted(() => ({ noteSuggests: [] as { selectSuggestion(value: unknown, evt: Event): void }[] }));
 // The note field's list of candidates, each kept to pick from as Obsidian's list does.
@@ -77,13 +78,21 @@ function setUp(initial: DestinationAsk = { note: { text: '', picked: null }, hea
         reading: () => { told.push('reading'); },
         answered: (answer) => { told.push(answer); },
     };
-    const pane = new PlacePane(app, asEl(el), { initial, host, ...opts });
+    const menus = menuSpy();
+    const pane = new PlacePane(app, asEl(el), menus.presenter as never, { initial, host, ...opts });
     const placeholder = (text: string) => withAttr(el, 'placeholder', text)!;
     return {
         el, pane, told, asked,
         note: () => placeholder(t('modal.notePlaceholder')),
         heading: () => placeholder(t('modal.destination.headingEmpty')),
-        clears: () => el.findAll('tv-form__clear-button'),
+        /** The fields' …, the note's and the heading's. */
+        menuButtons: () => el.findAll('tv-form__menu-button'),
+        /** Pick the item titled `title` of the menu the … `at` opens. */
+        pick: (at: number, title: string) => {
+            el.findAll('tv-form__menu-button')[at].press();
+            menus.last()!.items.find(item => item.title === title)!.click!();
+        },
+        menus,
         /** What is said under the note field's row, and under the heading's. */
         says: () => el.findAll('tv-form__says--row').map(row => row.lines()),
     };
@@ -142,11 +151,11 @@ describe('PlacePane', () => {
         expect(h.told.at(-1)).toEqual({ kind: 'to', place: expect.objectContaining({ to: { note: { kind: 'existing', path: 'Plan.md' }, spot: 'end' } }) });
     });
 
-    it('reads again as a field\'s × empties it, telling the host it is reading first', async () => {
+    it('reads again as a field\'s Clear value empties it, telling the host it is reading first', async () => {
         const h = setUp({ note: { text: 'Plan', picked: null }, heading: 'Tasks' });
         await settle();
         h.told.length = 0;
-        h.clears()[0].press();
+        h.pick(0, t('modal.hub.clearValue'));
 
         expect(h.told).toEqual(['reading']);
         await settle();
@@ -223,15 +232,41 @@ describe('PlacePane', () => {
         expect(h.pane.focus()?.to as unknown).toBe(h.note());
     });
 
-    it('shuts its fields and their × with the form\'s, and opens them again', () => {
+    it('shuts its fields and their … with the form\'s, and opens them again', () => {
         const h = setUp({ note: { text: 'Plan', picked: null }, heading: 'Tasks' });
         h.pane.setEnabled(false);
         expect([h.note().disabled, h.heading().disabled]).toEqual([true, true]);
-        expect(h.clears().map(clear => clear.disabled)).toEqual([true, true]);
+        expect(h.menuButtons().map(button => button.disabled)).toEqual([true, true]);
 
         h.pane.setEnabled(true);
         expect([h.note().disabled, h.heading().disabled]).toEqual([false, false]);
-        expect(h.clears().map(clear => clear.disabled)).toEqual([false, false]);
+        expect(h.menuButtons().map(button => button.disabled)).toEqual([false, false]);
+    });
+
+    it('offers on the note field the same items however the note it names is read, and copies its text', async () => {
+        const h = setUp({ note: { text: 'Plan', picked: null }, heading: 'Tasks' });
+        const titles = () => {
+            h.menuButtons()[0].press();
+            return h.menus.last()!.items.map(item => item.title);
+        };
+        const items = [t('modal.hub.copyValue'), t('modal.hub.clearValue')];
+        expect(titles()).toEqual(items);
+        await settle();
+        expect(titles()).toEqual(items);
+        const written: string[] = [];
+        vi.stubGlobal('navigator', { clipboard: { writeText: async (text: string) => { written.push(text); } } });
+        try {
+            h.pick(0, t('modal.hub.copyValue'));
+            // A note to be made, and one being read.
+            h.note().type('Ideas');
+            expect(titles()).toEqual(items);
+            h.pick(0, t('modal.hub.copyValue'));
+            await settle();
+            expect(titles()).toEqual(items);
+            expect(written).toEqual(['Plan', 'Ideas']);
+        } finally {
+            vi.unstubAllGlobals();
+        }
     });
 
     it('tells nothing once disposed', async () => {
@@ -494,7 +529,7 @@ describe('the vault\'s changes as the place fields listen to them', () => {
         const refs: unknown[] = [];
         const offs: unknown[] = [];
         const changes = { on: () => { const ref = {}; refs.push(ref); return ref; }, offref: (ref: unknown) => { offs.push(ref); } };
-        const pane = new PlacePane({ ...(app as object), vault: changes } as never, asEl(new FakeEl('tv-tabs__pane')), {
+        const pane = new PlacePane({ ...(app as object), vault: changes } as never, asEl(new FakeEl('tv-tabs__pane')), menuSpy().presenter as never, {
             initial: { note: { text: 'Plan', picked: null }, heading: '' },
             host: { read: async (ask) => vault(ask), reading: () => { }, answered: () => { } },
         });

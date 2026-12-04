@@ -14,6 +14,7 @@ import { optional } from '../../../utils/values/Read';
 import { PROPERTY_ICONS } from '../../../constants/propertyIcons';
 import { ValueSuggest } from '../../../suggest/ValueSuggest';
 import { pressKey } from '../../../views/sharedUI/PressCommit';
+import { FieldMenuButton, copyItems } from '../../form/FieldMenuButton';
 import type { ClosingPart, FieldGroupContext, UnsavedField } from './FieldGroupContext';
 
 const ADD_TAGS = optional(TagInput);
@@ -27,6 +28,9 @@ const ADD_TAGS = optional(TagInput);
  * 追加の欄は `TagInput` で読み（空白で区切った語、`#` は有っても無くても
  * よい）、1つのタグに読めない語は欄の下に理由を出して足さない。chip の増減で
  * 組み直しても、打ちかけの字は残す。足す書き込みが拒まれたら、打った字を欄に戻す。
+ *
+ * 追加の欄の右端の … は、chip に見えているタグ（継承したタグと名前のタグも）を
+ * `#a #b` の形でコピーする。追加の欄に打った字は、まだタグでないので含めない。
  */
 export class TagsFieldGroup implements ClosingPart {
     private sectionEl: HTMLElement;
@@ -102,6 +106,16 @@ export class TagsFieldGroup implements ClosingPart {
         this.addInput = input;
         input.disabled = shut;
         input.value = this.draft;
+        // Its only item copies the tags the chips show, the inherited ones
+        // and the name's among them; none while there are none.
+        new FieldMenuButton(inputWrap, {
+            label: t('modal.hub.fieldMenu', { field: t('modal.hub.tags') }),
+            key: 'tags:menu',
+            fields: () => [input],
+            menu: () => ({ heads: [], items: copyItems(getEffectiveTags(this.ctx.task()).map(tag => `#${tag}`).join(' ')) }),
+            presenter: this.ctx.plugin.menuPresenter,
+            disabled: () => shut,
+        });
         input.addEventListener('input', () => { this.draft = input.value; });
 
         const addTags = (added: readonly string[]): void => {

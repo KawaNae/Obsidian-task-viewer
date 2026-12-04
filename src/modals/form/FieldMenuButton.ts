@@ -1,4 +1,6 @@
 import { setIcon } from 'obsidian';
+import { copyText } from '../../utils/Clipboard';
+import { t } from '../../i18n';
 import type { MenuPresenter } from '../../interaction/menu/MenuPresenter';
 import { commitOf, menuOver, pressKey } from '../../views/sharedUI/PressCommit';
 
@@ -15,10 +17,31 @@ export interface FieldMenuItem {
     readonly run: (() => void) | null;
     /**
      * Whether the item puts no value in the fields (it opens the line the
-     * value is inherited from): a text typed in them and refused is left
-     * as typed. Any other item puts its value in the text's stead.
+     * value is inherited from, or copies what the field shows): a text
+     * typed in them and refused is left as typed. Any other item puts its
+     * value in the text's stead.
      */
     readonly keepsTyped?: boolean;
+}
+
+/**
+ * The item that copies `text` to the clipboard, titled `title` (copy the
+ * value, where none is given): none for an empty text, which a field with
+ * nothing in sight has. It puts no value in the field: what is typed in it
+ * stays, and the focus stays where it is.
+ */
+export function copyItems(text: string, title = t('modal.hub.copyValue')): FieldMenuItem[] {
+    if (text === '') return [];
+    return [{ title, icon: 'copy', run: () => copyText(text, { copied: t('notice.valueCopied'), failed: t('notice.valueCopyFailed') }), keepsTyped: true }];
+}
+
+/** The title and the icon of Clear value: the hub's fields' item that takes their own value out, and the place's, which empties the field. */
+export const CLEAR_VALUE_LINE = ['modal.hub.clearValue', 'eraser'] as const;
+
+/** Clear value for a field that writes nothing of its own (the place's): `run` empties it. */
+export function clearItem(run: () => void): FieldMenuItem {
+    const [title, icon] = CLEAR_VALUE_LINE;
+    return { title: t(title), icon, run };
 }
 
 /** A field's menu: its heads, a separator under them, then its items. A menu with no item draws no button. */
@@ -54,8 +77,9 @@ export interface FieldMenuButtonOptions {
  * then. A text in its fields that cannot be committed does not keep the
  * menu shut (`menuOver`): an item picked then throws the text away and
  * puts its own value in its stead. It is shown while the menu has an
- * item: the owner calls
- * {@link sync} once what the menu is read from has changed.
+ * item: it follows what is typed in its box (a field's text is what its
+ * copy item copies), and the owner calls {@link sync} once anything else
+ * the menu is read from has changed.
  */
 export class FieldMenuButton {
     readonly button: HTMLButtonElement;
@@ -91,6 +115,7 @@ export class FieldMenuButton {
                 }
             }, { kind: 'belowRect', rect: this.button.getBoundingClientRect() });
         }, { signal: opts.signal });
+        box.addEventListener('input', () => this.sync(), { signal: opts.signal });
         this.sync();
     }
 

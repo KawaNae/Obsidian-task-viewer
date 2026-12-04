@@ -449,12 +449,13 @@ describe('a property\'s row: the key, the field, and the menu button over the fi
             ['Type: list', 'list', true],
             ['Inherited from heading', 'heading', true],
             ['Inherited value: x', 'corner-down-right', true],
+            ['Copy value', 'copy', false],
             ['Open inherited line', 'external-link', true],
-            ['Write inherited value to this task', 'copy', false],
+            ['Write inherited value to this task', 'arrow-down-to-line', false],
             ['Set to no value', 'ban', false],
         ]);
         expect(s.menus.last()!.separatorsAt).toEqual([3]);
-        expect(items.slice(0, 4).map(item => item.click)).toEqual([null, null, null, null]);
+        expect([0, 1, 2, 4].map(at => items[at].click)).toEqual([null, null, null, null]);
         expect(s.menus.last()!.anchor).toMatchObject({ kind: 'belowRect' });
     });
 
@@ -515,10 +516,27 @@ describe('a property\'s row: the key, the field, and the menu button over the fi
         expect([s.valueOf('Area').value, s.valueOf('Area').placeholder]).toEqual(['', 'top']);
     });
 
+    it('copies what each row shows, writing nothing: its own value and an inherited one as spelled, a list\'s items joined as its faint text joins them', async () => {
+        const copied: string[] = [];
+        vi.stubGlobal('navigator', { clipboard: { writeText: async (written: string) => { copied.push(written); } } });
+        const quoted: PropertyScalar = { type: 'text', text: '123', spelling: '"123"' };
+        const s = setUp(byKey({ Area: text('lab'), crew: list('a', 'b') }), { inherited: byKey({ code: quoted, team: list('x', 'y') }) });
+        for (const key of ['Area', 'code', 'crew', 'team']) s.pick(key, 'Copy value');
+        await Promise.resolve();
+        expect(copied).toEqual(['lab', '"123"', 'a, b', 'x, y']);
+        expect(s.writes).toEqual([]);
+    });
+
+    it('offers no copy on a row of no value', () => {
+        const s = setUp(byKey({ empty: NONE }), { inherited: byKey({ hidden: NONE }) });
+        expect(s.menuOf('empty').map(item => item.title)).not.toContain('Copy value');
+        expect(s.menuOf('hidden').map(item => item.title)).not.toContain('Copy value');
+    });
+
     it('writes an inherited text at once as the layer above spells it: a text spelled with quotes stays a text', () => {
         const quoted: PropertyScalar = { type: 'text', text: '123', spelling: '"123"' };
         const s = setUp({}, { inherited: byKey({ code: quoted }) });
-        expect(s.menuOf('code').map(item => item.title)).toEqual(['Type: text', 'Inherited from heading', 'Inherited value: "123"', 'Open inherited line', 'Write inherited value to this task', 'Set to no value']);
+        expect(s.menuOf('code').map(item => item.title)).toEqual(['Type: text', 'Inherited from heading', 'Inherited value: "123"', 'Copy value', 'Open inherited line', 'Write inherited value to this task', 'Set to no value']);
         s.pick('code', 'Write inherited value to this task');
         expect(s.writes).toHaveLength(1);
         expect(s.writes[0].code.value).toEqual({ type: 'text', text: '123', spelling: '"123"' });

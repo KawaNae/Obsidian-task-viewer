@@ -11,7 +11,7 @@
 
 import type { App, Menu, WorkspaceLeaf } from 'obsidian';
 import type { PluginContext } from '../../PluginContext';
-import type { ViewTemplate } from '../../types';
+import type { TaskViewerSettings, ViewTemplate } from '../../types';
 import type { ViewConfigCodec } from '../../services/viewConfig/ViewConfigCodec';
 import { readViewConfig } from '../../services/viewConfig/ConfigIssueNotice';
 import { exportFolderOf } from '../../services/export/ExportSave';
@@ -26,6 +26,32 @@ export interface NamedConfig {
 
 /** A view's state: its config and its transient fields, as one value. */
 export type ViewStateOf<TConfig, TTransient> = Partial<TConfig> & Partial<TTransient>;
+
+/**
+ * The settings of the plugin a view can hold a value of its own of. The view
+ * keeps it under the setting's own key, with no default in its schema, so a
+ * view that holds none follows the setting.
+ */
+export type ViewOverrideKey =
+    | 'showAllDay' | 'showTimeline' | 'showWeekRow' | 'overlapMode'
+    | 'pastDaysToShow' | 'startFromOldestOverdue' | 'calendarShowWeekNumbers';
+
+/** The settings a view can override that are on or off. */
+export type ViewOverrideToggleKey = {
+    [K in ViewOverrideKey]: NonNullable<TaskViewerSettings[K]> extends boolean ? K : never
+}[ViewOverrideKey];
+
+/** The settings a view can override that take one of several values. */
+export type ViewOverrideChoiceKey = Exclude<ViewOverrideKey, ViewOverrideToggleKey>;
+
+/** The value a view shows of the setting `key`: its own, or the plugin's. */
+export function effectiveSetting<K extends ViewOverrideKey>(
+    state: Readonly<Partial<Pick<TaskViewerSettings, K>>>,
+    settings: Readonly<Pick<TaskViewerSettings, K>>,
+    key: K,
+): TaskViewerSettings[K] {
+    return state[key] ?? settings[key];
+}
 
 /**
  * The patch that resets a view: its config back to the schema's defaults

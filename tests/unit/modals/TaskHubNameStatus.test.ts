@@ -8,6 +8,7 @@ import type { Task } from '../../../src/types';
 import { makeTask } from '../helpers/makeTask';
 import { t } from '../../../src/i18n';
 import { FocusDoc, FocusEl, asEl } from '../helpers/focusDom';
+import { holdPresses } from '../../../src/views/sharedUI/PressCommit';
 
 /**
  * The hub's name and status, as the form is built and used in a stand-in
@@ -37,7 +38,7 @@ beforeAll(() => {
 });
 afterAll(() => { vi.unstubAllGlobals(); });
 
-interface MenuItem { checked: boolean; pick: () => void }
+interface MenuItem { title: string; checked: boolean; pick: () => void }
 
 /** A hub's form on a task, its writes answered as `written` says; `change` is the index changing the row. */
 function setUp(task: Task = makeTask({ id: 'task-1', content: '元の名前', statusChar: ' ' }), written = true) {
@@ -49,9 +50,11 @@ function setUp(task: Task = makeTask({ id: 'task-1', content: '元の名前', st
         const items: MenuItem[] = [];
         const menu = {
             addItem: (cb: (item: unknown) => void) => {
-                const one: MenuItem = { checked: false, pick: () => { } };
+                const one: MenuItem = { title: '', checked: false, pick: () => { } };
                 const item = {
-                    setTitle: () => item,
+                    setTitle: (title: string) => { one.title = title; return item; },
+                    setIcon: () => item,
+                    setDisabled: () => item,
                     setChecked: (on: boolean) => { one.checked = on; return item; },
                     onClick: (fn: () => void) => { one.pick = fn; return item; },
                 };
@@ -97,10 +100,40 @@ const order = (el: FocusEl): string[] => el.children.flatMap(child => [...child.
 describe('the hub\'s name', () => {
     it('is the input of the name section, first in the form, holding the row\'s name', () => {
         const s = setUp();
-        expect(s.root.find('tv-form__name-section')?.children).toContain(s.name);
+        // In the box its … stands over the end of.
+        expect(s.name.parent?.parent).toBe(s.root.find('tv-form__name-section'));
         expect(s.name.value).toBe('元の名前');
         const classes = order(s.root);
         expect(classes.indexOf('tv-form__name-section')).toBeLessThan(classes.indexOf('task-hub__status-pill'));
+    });
+
+    it('has a … whose one item copies the name as the field holds it, a name typed written first by the press as the hub\'s panel holds it', async () => {
+        const copied: string[] = [];
+        vi.stubGlobal('navigator', { clipboard: { writeText: async (text: string) => { copied.push(text); } } });
+        const s = setUp();
+        // The hub's panel holds the presses on its buttons (`OverlayShell`'s `holdsPresses`).
+        holdPresses(asEl(s.root));
+        const button = () => s.name.parent!.find('tv-form__menu-button')!;
+        button().press();
+        expect(s.menus.at(-1)!.items.map(item => item.title)).toEqual([t('modal.hub.copyValue')]);
+        s.menus.at(-1)!.items[0].pick();
+        await Promise.resolve();
+        expect(copied).toEqual(['元の名前']);
+        expect(s.updateTask).not.toHaveBeenCalled();
+
+        s.name.focus();
+        s.name.type('打ちかけ');
+        button().press();
+        await s.host.drained();
+        expect(s.updateTask).toHaveBeenCalledTimes(1);
+        expect(s.updateTask).toHaveBeenCalledWith('task-1', { content: '打ちかけ' }, { tellRefusal: false });
+        s.menus.at(-1)!.items[0].pick();
+        await Promise.resolve();
+        expect(copied).toEqual(['元の名前', '打ちかけ']);
+        expect(s.name.value).toBe('打ちかけ');
+        expect(s.updateTask).toHaveBeenCalledTimes(1);
+        s.name.type('');
+        expect(button().style.display).toBe('none');
     });
 
     it('writes the name typed on Enter, once', async () => {
