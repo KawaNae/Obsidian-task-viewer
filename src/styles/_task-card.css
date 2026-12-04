@@ -362,10 +362,13 @@
 }
 
 /* As high as the digits: a lucide glyph fills about 80% of its box. */
+/* The time row takes no pointer, so the card under it takes the press; the
+   mark in it takes one, for its name to show on hover (its aria-label). */
 .task-card__time .task-card__overdue-icon {
     width: 1.1em;
     height: 1.1em;
     vertical-align: -0.2em;
+    pointer-events: auto;
 }
 
 .task-card__content .task-card__overdue-icon {
