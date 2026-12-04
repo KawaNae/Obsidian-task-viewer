@@ -11,7 +11,7 @@ import { createFormRow } from '../../form/formRow';
 import { bindField, type BoundField, type Written } from '../../form/bindField';
 import { readIssue, type IssueSlot } from '../../form/FormIssue';
 import { PickerTextField } from '../../form/PickerTextField';
-import { FieldMenuButton, type FieldMenu } from '../../form/FieldMenuButton';
+import { FieldMenuButton, copyItems, type FieldMenu } from '../../form/FieldMenuButton';
 import { PROPERTY_ICONS } from '../../../constants/propertyIcons';
 import { ValueSuggest } from '../../../suggest/ValueSuggest';
 import { cssColorToHex } from '../../../utils/ColorUtils';
@@ -46,7 +46,8 @@ const CODECS: Record<StyleField, FieldCodec<string | undefined>> = {
  * 線）、… のメニューの項目、空にしたときの書き込みは、欄の状態の表
  * （`FieldStates`）が決め、ここはそれを描く。空にして確定すると、自分の行を
  * 消し、継承した値があればそれが出る。継承した値を隠すのも、継承した値を
- * 自分の値として書くのも、… のメニューである。所見で止まった欄には … を出さない。
+ * 自分の値として書くのも、… のメニューである。「値をコピー」は欄に見えている値を
+ * コピーし、カラーは先頭の `#` を付けない。所見で止まった欄には … を出さない。
  */
 export class StyleFieldGroup implements ClosingPart {
     private colorField!: PickerTextField;
@@ -164,14 +165,22 @@ export class StyleFieldGroup implements ClosingPart {
         return FieldStates.ofStyle(this.ctx.task(), field);
     }
 
-    /** The field's menu as the task is now (`FieldStates.menu`); none for a field a finding locks. */
+    /**
+     * The field's menu as the task is now (`FieldStates.menu`), copying what
+     * the field shows first (a color with no `#` before it); none for a
+     * field a finding locks.
+     */
     private menuOf(field: StyleField): FieldMenu {
         if (this.ctx.locked(field)) return { heads: [], items: [] };
         const state = this.stateOf(field);
         const { head, items } = FieldStates.menu(state, FieldKinds.style, { opensSource: this.ctx.openSource !== null, spell: spellStyle });
+        const shown = this.looks[field].shown();
         return {
             heads: FieldMenus.heads(head),
-            items: items.map(action => FieldMenus.item(action, () => this.runMenu(field, action))),
+            items: [
+                ...copyItems(field === 'color' ? shown.replace(/^#/, '') : shown),
+                ...items.map(action => FieldMenus.item(action, () => this.runMenu(field, action))),
+            ],
         };
     }
 

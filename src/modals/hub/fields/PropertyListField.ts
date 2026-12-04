@@ -49,8 +49,8 @@ export interface PropertyListFieldOptions {
     menu?: RowMenu;
 }
 
-/** Put a row's menu button (…) in `box` (`inline` in a line of chips), its items putting the value of `fields`. */
-export type RowMenu = (box: HTMLElement, inline: boolean, fields: () => readonly HTMLElement[]) => void;
+/** Put a row's menu button (…) in `box` (`inline` in a line of chips), its items putting the value of `fields`, and copying what `shown` gives. */
+export type RowMenu = (box: HTMLElement, inline: boolean, fields: () => readonly HTMLElement[], shown: () => string) => void;
 
 /**
  * A custom property's list in the hub: an item a line, as the note writes
@@ -111,7 +111,7 @@ export class PropertyListField {
         for (const item of this.opts.items) {
             chips.createSpan({ cls: 'tv-ctrl__pill task-hub__list-chip task-hub__list-chip--cascade', text: item.spelling });
         }
-        this.opts.menu?.(chips, true, () => []);
+        this.opts.menu?.(chips, true, () => [], () => this.shown());
     }
 
     private renderOwn(): void {
@@ -182,7 +182,7 @@ export class PropertyListField {
             placeholder: t('modal.hub.addItem'),
             cls: 'tv-ctrl__text-input tv-ctrl__text-input--md tv-ctrl__text-input--glow task-hub__list-add',
         });
-        this.opts.menu?.(addBox, false, () => this.fields());
+        this.opts.menu?.(addBox, false, () => this.fields(), () => this.shown());
         add.disabled = disabled;
         this.addInput = add;
         const suggest = this.offer(add, (value) => {
@@ -286,6 +286,17 @@ export class PropertyListField {
     /** The fields of the row's own items, then the add field: none for the inherited ones. */
     private fields(): HTMLInputElement[] {
         return [...this.itemInputs, ...(this.addInput ? [this.addInput] : [])];
+    }
+
+    /**
+     * The items the field shows, joined as the row's faint text joins a
+     * list's (`modal.hub.itemJoin`): the row's own as their fields hold them
+     * now, typed over or not, an emptied one left out; or the inherited
+     * ones. What is typed in the add field is no item yet.
+     */
+    shown(): string {
+        const items = this.opts.own ? this.itemInputs.map(input => input.value.trim()) : this.opts.items.map(item => item.spelling);
+        return items.filter(item => item !== '').join(t('modal.hub.itemJoin'));
     }
 
     /** The inputs whose text a close cannot save: an item, or an item to add, that does not read. */

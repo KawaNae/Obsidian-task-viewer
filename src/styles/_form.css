@@ -341,6 +341,7 @@
 }
 
 .tv-ctrl .tv-form__has-menu > .tv-ctrl__text-input,
+.tv-ctrl .tv-form__has-menu > .tv-ctrl__input,
 .tv-ctrl .tv-form__input-with-picker.tv-form__has-menu .tv-ctrl__text-input,
 .tv-ctrl .tv-form__input-with-picker--color.tv-form__has-menu .tv-ctrl__text-input {
     padding-inline-end: 28px;

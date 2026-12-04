@@ -581,6 +581,9 @@
       "clearToInherited": "値を消して、継承した値に従う",
       "followInherited": "継承した値に従う",
       "writeInherited": "継承した値をこのタスクに書く",
+      "copyValue": "値をコピー",
+      "copyNoteName": "ノート名をコピー",
+      "copyNotePath": "保管庫フォルダからのパスをコピー",
       "deleteKey": "キーを削除する",
       "typeText": "タイプ：文字",
       "typeNumber": "タイプ：数",
@@ -974,6 +977,8 @@
     "exportFailed": "書き出しに失敗しました。詳細はコンソールを確認してください。",
     "logCopied": "ログをクリップボードにコピーしました",
     "logCopyFailed": "ログのコピーに失敗しました",
+    "valueCopied": "値をクリップボードにコピーしました",
+    "valueCopyFailed": "値のコピーに失敗しました",
     "imageSaved": "画像を {{path}} に保存しました"
   },
   "sidebar": {

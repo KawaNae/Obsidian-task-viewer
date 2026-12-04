@@ -581,6 +581,9 @@
       "clearToInherited": "Clear and follow inherited value",
       "followInherited": "Follow inherited value",
       "writeInherited": "Write inherited value to this task",
+      "copyValue": "Copy value",
+      "copyNoteName": "Copy note name",
+      "copyNotePath": "Copy path from vault folder",
       "deleteKey": "Delete key",
       "typeText": "Type: text",
       "typeNumber": "Type: number",
@@ -974,6 +977,8 @@
     "exportFailed": "Export failed. See console for details.",
     "logCopied": "Log copied to clipboard",
     "logCopyFailed": "Failed to copy log",
+    "valueCopied": "Value copied to clipboard",
+    "valueCopyFailed": "Failed to copy value",
     "imageSaved": "Image saved to {{path}}"
   },
   "sidebar": {

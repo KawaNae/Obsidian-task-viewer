@@ -1,4 +1,5 @@
-import { setIcon } from 'obsidian';
+import { Notice, setIcon } from 'obsidian';
+import { t } from '../../i18n';
 import type { MenuPresenter } from '../../interaction/menu/MenuPresenter';
 import { commitOf, menuOver, pressKey } from '../../views/sharedUI/PressCommit';
 
@@ -15,10 +16,30 @@ export interface FieldMenuItem {
     readonly run: (() => void) | null;
     /**
      * Whether the item puts no value in the fields (it opens the line the
-     * value is inherited from): a text typed in them and refused is left
-     * as typed. Any other item puts its value in the text's stead.
+     * value is inherited from, or copies what the field shows): a text
+     * typed in them and refused is left as typed. Any other item puts its
+     * value in the text's stead.
      */
     readonly keepsTyped?: boolean;
+}
+
+/**
+ * The item that copies `text` to the clipboard, titled `title` (copy the
+ * value, where none is given): none for an empty text, which a field with
+ * nothing in sight has. It puts no value in the field: what is typed in it
+ * stays, and the focus stays where it is.
+ */
+export function copyItems(text: string, title = t('modal.hub.copyValue')): FieldMenuItem[] {
+    if (text === '') return [];
+    return [{ title, icon: 'copy', run: () => copyToClipboard(text), keepsTyped: true }];
+}
+
+/** Put `text` on the clipboard, and say so in a notice; that it could not, where the clipboard refuses it. */
+export function copyToClipboard(text: string): void {
+    void navigator.clipboard.writeText(text).then(
+        () => new Notice(t('notice.valueCopied')),
+        () => new Notice(t('notice.valueCopyFailed')),
+    );
 }
 
 /** A field's menu: its heads, a separator under them, then its items. A menu with no item draws no button. */
@@ -54,8 +75,9 @@ export interface FieldMenuButtonOptions {
  * then. A text in its fields that cannot be committed does not keep the
  * menu shut (`menuOver`): an item picked then throws the text away and
  * puts its own value in its stead. It is shown while the menu has an
- * item: the owner calls
- * {@link sync} once what the menu is read from has changed.
+ * item: it follows what is typed in its box (a field's text is what its
+ * copy item copies), and the owner calls {@link sync} once anything else
+ * the menu is read from has changed.
  */
 export class FieldMenuButton {
     readonly button: HTMLButtonElement;
@@ -91,6 +113,7 @@ export class FieldMenuButton {
                 }
             }, { kind: 'belowRect', rect: this.button.getBoundingClientRect() });
         }, { signal: opts.signal });
+        box.addEventListener('input', () => this.sync(), { signal: opts.signal });
         this.sync();
     }
 
