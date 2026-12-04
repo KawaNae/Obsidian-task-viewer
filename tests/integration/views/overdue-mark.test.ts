@@ -158,11 +158,22 @@ function list(id: string, fields: string[], separator = '') {
     };
 }
 
-/** Each overdue card of `r` shows one mark; how many there are. */
-function eachOverdueShowsOne(r: Record<string, Mark[]>): number {
-    const overdue = Object.values(r).flat().filter(card => card.overdue !== null);
-    for (const card of overdue) shown(card);
-    return overdue.length;
+/**
+ * The seven tasks of the note that are overdue: the done parent by its child,
+ * and od-span by its end, which past its day is cut on both sides.
+ */
+const OVERDUE = ['od-allday', 'od-band', 'od-low', 'od-parent', 'od-span', 'od-tall', 'od-tinted'];
+
+/** The names of the overdue cards in `cards`, once each, in order. */
+function overdueNames(cards: Array<{ name: string; overdue: string | null }>): string[] {
+    return [...new Set(cards.filter(card => card.overdue !== null).map(card => card.name))].sort();
+}
+
+/** Each overdue card of `r` shows one mark; the names of them. */
+function eachOverdueShowsOne(r: Record<string, Mark[]>): string[] {
+    const cards = Object.values(r).flat();
+    for (const card of cards.filter(c => c.overdue !== null)) shown(card);
+    return overdueNames(cards);
 }
 
 beforeAll(async () => {
@@ -283,8 +294,7 @@ describe('every view', () => {
     ])('shows one mark on each overdue card: %s', (_, type, state) => {
         openView('od-every', type, state);
         const r = marks('od-every');
-        // The six tasks are overdue, the done parent by its child.
-        expect(eachOverdueShowsOne(r)).toBeGreaterThanOrEqual(5);
+        expect(eachOverdueShowsOne(r)).toEqual(OVERDUE);
     });
 });
 
@@ -358,8 +368,8 @@ function stripes(view: string, pinned = false, css: Record<string, string> = {})
     })()`);
 }
 
-/** Every overdue card of `r` draws its stripes from right of its bar to its checkbox's right edge; how many there are. */
-function eachOverdueHasStripes(r: Record<string, Stripes[]>): number {
+/** Every overdue card of `r` draws its stripes from right of its bar to its checkbox's right edge; the names of them. */
+function eachOverdueHasStripes(r: Record<string, Stripes[]>): string[] {
     const all = Object.values(r).flat();
     const overdue = all.filter(card => card.overdue !== null);
     for (const card of overdue) {
@@ -375,7 +385,7 @@ function eachOverdueHasStripes(r: Record<string, Stripes[]>): number {
         }
     }
     for (const card of all.filter(c => c.overdue === null)) expect(card.shows, JSON.stringify(card)).toBe(false);
-    return overdue.length;
+    return overdueNames(all);
 }
 
 describe('the stripes', () => {
@@ -387,7 +397,7 @@ describe('the stripes', () => {
     });
 
     it("run from right of the bar to the checkbox's right edge on each overdue card of Timeline, timed and all-day, low and in a band", () => {
-        expect(eachOverdueHasStripes(r)).toBeGreaterThanOrEqual(7);
+        expect(eachOverdueHasStripes(r)).toEqual(OVERDUE);
         // Crossed past the due, one way past the end.
         expect(r['od-tall'][0]).toMatchObject({ overdue: 'past-due', slants: ['-45deg', '45deg'] });
         expect(r['od-low'][0]).toMatchObject({ overdue: 'past-end', slants: ['-45deg'] });
@@ -432,7 +442,7 @@ describe('the stripes', () => {
     ])('are drawn in %s too, and on no card not overdue', (_, type, state, pinned) => {
         openView('od-st-every', type, state);
         const got = stripes('od-st-every', pinned as boolean);
-        expect(eachOverdueHasStripes(got)).toBeGreaterThanOrEqual(5);
+        expect(eachOverdueHasStripes(got)).toEqual(OVERDUE);
     });
 
     it("are gone when the task is done, the card drawn again", async () => {
