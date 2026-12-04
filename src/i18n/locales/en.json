@@ -273,8 +273,13 @@
     "toggleMoonPhase": "Show moon phase",
     "toggleAllDay": "All-day section",
     "toggleTimeline": "Timeline",
-    "followGlobal": "Follow global setting",
-    "overlapMode": "Overlapping cards"
+    "overlapMode": "Overlapping cards",
+    "display": "Display",
+    "restoreDisplay": "Reset display to plugin settings",
+    "weekRow": "Week row",
+    "weekColumn": "Week column",
+    "pastDaysOne": "1 day",
+    "pastDaysCount": "{{n}} days"
   },
   "toolbar": {
     "today": "Today",

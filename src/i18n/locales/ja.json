@@ -273,8 +273,13 @@
     "toggleMoonPhase": "月相",
     "toggleAllDay": "終日",
     "toggleTimeline": "タイムライン",
-    "followGlobal": "全体設定に従う",
-    "overlapMode": "重なるカードの並べ方"
+    "overlapMode": "重なるカードの並べ方",
+    "display": "表示",
+    "restoreDisplay": "表示をプラグインの設定に戻す",
+    "weekRow": "週番号行",
+    "weekColumn": "週番号列",
+    "pastDaysOne": "1日",
+    "pastDaysCount": "{{n}}日"
   },
   "toolbar": {
     "today": "今日",

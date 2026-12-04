@@ -2,12 +2,18 @@ import { setIcon } from 'obsidian';
 import { t } from '../../i18n';
 import { DateNavigator, ViewToolbarBase, ViewSettingsMenu, editViewFilter } from '../sharedUI/ViewToolbar';
 import { DateLabel } from '../sharedUI/DateLabel';
-import { appendAstronomyMenuSection } from '../sharedUI/AstronomyMenuSection';
+import { appendDisplaySection, DisplayItems, type DisplayItem } from '../sharedUI/DisplayMenuSection';
 import { FilterMenuComponent } from '../customMenus/FilterMenuComponent';
 import type { TaskLinkInteractionManager } from '../taskcard/TaskLinkInteractionManager';
 import type { TaskViewHoverParent } from '../taskcard/TaskViewHoverParent';
 import type { ViewToolbarContext } from '../base/TaskViewerView';
 import type { MiniCalendarState } from './MiniCalendarSchema';
+
+/** The "Display" part of MiniCalendar's settings menu: the moon, and the week-number column. */
+export const MINI_CALENDAR_DISPLAY: readonly (readonly DisplayItem[])[] = [
+    DisplayItems.astronomy(['moonPhase']),
+    [DisplayItems.toggle('calendarShowWeekNumbers', () => t('viewOptions.weekColumn'))],
+];
 
 /** What MiniCalendar does that is not a change of its state, or reads from more than it. */
 export interface MiniCalendarCommands {
@@ -97,12 +103,7 @@ export class MiniCalendarToolbar extends ViewToolbarBase {
     private settingsOptions() {
         const { context } = this.deps;
         return context.settingsOptions((menu) => {
-            appendAstronomyMenuSection(menu, {
-                overlays: ['moonPhase'],
-                settings: context.plugin.settings.astronomy,
-                instance: this.store.get().astronomyDisplay,
-                onChange: (next) => this.store.update({ astronomyDisplay: next }),
-            });
+            appendDisplaySection(menu, { store: this.store, settings: context.plugin.settings }, MINI_CALENDAR_DISPLAY);
         });
     }
 
