@@ -892,9 +892,10 @@ body:not(.is-mobile) .task-card:has(> .task-card__handle--move-right:hover) {
 
 /* horizontal cut の continues-before 側は sawtooth 自体が「続きカード」
    のシグナルなので linestyle bar を出さない。アクセントバーは「タスク
-   起点」のサインに意味を絞る。 */
-.task-card--multi-day.task-card--split-continues-before .task-card__shape::before {
-    display: none;
+   起点」のサインに意味を絞る。bar の幅を 0 にして消すので、bar の右に
+   並ぶもの (過ぎたカードの縞) は sawtooth のすぐ右から始まる。 */
+.task-card--multi-day.task-card--split-continues-before {
+    --task-card-accent-width: 0px;
 }
 
 .task-card--multi-day.task-card--split-continues-before.task-card--split-continues-after {
