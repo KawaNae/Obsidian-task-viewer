@@ -279,15 +279,16 @@ describe("Calendar's week rows", () => {
         expect(bars('lane-cal', DUE_ONLY)).toEqual(oneDay(to));
     });
 
-    it('marks the card that runs past its due with 🚨 before the due, and not the heading of its days', () => {
-        const card = ev<{ overdue: string | null; text: string }>(`(async () => {
+    it('marks the card that runs past its due with calendar-x before its name before the due, and not the heading of its days', () => {
+        const card = ev<{ overdue: string | null; icon: string | null }>(`(async () => {
             ${PRELUDE}
             const card = [...V('lane-cal').contentEl.querySelectorAll('.cal-week-row .task-card')]
                 .find(c => c.textContent.includes(${JSON.stringify(DUE_ONLY)}));
-            return JSON.stringify({ overdue: card?.dataset.overdue ?? null, text: card?.textContent ?? '' });
+            const icon = card?.querySelector('.task-card__content .task-list-item-checkbox + .task-card__overdue-icon svg');
+            return JSON.stringify({ overdue: card?.dataset.overdue ?? null, icon: icon?.getAttribute('class') ?? null });
         })()`);
         expect(card.overdue).toBe('past-due');
-        expect(card.text).toContain('🚨');
+        expect(card.icon).toContain('lucide-calendar-x');
         openView('lane-due-tl', 'timeline-view', { date: addDays(DUE, past), daysToShow: 3, showSidebar: false });
         const heads = ev<{ dates: string[]; overdue: string[] }>(`(async () => {
             ${PRELUDE}

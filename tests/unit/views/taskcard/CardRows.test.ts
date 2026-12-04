@@ -107,8 +107,8 @@ describe('a card drawn from rows handed in', () => {
     });
 
     it('counts the children done among those rows, the compact card\'s count and the collapsed section\'s', () => {
-        expect(draw({ compact: true }, draftRows).count).toBe('🚨 0/1');
-        expect(draw({}, draftRows, 1).toggle).toContain('🚨 0/2');
+        expect(draw({ compact: true }, draftRows).count).toBe('0/1');
+        expect(draw({}, draftRows, 1).toggle).toMatch(/<\/span> 0\/2$/);
     });
 
     it('is overdue as the children of those rows keep it, a done parent past its due with one not done', () => {
