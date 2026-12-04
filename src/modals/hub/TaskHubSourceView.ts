@@ -1,4 +1,5 @@
-import { Notice, setIcon, type App } from 'obsidian';
+import { setIcon, type App } from 'obsidian';
+import { copyText } from '../../utils/Clipboard';
 import { t } from '../../i18n';
 import type { SubtreeFrame } from '../../services/persistence/utils/SubtreeFrame';
 import { editorOn, type DraftEditor, type EditorOnHooks } from '../form/source/SourceEditor';
@@ -124,10 +125,7 @@ export class TaskHubSourceView implements SourceSurface {
         copyBtn.addEventListener('click', () => {
             const text = actions.draftText();
             if (text === null) return;
-            void navigator.clipboard.writeText(text).then(
-                () => new Notice(t('modal.hub.source.copied')),
-                () => new Notice(t('modal.hub.source.copyFailed')),
-            );
+            copyText(text, { copied: t('modal.hub.source.copied'), failed: t('modal.hub.source.copyFailed') });
         });
         const seat = actions.foot;
         if (!seat) return;

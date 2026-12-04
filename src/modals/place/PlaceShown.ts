@@ -3,7 +3,6 @@ import { t } from '../../i18n';
 import { createFormLabel } from '../form/formRow';
 import type { HubPlace } from '../hub/HubHost';
 import { FieldMenuButton, copyItems, type FieldMenuItem } from '../form/FieldMenuButton';
-import { FieldMenus } from '../hub/fields/FieldMenus';
 import type { MenuPresenter } from '../../interaction/menu/MenuPresenter';
 import { takesTyped } from '../../views/sharedUI/PressCommit';
 
@@ -70,7 +69,7 @@ export class PlaceShown implements HubPlace {
         this.el = group;
         const body = group.createDiv({ cls: 'task-hub__shown-body' });
         const rows = body.createDiv({ cls: 'task-hub__shown-rows' });
-        this.note = shownRow(rows, 'note', t('modal.note'), 'file-text', menus, () => FieldMenus.noteCopies(this.place?.note || null));
+        this.note = shownRow(rows, 'note', t('modal.note'), 'file-text', menus, () => noteCopies(this.place?.note || null));
         // A heading not read yet, and the note's end, show no heading to copy.
         this.heading = shownRow(rows, 'heading', t('modal.heading'), 'heading', menus, () => {
             const heading = this.place?.heading;
@@ -130,6 +129,17 @@ interface ShownRow {
     row: HTMLElement;
     value: HTMLElement;
     menu: FieldMenuButton;
+}
+
+/**
+ * The items that copy the note at `path` (a path in the vault, as
+ * `KnowledgeNotes/ゲーム.md`): its name, the file's name without `.md`,
+ * then its path. None where no note is named.
+ */
+function noteCopies(path: string | null): FieldMenuItem[] {
+    if (path === null) return [];
+    const name = (path.split('/').pop() ?? path).replace(/\.md$/i, '');
+    return [...copyItems(name, t('modal.hub.copyNoteName')), ...copyItems(path, t('modal.hub.copyNotePath'))];
 }
 
 /**

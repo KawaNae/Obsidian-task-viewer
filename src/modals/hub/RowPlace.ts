@@ -109,12 +109,11 @@ export class RowPlace implements HubPlace, MoveView {
     /** The shown place gives way to the move's fields, which read what they open on. */
     private enter(move: PlaceMove): void {
         const parent = this.shown.el.parentElement!;
-        const pane = new PlacePane(this.app, parent, {
+        const pane = new PlacePane(this.app, parent, this.menus, {
             initial: move.initial,
             host: move,
             says: 'host',
             onEnter: () => move.submit(),
-            menus: this.menus,
             ...(this.make && { make: this.make }),
         });
         this.shown.el.replaceWith(pane.el);

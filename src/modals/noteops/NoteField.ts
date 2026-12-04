@@ -3,7 +3,7 @@ import { t } from '../../i18n';
 import type { NoteAsk } from '../../services/data/NoteName';
 import type { FieldFocus, SelectionOnFocus } from '../../utils/FieldFocus';
 import { NoteSuggest } from '../../suggest/NoteSuggest';
-import { createClearableInput, type FieldEnd } from '../form/ClearButton';
+import { createClearableInput, type FieldEnd } from '../form/ClearableInput';
 import { onFormEnter } from '../form/formEnter';
 import { TextPick } from '../form/TextPick';
 import { createFormRow } from '../form/formRow';

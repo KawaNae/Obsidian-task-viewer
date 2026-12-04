@@ -1,4 +1,5 @@
-import { Notice, setIcon } from 'obsidian';
+import { setIcon } from 'obsidian';
+import { copyText } from '../../utils/Clipboard';
 import { t } from '../../i18n';
 import type { MenuPresenter } from '../../interaction/menu/MenuPresenter';
 import { commitOf, menuOver, pressKey } from '../../views/sharedUI/PressCommit';
@@ -31,15 +32,16 @@ export interface FieldMenuItem {
  */
 export function copyItems(text: string, title = t('modal.hub.copyValue')): FieldMenuItem[] {
     if (text === '') return [];
-    return [{ title, icon: 'copy', run: () => copyToClipboard(text), keepsTyped: true }];
+    return [{ title, icon: 'copy', run: () => copyText(text, { copied: t('notice.valueCopied'), failed: t('notice.valueCopyFailed') }), keepsTyped: true }];
 }
 
-/** Put `text` on the clipboard, and say so in a notice; that it could not, where the clipboard refuses it. */
-export function copyToClipboard(text: string): void {
-    void navigator.clipboard.writeText(text).then(
-        () => new Notice(t('notice.valueCopied')),
-        () => new Notice(t('notice.valueCopyFailed')),
-    );
+/** The title and the icon of Clear value: the hub's fields' item that takes their own value out, and the place's, which empties the field. */
+export const CLEAR_VALUE_LINE = ['modal.hub.clearValue', 'eraser'] as const;
+
+/** Clear value for a field that writes nothing of its own (the place's): `run` empties it. */
+export function clearItem(run: () => void): FieldMenuItem {
+    const [title, icon] = CLEAR_VALUE_LINE;
+    return { title: t(title), icon, run };
 }
 
 /** A field's menu: its heads, a separator under them, then its items. A menu with no item draws no button. */

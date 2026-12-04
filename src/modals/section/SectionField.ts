@@ -2,7 +2,7 @@ import type { App } from 'obsidian';
 import { t } from '../../i18n';
 import { renderComplex } from '../../suggest/candidateView';
 import { ShownSuggest } from '../../suggest/ShownSuggest';
-import { createClearableInput, type FieldEnd } from '../form/ClearButton';
+import { createClearableInput, type FieldEnd } from '../form/ClearableInput';
 import { onFormEnter } from '../form/formEnter';
 import { TextPick } from '../form/TextPick';
 import { createFormRow } from '../form/formRow';

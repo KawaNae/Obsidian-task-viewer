@@ -2,9 +2,8 @@ import type { App } from 'obsidian';
 import { t } from '../../i18n';
 import type { DestinationAsk } from '../../services/data/NotePlaces';
 import { ShownSuggest } from '../../suggest/ShownSuggest';
-import { createClearableInput, emptyField, type FieldEnd } from '../form/ClearButton';
-import { FieldMenuButton, copyItems } from '../form/FieldMenuButton';
-import { FieldMenus } from '../hub/fields/FieldMenus';
+import { createClearableInput, emptyField, type FieldEnd } from '../form/ClearableInput';
+import { FieldMenuButton, clearItem, copyItems } from '../form/FieldMenuButton';
 import type { MenuPresenter } from '../../interaction/menu/MenuPresenter';
 import { onFormEnter } from '../form/formEnter';
 import { createFormRow } from '../form/formRow';
@@ -60,7 +59,7 @@ export class DestinationField {
                 fields: () => [input],
                 menu: () => {
                     const text = input.value.trim();
-                    return { heads: [], items: text === '' ? [] : [...copyItems(text), FieldMenus.clear(() => emptyField(input))] };
+                    return { heads: [], items: text === '' ? [] : [...copyItems(text), clearItem(() => emptyField(input))] };
                 },
                 presenter: opts.menus,
                 disabled: () => input.disabled,
