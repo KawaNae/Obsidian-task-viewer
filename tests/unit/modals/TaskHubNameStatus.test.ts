@@ -8,6 +8,7 @@ import type { Task } from '../../../src/types';
 import { makeTask } from '../helpers/makeTask';
 import { t } from '../../../src/i18n';
 import { FocusDoc, FocusEl, asEl } from '../helpers/focusDom';
+import { holdPresses } from '../../../src/views/sharedUI/PressCommit';
 
 /**
  * The hub's name and status, as the form is built and used in a stand-in
@@ -106,24 +107,33 @@ describe('the hub\'s name', () => {
         expect(classes.indexOf('tv-form__name-section')).toBeLessThan(classes.indexOf('task-hub__status-pill'));
     });
 
-    it('has a … whose one item copies the name as the field holds it, typed and not written, and keeps what is typed', async () => {
+    it('has a … whose one item copies the name as the field holds it, a name typed written first by the press as the hub\'s panel holds it', async () => {
         const copied: string[] = [];
         vi.stubGlobal('navigator', { clipboard: { writeText: async (text: string) => { copied.push(text); } } });
         const s = setUp();
-        const button = s.name.parent!.find('tv-form__menu-button')!;
-        button.click();
+        // The hub's panel holds the presses on its buttons (`OverlayShell`'s `holdsPresses`).
+        holdPresses(asEl(s.root));
+        const button = () => s.name.parent!.find('tv-form__menu-button')!;
+        button().press();
         expect(s.menus.at(-1)!.items.map(item => item.title)).toEqual([t('modal.hub.copyValue')]);
         s.menus.at(-1)!.items[0].pick();
+        await Promise.resolve();
+        expect(copied).toEqual(['元の名前']);
+        expect(s.updateTask).not.toHaveBeenCalled();
+
         s.name.focus();
         s.name.type('打ちかけ');
-        button.click();
+        button().press();
+        await s.host.drained();
+        expect(s.updateTask).toHaveBeenCalledTimes(1);
+        expect(s.updateTask).toHaveBeenCalledWith('task-1', { content: '打ちかけ' }, { tellRefusal: false });
         s.menus.at(-1)!.items[0].pick();
         await Promise.resolve();
         expect(copied).toEqual(['元の名前', '打ちかけ']);
         expect(s.name.value).toBe('打ちかけ');
-        expect(s.updateTask).not.toHaveBeenCalled();
+        expect(s.updateTask).toHaveBeenCalledTimes(1);
         s.name.type('');
-        expect(button.style.display).toBe('none');
+        expect(button().style.display).toBe('none');
     });
 
     it('writes the name typed on Enter, once', async () => {
