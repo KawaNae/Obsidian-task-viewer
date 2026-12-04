@@ -1100,6 +1100,14 @@ Timeline's, Calendar's and Schedule's toolbars put their actions in an action zo
 
 The settings (gear) menu is built once for every view, by `buildViewSettingsOptions` (`ViewSettings.ts`), from the descriptor and the store: Save and Load view (when the view keeps templates; saving names the view after the template), Copy URI and Copy as link (the config through `codec.toUriParams`), Reset (the config back to the defaults, the transient fields cleared except where the view is: the date looked at and the week offset of Calendar and MiniCalendar), Export (when it exports), and last the view's position, shown and not chosen. The view's own items go above them.
 
+The "Display" part of the menu (`sharedUI/DisplayMenuSection.ts`) is the first of a view's own items in Timeline, Schedule, Calendar and MiniCalendar. A view can hold a value of its own of some display settings of the plugin: it keeps it in its config under the setting's key (`ViewOverrideKey`), with no default in its schema, so a view that holds none follows the setting, and it reads the value it shows with `effectiveSetting` (its own, else the setting's). The sun and moon overlays are held the same way in `astronomyDisplay`. The part is a heading (`setIsLabel`), the view's groups of items (`TIMELINE_DISPLAY` and the others, beside each toolbar) with a separator between them, and last "Reset display to plugin settings", which clears every field the items write and is disabled while the view holds none. An item shows the value the view shows (checked, or picked in its submenu); pressed, it writes the view's own value. The days shown and the zoom are not in the part. Reset view clears these values too, and a template applied without them leaves the view following the settings, since they have no default.
+
+| View | Groups |
+|---|---|
+| Timeline | Sun and moon / All-day section, Timeline, Week row (`showWeekRow`), Overlapping cards (`overlapMode`) / Past days to show (`pastDaysToShow`: 0, 1, 2, 3 and 7, with the view's value and the setting's added), Start from oldest overdue task (`startFromOldestOverdue`) |
+| Schedule | Sun and moon / Week row (`showWeekRow`) |
+| Calendar, MiniCalendar | Moon / Week column (`calendarShowWeekNumbers`) |
+
 ### The frame and the draw
 
 The base builds a view's frame once, as the view opens (`onOpen`), and no draw takes any of it out of the document:
@@ -1182,10 +1190,10 @@ Timeline, Schedule, Calendar and MiniCalendar hold the transient `date` (`base/V
 | Restart | Opens following | Opens on the saved `date` |
 | Settings saved | The range is read anew from the settings | The range is read anew; `date` stays |
 
-What a view draws is derived from `date`, the settings and (Timeline) the tasks each time, never held, so a change of the past days to show or of the week start shows at the save:
+What a view draws is derived from `date`, the settings (or the view's own value of one, `effectiveSetting`) and (Timeline) the tasks each time, never held, so a change of the past days to show or of the week start shows at the save:
 
 - **Timeline** (`timelineview/TimelineDays.ts`): the window starts at the day looked at minus the past days to show, and holds the days to show. An arrow moves the window drawn by `n` days and fixes `date` at the new start plus the past days, so a pulled window moves without a jump. Go to date looks at the day, the past days before it.
-    - "Start from the oldest overdue task" pulls the window's start back to the oldest overdue day only while the view follows today, read at the moments it enters following: opened with its tasks, Now, the day rolled, the settings saved. Between them the pull is kept, so completing the oldest overdue task does not move the window; it is not saved. A fixed day is never pulled. Pulled far enough, today can fall out of the window
+    - "Start from the oldest overdue task" pulls the window's start back to the oldest overdue day only while the view follows today, read at the moments it enters following: opened with its tasks, Now, the day rolled, the settings saved, the view's own value of it changed. Between them the pull is kept, so completing the oldest overdue task does not move the window; it is not saved. A fixed day is never pulled. Pulled far enough, today can fall out of the window
 - **Schedule**: draws the day looked at; the arrows move `date` by a day
 - **Calendar** and **MiniCalendar** (`calendar/CalendarGrid.ts`): they also hold the transient `weekOffset`, the weeks the grid was moved from `date`'s month grid (absent: 0). `gridRange` is the one function of the days drawn: the week of the 1st of the day looked at's month (today while following), moved by `weekOffset` weeks, six weeks. Go to date, a URI's `date=` and the CLI's `anchor-date=` put the day in `date` as given and clear the offset, so all three show the same screen. The arrows and MiniCalendar's wheel move only the offset; while following they fix today in `date` first. Today clears both. The week start is read at each draw, so a month grid keeps its month's 1st on the top row when it changes. The date picker opens on the day looked at, as Timeline's and Schedule's do. The toolbar names the month of the grid's middle, which is `date`'s month while the offset is 0. So `date` means the day looked at in every dated view; what each view draws around it is its own: Timeline puts the past days before it, Calendar draws its month grid
 
@@ -1637,10 +1645,11 @@ obsidian://task-viewer?view=calendar&position=tab&showSidebar=true&filter=<base6
 
 ### View settings menu
 
-Each view's toolbar has a gear icon (settings) button. The menu is built once for every view (`views/base/ViewSettings.ts`, `buildViewSettingsOptions`) from its descriptor and its store; the view's own items (astronomy, the timer's lengths) go above it. The menu provides:
+Each view's toolbar has a gear icon (settings) button. The menu is built once for every view (`views/base/ViewSettings.ts`, `buildViewSettingsOptions`) from its descriptor and its store; the view's own items (the Display part, the timer's lengths, Kanban's columns) go above it. The menu provides:
 
 | Item | Action |
 |------|--------|
+| **Display** | Timeline, Schedule, Calendar and MiniCalendar: the view's own values of display settings, and Reset display to plugin settings (see The base view and its store) |
 | **Save view...** | Saves current view state as a named template (stored in configured `viewTemplateFolder`). Not on the timer, which keeps no templates |
 | **Load view...** | Submenu listing saved templates; applies selected template to current view |
 | **Reset view** | Resets view state to defaults |
@@ -1652,7 +1661,7 @@ Each view's toolbar has a gear icon (settings) button. The menu is built once fo
 
 - **TimelineView**: `filterState`, `daysToShow`, `zoomLevel`, `sidebar`, `showSidebar`, and the rest of its config, `position`, `name`
 - **CalendarView**: `filterState`, `sidebar`, `showSidebar`, and the rest of its config, `position`, `name`
-- **ScheduleView**: `filterState`, `position`, `name`
+- **ScheduleView**: `filterState`, and the rest of its config, `position`, `name`
 - **KanbanView**: `filterState`, `board` (once a column was changed), `sidebar`, `showSidebar`, and the rest of its config, `position`, `name`
 - **TimerView**: `timerViewMode`, `intervalTemplate`, `position`, `name` (no `template`: the timer keeps no view templates)
 - Every view that keeps templates supports `template` (when set, `filterState`/`sidebar` are omitted from URI). Copy URI writes the config only: where a view is (the date it looks at, Calendar's week offset) is not in it
@@ -2076,8 +2085,8 @@ A new key is a field of `TaskViewerSettings`, its default in `DEFAULT_SETTINGS`,
 | `scopeKeys` | ScopeKeys | `tv-*` family | Key names for the note scope (frontmatter) and section property lines |
 | `longPressThreshold` | number | 400 | Long-press detection time (ms) |
 | `zoomLevel` | number | 1.0 | Default timeline zoom level |
-| `pastDaysToShow` | number | 0 | Number of past days to show in timeline |
-| `startFromOldestOverdue` | boolean | `true` | Timeline starts from the oldest overdue task's day while it follows today |
+| `pastDaysToShow` | number | 0 | Number of past days to show in timeline (a view can override it) |
+| `startFromOldestOverdue` | boolean | `true` | Timeline starts from the oldest overdue task's day while it follows today (a view can override it) |
 | `doubleTapAction` | `'detail'` \| `'open'` \| `'menu'` | `'detail'` | What a double tap (double click) on a task card does |
 | `pomodoroWorkMinutes` | number | 25 | Pomodoro work segment length |
 | `pomodoroBreakMinutes` | number | 5 | Pomodoro break segment length |
@@ -2086,7 +2095,7 @@ A new key is a field of `TaskViewerSettings`, its default in `DEFAULT_SETTINGS`,
 | `taskHeadingLevel` | number | 2 | The level that heading is made at (2 = `##`) |
 | `sectionSide` | `'head'` \| `'end'` | `'head'` | Which end of a heading's section new lines go to (`Placement.into`) |
 | `weekStartDay` | 0 \| 1 | 0 | Calendar week start day (0=Sun, 1=Mon) |
-| `calendarShowWeekNumbers` | boolean | `false` | Show ISO week numbers in calendar |
+| `calendarShowWeekNumbers` | boolean | `false` | Week-number column in Calendar and MiniCalendar (a view can override it) |
 | `weeklyNoteFormat` | string | `'gggg-[W]ww'` | Weekly note filename format |
 | `monthlyNoteFormat` | string | `'YYYY-MM'` | Monthly note filename format |
 | `yearlyNoteFormat` | string | `'YYYY'` | Yearly note filename format |
@@ -2114,7 +2123,7 @@ A new key is a field of `TaskViewerSettings`, its default in `DEFAULT_SETTINGS`,
 | `showAllDay` | boolean | `true` | Default visibility of the all-day section (a view can override it) |
 | `showTimeline` | boolean | `true` | Default visibility of the hourly section (a view can override it) |
 | `overlapMode` | `'cascade'` \| `'auto'` \| `'sideBySide'` | `'auto'` | How Timeline lays out overlapping timed cards, where a view sets none |
-| `showWeekRow` | boolean | `true` | Week-number row above the date header in Timeline and Schedule |
+| `showWeekRow` | boolean | `true` | Week-number row above the date header in Timeline and Schedule (a view can override it) |
 | `enableTasksPlugin` | boolean | `false` | Enable Tasks plugin compatible parser (read-only) |
 | `enableDayPlanner` | boolean | `false` | Enable Day Planner compatible parser (read-only) |
 | `tasksPluginMapping` | TasksPluginMapping | *(see below)* | Tasks plugin field mappings |
