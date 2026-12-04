@@ -377,15 +377,16 @@
    right after the checkbox (`placeOverdueMark`), on every card: a filled
    circle with a cross past the due, a filled triangle with an exclamation
    mark past the end. The shape tells the levels apart; its colour is the
-   task's, as the link in the card's text takes it. The cross and the
-   exclamation mark are cut out of the shape in the card's surface. */
+   task's, as the accent bar and the stripes take it, the theme's accent
+   where the task has none. The cross and the exclamation mark are cut out
+   of the shape in the card's surface. */
 .task-card__overdue-icon {
     display: inline-block;
     width: 0.95em;
     height: 0.95em;
     margin-right: 3px;
     vertical-align: -0.1em;
-    color: var(--file-accent, var(--tv-link));
+    color: var(--file-accent, var(--tv-accent));
 }
 
 .task-card__overdue-icon > svg {
