@@ -318,7 +318,7 @@ describe('a button pressed with another field typed in', () => {
             return JSON.stringify(await settled(() => ({ menu })));
         `);
         expect(out).toEqual({
-            menu: [tr('modal.hub.typeText'), tr('modal.hub.toList'), tr('modal.hub.deleteKey')],
+            menu: [tr('modal.hub.typeText'), tr('modal.hub.copyValue'), tr('modal.hub.toList'), tr('modal.hub.deleteKey')],
             writes: 1,
             disk: withLines(6, 7, '\t- summary:: 資料XX'),
         });
@@ -363,7 +363,7 @@ describe('a field\'s own menu pressed with the field typed in, an item of it pic
             const picked = await settled(() => ({ start: start().value, says: says(start()), focus: focusOf({ start: start() }) }));
             return JSON.stringify({ menuOpen, picked });
         `);
-        expect(out.menuOpen).toEqual({ menu: [tr('modal.hub.clearValue')], start: 'あした', says: ['tv-form__error'], writes: 0, disk: LINES.join('\n') });
+        expect(out.menuOpen).toEqual({ menu: [tr('modal.hub.copyValue'), tr('modal.hub.clearValue')], start: 'あした', says: ['tv-form__error'], writes: 0, disk: LINES.join('\n') });
         expect(out.picked).toEqual({ start: '', says: [], focus: 'start', writes: 1, disk: withLines(1, 2, '- [ ] 親 @>2026-10-03') });
     });
 
@@ -397,7 +397,7 @@ describe('a field\'s own menu pressed with the field typed in, an item of it pic
             menuItem(i => i.titleEl?.textContent === ${JSON.stringify(tr('modal.hub.clearValue'))});
             return JSON.stringify(await settled(() => ({ menu, color: color().value, focus: focusOf({ color: color() }) })));
         `);
-        expect(out).toEqual({ menu: [tr('modal.hub.clearValue')], color: '', focus: 'color', writes: 2, disk: LINES.join('\n') });
+        expect(out).toEqual({ menu: [tr('modal.hub.copyValue'), tr('modal.hub.clearValue')], color: '', focus: 'color', writes: 2, disk: LINES.join('\n') });
     });
 });
 

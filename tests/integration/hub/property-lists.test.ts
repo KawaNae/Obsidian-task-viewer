@@ -121,7 +121,7 @@ describe('the hub edits a list item by item', () => {
             own: ['a', 'b'], add: true, inherited: ['lab', 'home'], inheritedInputs: 0,
             inheritedMenu: [
                 tr('modal.hub.typeList'), tr('modal.hub.fromSection'), tr('modal.hub.inheritedValue', { value: ['lab', 'home'].join(tr('modal.hub.itemJoin')) }),
-                tr('modal.hub.openInheritedLine'), tr('modal.hub.writeInherited'), tr('modal.hub.setNoValue'),
+                tr('modal.hub.copyValue'), tr('modal.hub.openInheritedLine'), tr('modal.hub.writeInherited'), tr('modal.hub.setNoValue'),
             ],
         });
     });
@@ -149,7 +149,7 @@ describe('the hub edits a list item by item', () => {
         expect(shown).toEqual({
             itemXs: [tr('modal.hub.removeItem', { item: 'a' }), tr('modal.hub.removeItem', { item: 'b' })],
             addX: false,
-            ownMenu: [tr('modal.hub.typeList'), tr('modal.hub.deleteKey')],
+            ownMenu: [tr('modal.hub.typeList'), tr('modal.hub.copyValue'), tr('modal.hub.deleteKey')],
             moreInAddBox: true,
             moreLabel: tr('modal.hub.fieldMenu', { field: 'k' }),
             chipsBesideKey: true,
@@ -203,7 +203,7 @@ describe('the hub edits a list item by item', () => {
         `);
         expect(shown).toEqual({
             head: [[tr('modal.hub.typeText'), true]],
-            menu: [tr('modal.hub.typeText'), tr('modal.hub.toList'), tr('modal.hub.deleteKey')],
+            menu: [tr('modal.hub.typeText'), tr('modal.hub.copyValue'), tr('modal.hub.toList'), tr('modal.hub.deleteKey')],
             items: ['x'],
             inInput: false,
         });
@@ -221,7 +221,7 @@ describe('the hub edits a list item by item', () => {
             return JSON.stringify({ menu, value: rowOf('k').querySelector('input.task-hub__value')?.value ?? null });
         `);
         expect(shown).toEqual({
-            menu: [tr('modal.hub.typeList'), tr('modal.hub.toSingleValue'), tr('modal.hub.deleteKey')],
+            menu: [tr('modal.hub.typeList'), tr('modal.hub.copyValue'), tr('modal.hub.toSingleValue'), tr('modal.hub.deleteKey')],
             value: 'a',
         });
         expect(readTestFile(TEST_FILE)).toBe(withLines(5, 8, '\t- k:: a'));
@@ -316,7 +316,7 @@ describe('the hub edits a list item by item', () => {
         expect(shown).toEqual({
             menu: [
                 tr('modal.hub.typeList'), tr('modal.hub.fromSection'), tr('modal.hub.inheritedValue', { value: ['lab', 'home'].join(tr('modal.hub.itemJoin')) }), tr('modal.hub.inheritedOverridden'),
-                tr('modal.hub.openInheritedLine'), tr('modal.hub.setNoValue'), tr('modal.hub.clearToInherited'),
+                tr('modal.hub.copyValue'), tr('modal.hub.openInheritedLine'), tr('modal.hub.setNoValue'), tr('modal.hub.clearToInherited'),
             ],
             inputs: 0,
             chips: 2,
@@ -361,7 +361,7 @@ describe('an inherited text an Enter makes the row\'s own', () => {
             dashed: false,
             menu: [
                 tr('modal.hub.typeText'), tr('modal.hub.fromSection'), tr('modal.hub.inheritedValue', { value: 'home' }), tr('modal.hub.inheritedOverridden'),
-                tr('modal.hub.openInheritedLine'), tr('modal.hub.toList'), tr('modal.hub.setNoValue'), tr('modal.hub.clearToInherited'),
+                tr('modal.hub.copyValue'), tr('modal.hub.openInheritedLine'), tr('modal.hub.toList'), tr('modal.hub.setNoValue'), tr('modal.hub.clearToInherited'),
             ],
         });
         const lines = [...INHERITED];
