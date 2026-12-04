@@ -243,24 +243,27 @@ describe('PlacePane', () => {
         expect(h.menuButtons().map(button => button.disabled)).toEqual([false, false]);
     });
 
-    it('offers the note the fields name, as last read, to copy: there or to be made', async () => {
+    it('offers on the note field the same items however the note it names is read, and copies its text', async () => {
         const h = setUp({ note: { text: 'Plan', picked: null }, heading: 'Tasks' });
         const titles = () => {
             h.menuButtons()[0].press();
             return h.menus.last()!.items.map(item => item.title);
         };
+        const items = [t('modal.hub.copyValue'), t('modal.hub.clearValue')];
+        expect(titles()).toEqual(items);
         await settle();
-        expect(titles()).toEqual([t('modal.hub.copyNoteName'), t('modal.hub.copyNotePath'), t('modal.hub.clearValue')]);
+        expect(titles()).toEqual(items);
         const written: string[] = [];
         vi.stubGlobal('navigator', { clipboard: { writeText: async (text: string) => { written.push(text); } } });
         try {
-            h.pick(0, t('modal.hub.copyNotePath'));
+            h.pick(0, t('modal.hub.copyValue'));
+            // A note to be made, and one being read.
             h.note().type('Ideas');
+            expect(titles()).toEqual(items);
+            h.pick(0, t('modal.hub.copyValue'));
             await settle();
-            h.pick(0, t('modal.hub.copyNoteName'));
-            h.pick(0, t('modal.hub.copyNotePath'));
-            await settle();
-            expect(written).toEqual(['Plan.md', 'Ideas', 'Ideas.md']);
+            expect(titles()).toEqual(items);
+            expect(written).toEqual(['Plan', 'Ideas']);
         } finally {
             vi.unstubAllGlobals();
         }

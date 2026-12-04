@@ -3,7 +3,7 @@ import { t } from '../../i18n';
 import type { DestinationAsk } from '../../services/data/NotePlaces';
 import { ShownSuggest } from '../../suggest/ShownSuggest';
 import { createClearableInput, emptyField, type FieldEnd } from '../form/ClearButton';
-import { FieldMenuButton, copyItems, type FieldMenuItem } from '../form/FieldMenuButton';
+import { FieldMenuButton, copyItems } from '../form/FieldMenuButton';
 import { FieldMenus } from '../hub/fields/FieldMenus';
 import type { MenuPresenter } from '../../interaction/menu/MenuPresenter';
 import { onFormEnter } from '../form/formEnter';
@@ -22,8 +22,6 @@ export interface DestinationFieldOptions {
     onEnter: () => void;
     /** Where the fields' menus (…) are shown. */
     menus: MenuPresenter;
-    /** The path of the note the fields name, as last read: there, or to be made; null where they name none. */
-    notePath: () => string | null;
 }
 
 /**
@@ -34,11 +32,12 @@ export interface DestinationFieldOptions {
  * The heading field left empty stands for the note's end, under no
  * heading, for every form (`NotePlaces.readPlace` reads it so); the field
  * says so in its place. Each field's … (`FieldMenuButton`, as the hub's
- * other fields have) copies what it names and empties it as deleting its
- * text does (`createClearableInput`): the note field copies the note's
- * name and its path, as last read; the heading field, the heading as typed,
- * with no `#`. Neither moves the focus. It is shown while the field holds
- * a text.
+ * other fields have) copies the text the field holds, as typed (the
+ * heading with no `#`), and empties it as deleting its text does
+ * (`createClearableInput`). Neither moves the focus. It is shown while the
+ * field holds a text. What a field copies is its text alone, not the note
+ * or the heading it is read as: that is read as the text is typed, and
+ * the menu stays the same while it is.
  *
  * It holds what the user typed and nothing of the operation it is for:
  * what the note is, which headings it has and whether a field is wrong are
@@ -53,15 +52,15 @@ export class DestinationField {
     private readonly headingSuggest: HeadingSuggest;
 
     constructor(app: App, container: HTMLElement, opts: DestinationFieldOptions) {
-        /** The field's …: what `copies` copies of its text, then Clear value; none while it holds no text. */
-        const menuEnd = (at: 'note' | 'heading', copies: (text: string) => FieldMenuItem[]) => (box: HTMLElement, input: HTMLInputElement): FieldEnd =>
+        /** The field's …: Copy value of its text, then Clear value; none while it holds no text. */
+        const menuEnd = (at: 'note' | 'heading') => (box: HTMLElement, input: HTMLInputElement): FieldEnd =>
             new FieldMenuButton(box, {
                 label: t('modal.hub.fieldMenu', { field: t(at === 'note' ? 'modal.note' : 'modal.heading') }),
                 key: `place:${at}:menu`,
                 fields: () => [input],
                 menu: () => {
                     const text = input.value.trim();
-                    return { heads: [], items: text === '' ? [] : [...copies(text), FieldMenus.clear(() => emptyField(input))] };
+                    return { heads: [], items: text === '' ? [] : [...copyItems(text), FieldMenus.clear(() => emptyField(input))] };
                 },
                 presenter: opts.menus,
                 disabled: () => input.disabled,
@@ -72,12 +71,12 @@ export class DestinationField {
             offersUnresolved: true,
             onChange: opts.onChange,
             onEnter: opts.onEnter,
-            end: menuEnd('note', () => FieldMenus.noteCopies(opts.notePath())),
+            end: menuEnd('note'),
         });
 
         const { row, says } = createFormRow(container, t('modal.heading'), { icon: 'heading' });
         this.headingSays = says;
-        const heading = createClearableInput(row, t('modal.destination.headingEmpty'), menuEnd('heading', text => copyItems(text)));
+        const heading = createClearableInput(row, t('modal.destination.headingEmpty'), menuEnd('heading'));
         this.headingInput = heading.input;
         this.headingClear = heading.end;
         this.headingInput.value = opts.initial.heading;

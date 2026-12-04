@@ -8,10 +8,10 @@ import { menuSpy } from '../helpers/menuSpy';
 /**
  * The destination fields (`DestinationField`): the heading
  * field as it opens, what it says while empty, and what it holds as typed;
- * each field's …, which copies what it names and empties it.
+ * each field's …, which copies the text it holds and empties it.
  */
 
-function fieldOf(heading: string, notePath: string | null = 'Projects/Plan.md') {
+function fieldOf(heading: string) {
     const container = new FakeEl();
     let changes = 0;
     const menus = menuSpy();
@@ -20,7 +20,6 @@ function fieldOf(heading: string, notePath: string | null = 'Projects/Plan.md') 
         onChange: () => { changes++; },
         onEnter: () => { },
         menus: menus.presenter as never,
-        notePath: () => notePath,
     });
     const input = field.focus('heading').to as unknown as FakeEl;
     const note = field.focus('note').to as unknown as FakeEl;
@@ -67,35 +66,42 @@ describe('DestinationField', () => {
         expect(f.note.attrs.get('placeholder')).toBe(t('modal.notePlaceholder'));
     });
 
-    it('offers on the note field the note\'s name and its path to copy, then Clear value', () => {
-        const f = fieldOf('Tasks', 'KnowledgeNotes/ゲーム.md');
-
-        expect(f.open(f.noteMenu).map(item => [item.title, item.icon])).toEqual([
-            [t('modal.hub.copyNoteName'), 'copy'],
-            [t('modal.hub.copyNotePath'), 'copy'],
-            [t('modal.hub.clearValue'), 'eraser'],
-        ]);
-    });
-
-    it('offers on the heading field its heading to copy, then Clear value', () => {
+    it('offers on either field Copy value, then Clear value', () => {
         const f = fieldOf('Tasks');
 
-        expect(f.open(f.headingMenu).map(item => item.title)).toEqual([t('modal.hub.copyValue'), t('modal.hub.clearValue')]);
+        for (const menu of [f.noteMenu, f.headingMenu]) {
+            expect(f.open(menu).map(item => [item.title, item.icon])).toEqual([
+                [t('modal.hub.copyValue'), 'copy'],
+                [t('modal.hub.clearValue'), 'eraser'],
+            ]);
+        }
     });
 
-    it('copies the note\'s name with no .md, its path in the vault, and the heading with no #, saying so', async () => {
+    it('copies the text each field holds, the heading with no #, saying so', async () => {
         standInClipboard();
-        const f = fieldOf('Tasks', 'KnowledgeNotes/ゲーム.md');
-        f.pick(f.noteMenu, t('modal.hub.copyNoteName'));
-        f.pick(f.noteMenu, t('modal.hub.copyNotePath'));
+        const f = fieldOf('Tasks');
+        f.pick(f.noteMenu, t('modal.hub.copyValue'));
         f.pick(f.headingMenu, t('modal.hub.copyValue'));
         await Promise.resolve();
 
-        expect(written).toEqual(['ゲーム', 'KnowledgeNotes/ゲーム.md', 'Tasks']);
-        expect(Notice.messages).toEqual(Array(3).fill(t('notice.valueCopied')));
+        expect(written).toEqual(['Plan', 'Tasks']);
+        expect(Notice.messages).toEqual(Array(2).fill(t('notice.valueCopied')));
         // Copying writes nothing to the fields, and tells no change.
         expect(f.field.ask()).toEqual({ note: { text: 'Plan', picked: null }, heading: 'Tasks' });
         expect(f.changes()).toBe(0);
+    });
+
+    it('copies the note field\'s text as typed, a note there by it or not, and keeps it', async () => {
+        standInClipboard();
+        const f = fieldOf('Tasks');
+        f.note.type('Knowledge/ゲー');
+        const told = f.changes();
+        f.pick(f.noteMenu, t('modal.hub.copyValue'));
+        await Promise.resolve();
+
+        expect(written).toEqual(['Knowledge/ゲー']);
+        expect(f.field.ask().note.text).toBe('Knowledge/ゲー');
+        expect(f.changes()).toBe(told);
     });
 
     it('says the value could not be copied where the clipboard refuses it', async () => {
@@ -105,12 +111,6 @@ describe('DestinationField', () => {
         await new Promise(resolve => setTimeout(resolve, 0));
 
         expect(Notice.messages).toEqual([t('notice.valueCopyFailed')]);
-    });
-
-    it('offers no copy of a note it names none of, Clear value left', () => {
-        const f = fieldOf('Tasks', null);
-
-        expect(f.open(f.noteMenu).map(item => item.title)).toEqual([t('modal.hub.clearValue')]);
     });
 
     it('shows no … on a field with no text', () => {
