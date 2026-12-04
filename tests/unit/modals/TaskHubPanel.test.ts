@@ -544,8 +544,8 @@ describe('the hub on a row', () => {
         for (let i = 0; i < 5; i++) await Promise.resolve();
         expect(values()).toEqual(['note.md', t('modal.newTask.noHeading')]);
         expect(r.body.find('task-hub__shown')!.find('tv-form__says')).toBeNull();
-        // The button that begins a move, on the note's row.
-        expect(r.body.find('task-hub__shown')!.findAll('tv-form__row')[0].find('task-hub__move')!.attrs.get('aria-label')).toBe(t('menu.sendToNote'));
+        // The button that begins a move, after the rows.
+        expect(r.body.find('task-hub__shown')!.find('task-hub__move')!.attrs.get('aria-label')).toBe(t('menu.sendToNote'));
     });
 
     it('builds no form, and lays out no tabs, on a task that is read only', async () => {
@@ -569,8 +569,9 @@ describe('the hub on a row', () => {
         expect(form.children.map(child => [...child.classes][0])).toEqual(['task-hub__read-only-notice', 'tv-form__group']);
         for (let i = 0; i < 5; i++) await Promise.resolve();
         expect(values()).toEqual(['note.md', t('modal.newTask.noHeading')]);
-        // A row read only is not moved from its hub.
-        expect(form.find('task-hub__move')).toBeNull();
+        // A row read only is not moved from its hub: the button is shut, named by why.
+        expect(form.find('task-hub__move')!.disabled).toBe(true);
+        expect(form.find('task-hub__move')!.attrs.get('aria-label')).toBe(t('modal.hub.readOnlyFixed'));
 
         r.change(undefined);
         expect(values()).toEqual(['', '']);

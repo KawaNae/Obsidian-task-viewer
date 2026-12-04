@@ -1,9 +1,11 @@
+import { setIcon } from 'obsidian';
 import { t } from '../../i18n';
 import { createFormLabel } from '../form/formRow';
 import type { HubPlace } from '../hub/HubHost';
 import { FieldMenuButton, copyItems, type FieldMenuItem } from '../form/FieldMenuButton';
 import { FieldMenus } from '../hub/fields/FieldMenus';
 import type { MenuPresenter } from '../../interaction/menu/MenuPresenter';
+import { takesTyped } from '../../views/sharedUI/PressCommit';
 
 /**
  * Where a task stands, or goes, as a place shown with no field says it: the
@@ -18,19 +20,21 @@ export interface ShownPlace {
     parent?: string | null;
 }
 
-/** What a place shown with no field says besides the place: why it cannot be changed, under the rows; none, nothing. */
-export interface PlaceShownOptions {
-    why?: string;
-}
+/**
+ * What the button that changes the place does: begin a move (`begin`), or,
+ * where the place cannot be changed, nothing, saying why (`why`) as its
+ * name, and, where nothing else in the hub says it (`said`), under the
+ * rows too.
+ */
+export type PlaceChange = { begin: () => void } | { why: string; said: boolean };
 
 /**
  * Where a task stands, or goes, as a group of the form's basic tab (its
  * first, above the name): the note, the heading and the parent task, each a form row
  * with no field, labelled as the place fields' rows are
- * (`DestinationField`), and, where the hub says it (`PlaceShownOptions.why`),
- * why the place cannot be changed under them, the group's last. It shows
- * what `read` gives, as it is built and each time it is refreshed, and knows
- * nothing of which hub it is in nor when the value changes.
+ * (`DestinationField`). It shows what `read` gives, as it is built and each
+ * time it is refreshed, and knows nothing of which hub it is in nor when
+ * the value changes.
  *
  * The parent's row is there while the value names a parent, and not for a
  * task with none. While `read` gives nothing (the place not read yet, the
@@ -42,12 +46,18 @@ export interface PlaceShownOptions {
  * Each row's … after its value copies what it shows, as the fields' …
  * do: the note's name (no `.md`) and its path in the vault; the heading
  * (none above the first heading); the parent's text.
+ *
+ * At the rows' right, as tall as they are, a button changes the place
+ * (`change`), named and drawn as the card menu's item that moves a row.
+ * Where the place cannot be changed it is there all the same, shut and
+ * named by why, so the group has one shape in every hub; why is said under
+ * the rows too where the hub says it nowhere else, the group's last.
  */
 export class PlaceShown implements HubPlace {
     /** The group, among the form's groups. */
     readonly el: HTMLElement;
-    /** The note's row: what the hub offers to do with the place goes at its end. */
-    readonly noteRow: HTMLElement;
+    /** The button that changes the place, shut where it cannot be changed. */
+    readonly changeButton: HTMLButtonElement;
     private readonly note: ShownRow;
     private readonly heading: ShownRow;
     private readonly parent: ShownRow;
@@ -55,18 +65,20 @@ export class PlaceShown implements HubPlace {
     private place: ShownPlace | null = null;
 
     /** Build the group at the end of `parent`, among the form's groups, the rows' menus (…) shown by `menus`. */
-    constructor(parent: HTMLElement, private readonly read: () => ShownPlace | null, menus: MenuPresenter, options: PlaceShownOptions = {}) {
+    constructor(parent: HTMLElement, private readonly read: () => ShownPlace | null, menus: MenuPresenter, private readonly change: PlaceChange) {
         const group = parent.createDiv({ cls: 'tv-form__group task-hub__place task-hub__shown' });
         this.el = group;
-        this.note = shownRow(group, 'note', t('modal.note'), 'file-text', menus, () => FieldMenus.noteCopies(this.place?.note || null));
-        this.noteRow = this.note.row;
+        const body = group.createDiv({ cls: 'task-hub__shown-body' });
+        const rows = body.createDiv({ cls: 'task-hub__shown-rows' });
+        this.note = shownRow(rows, 'note', t('modal.note'), 'file-text', menus, () => FieldMenus.noteCopies(this.place?.note || null));
         // A heading not read yet, and the note's end, show no heading to copy.
-        this.heading = shownRow(group, 'heading', t('modal.heading'), 'heading', menus, () => {
+        this.heading = shownRow(rows, 'heading', t('modal.heading'), 'heading', menus, () => {
             const heading = this.place?.heading;
             return copyItems(typeof heading === 'string' ? heading : '');
         });
-        this.parent = shownRow(group, 'parent', t('modal.parentTask'), 'arrow-up', menus, () => copyItems(this.place?.parent ?? ''));
-        if (options.why !== undefined) group.createDiv({ cls: 'tv-form__says' }).createDiv({ cls: 'tv-form__info', text: options.why });
+        this.parent = shownRow(rows, 'parent', t('modal.parentTask'), 'arrow-up', menus, () => copyItems(this.place?.parent ?? ''));
+        this.changeButton = changeButton(body, change);
+        if ('why' in change && change.said) group.createDiv({ cls: 'tv-form__says' }).createDiv({ cls: 'tv-form__info', text: change.why });
         this.refresh();
     }
 
@@ -74,8 +86,10 @@ export class PlaceShown implements HubPlace {
         return null;
     }
 
-    /** It has no field to shut. */
-    setEnabled(_enabled: boolean): void { }
+    /** It has no field to shut; the button that changes the place is shut with the form, and stays shut where the place cannot be changed. */
+    setEnabled(enabled: boolean): void {
+        this.changeButton.disabled = !enabled || !('begin' in this.change);
+    }
 
     refresh(): void {
         const place = this.read();
@@ -90,6 +104,27 @@ export class PlaceShown implements HubPlace {
     dispose(): void { }
 }
 
+/**
+ * The button that changes the place, at the end of `body`, after the rows:
+ * `change.begin` on a press, named as the card menu's item; shut, named by
+ * why, where the place cannot be changed. A press begins by saving what is
+ * typed, as a move begins (`RowHost.beginMove`).
+ */
+function changeButton(body: HTMLElement, change: PlaceChange): HTMLButtonElement {
+    const button = body.createEl('button', {
+        cls: 'tv-icon-btn task-hub__move',
+        attr: { type: 'button', 'aria-label': 'begin' in change ? t('menu.sendToNote') : change.why },
+    });
+    setIcon(button, 'send');
+    if ('begin' in change) {
+        button.addEventListener('click', () => change.begin());
+        takesTyped(button);
+    } else {
+        button.disabled = true;
+    }
+    return button;
+}
+
 /** A form row with no field, where its value is shown, and its menu (…). */
 interface ShownRow {
     row: HTMLElement;
@@ -98,13 +133,13 @@ interface ShownRow {
 }
 
 /**
- * A form row of `label` with no field, keyed `at`. Its menu (…) after the
- * value holds `items`, which copy what the row shows, and is shown while
- * there are any. It stands over no field, and takes a press whenever the
+ * A form row of `label` with no field, keyed `at`, at the end of `rows`.
+ * Its menu (…) after the value holds `items`, which copy what the row
+ * shows, and is shown while there are any. It stands over no field, and takes a press whenever the
  * place is shown: copying writes nothing.
  */
-function shownRow(group: HTMLElement, at: string, label: string, icon: string, presenter: MenuPresenter, items: () => FieldMenuItem[]): ShownRow {
-    const row = group.createDiv({ cls: 'tv-form__row' });
+function shownRow(rows: HTMLElement, at: string, label: string, icon: string, presenter: MenuPresenter, items: () => FieldMenuItem[]): ShownRow {
+    const row = rows.createDiv({ cls: 'tv-form__row' });
     createFormLabel(row, label, icon);
     const value = row.createSpan({ cls: 'task-hub__shown-value' });
     const menu = new FieldMenuButton(row, {

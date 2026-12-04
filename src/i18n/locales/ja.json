@@ -555,6 +555,7 @@
       "tabBasic": "基本",
       "tabDetail": "詳細",
       "readOnlyNotice": "このタスクは読み取り専用です（外部プラグイン記法）— 編集はできません。",
+      "readOnlyFixed": "読み取り専用のタスクの位置は変えられません",
       "taskMissing": "このタスクは存在しません。",
       "tags": "タグ",
       "color": "カラー",

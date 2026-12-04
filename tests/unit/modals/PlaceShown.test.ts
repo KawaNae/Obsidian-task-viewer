@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { t } from '../../../src/i18n';
-import { PlaceShown, type ShownPlace } from '../../../src/modals/place/PlaceShown';
+import { PlaceShown, type PlaceChange, type ShownPlace } from '../../../src/modals/place/PlaceShown';
 import { FocusDoc, type FocusEl } from '../helpers/focusDom';
 import { menuSpy } from '../helpers/menuSpy';
 import { Notice } from '../mocks/obsidian';
@@ -20,14 +20,15 @@ vi.mock('obsidian', async (importOriginal) => ({
  */
 
 const UNDER: ShownPlace = { note: 'f/n.md', heading: 'Work', parent: '親' };
-const FIXED = { why: t('modal.newTask.childFixed') };
+const FIXED: PlaceChange = { why: t('modal.newTask.childFixed'), said: true };
+const MOVABLE: PlaceChange = { begin: () => { } };
 
-function rig(first: ShownPlace | null, options: { why?: string } = FIXED) {
+function rig(first: ShownPlace | null, change: PlaceChange = FIXED) {
     let now = first;
     const pane = new FocusDoc().root();
     const read = vi.fn(() => now);
     const menus = menuSpy();
-    const shown = new PlaceShown(pane as unknown as HTMLElement, read, menus.presenter as never, options);
+    const shown = new PlaceShown(pane as unknown as HTMLElement, read, menus.presenter as never, change);
     const rows = () => pane.findAll('tv-form__row').filter(row => row.style.display !== 'none').map(row => ({
         icon: row.find('tv-form__label-icon')?.attrs.get('data-icon'),
         label: row.find('tv-form__label')!.children.map(c => c.text).join(''),
@@ -55,11 +56,42 @@ describe('PlaceShown', () => {
         expect(says.find('tv-form__info')!.text).toBe(t('modal.newTask.childFixed'));
     });
 
-    it('builds them as one group at the end of what it is given, why they cannot be changed its last', () => {
+    it('builds them as one group at the end of what it is given: the rows and the button at their right, why they cannot be changed the group\'s last', () => {
         const r = rig(UNDER);
         expect(r.pane.children.map(child => [...child.classes].join(' '))).toEqual(['tv-form__group task-hub__place task-hub__shown']);
         const group = r.pane.children[0];
-        expect(group.children.map(child => [...child.classes].join(' '))).toEqual(['tv-form__row', 'tv-form__row', 'tv-form__row', 'tv-form__says']);
+        expect(group.children.map(child => [...child.classes].join(' '))).toEqual(['task-hub__shown-body', 'tv-form__says']);
+        const body = group.children[0];
+        expect(body.children.map(child => [...child.classes].join(' '))).toEqual(['task-hub__shown-rows', 'tv-icon-btn task-hub__move']);
+        expect(body.children[0].children.map(child => [...child.classes].join(' '))).toEqual(['tv-form__row', 'tv-form__row', 'tv-form__row']);
+    });
+
+    it('has a button that begins the change, named and drawn as the card menu\'s item that moves a row, shut with the form', () => {
+        const begin = vi.fn();
+        const r = rig(UNDER, { begin });
+        const button = r.shown.changeButton as unknown as FocusEl;
+        expect(button.attrs.get('aria-label')).toBe(t('menu.sendToNote'));
+        expect(button.attrs.get('data-icon')).toBe('send');
+        expect(button.disabled).toBe(false);
+        button.click();
+        expect(begin).toHaveBeenCalledTimes(1);
+        r.shown.setEnabled(false);
+        expect(button.disabled).toBe(true);
+        r.shown.setEnabled(true);
+        expect(button.disabled).toBe(false);
+    });
+
+    it('has the button shut where the place cannot be changed, named by why, as the form opens again too; why is said under the rows only where the hub says so', () => {
+        for (const said of [true, false]) {
+            const r = rig(UNDER, { why: 'fixed', said });
+            const button = r.shown.changeButton as unknown as FocusEl;
+            expect(button.disabled).toBe(true);
+            expect(button.attrs.get('aria-label')).toBe('fixed');
+            expect(button.attrs.get('data-icon')).toBe('send');
+            r.shown.setEnabled(true);
+            expect(button.disabled).toBe(true);
+            expect(r.pane.find('tv-form__info')?.text ?? null).toBe(said ? 'fixed' : null);
+        }
     });
 
     it('shows a parent above the note\'s first heading as under none', () => {
@@ -85,13 +117,13 @@ describe('PlaceShown', () => {
     });
 
     it('says nothing under the rows where the hub gives no reason', () => {
-        const r = rig(UNDER, {});
+        const r = rig(UNDER, MOVABLE);
         expect(r.pane.find('tv-form__says')).toBeNull();
-        expect(r.pane.children[0].children.map(child => [...child.classes].join(' '))).toEqual(['tv-form__row', 'tv-form__row', 'tv-form__row']);
+        expect(r.pane.children[0].children.map(child => [...child.classes].join(' '))).toEqual(['task-hub__shown-body']);
     });
 
     it('has no row of the parent for a task with none, and has it again once there is one', () => {
-        const r = rig({ ...UNDER, parent: null }, {});
+        const r = rig({ ...UNDER, parent: null }, MOVABLE);
         expect(r.rows().map(row => row.label)).toEqual([t('modal.note'), t('modal.heading')]);
         r.set(UNDER);
         r.shown.refresh();
@@ -99,24 +131,24 @@ describe('PlaceShown', () => {
     });
 
     it('keeps the rows as they were, with no values, while there is nothing to show, the parent\'s row as it was', () => {
-        const r = rig({ ...UNDER, parent: null }, {});
+        const r = rig({ ...UNDER, parent: null }, MOVABLE);
         r.set(null);
         r.shown.refresh();
         expect(r.rows().map(row => [row.label, row.value])).toEqual([[t('modal.note'), ''], [t('modal.heading'), '']]);
     });
 
     it('keeps the parent\'s row with no value while the parent the task names is not known', () => {
-        const r = rig({ note: 'f/n.md', heading: 'Work' }, {});
+        const r = rig({ note: 'f/n.md', heading: 'Work' }, MOVABLE);
         expect(r.rows().map(row => [row.label, row.value])).toEqual([[t('modal.note'), 'f/n.md'], [t('modal.heading'), 'Work'], [t('modal.parentTask'), '']]);
     });
 
     it('shows a heading not read yet with no value', () => {
-        const r = rig({ note: 'f/n.md', parent: null }, {});
+        const r = rig({ note: 'f/n.md', parent: null }, MOVABLE);
         expect(r.rows().map(row => row.value)).toEqual(['f/n.md', '']);
     });
 
     it('has a … on each row, after its value, offering what the row shows to copy', () => {
-        const r = rig({ note: 'KnowledgeNotes/ゲーム.md', heading: 'Work', parent: '親' }, {});
+        const r = rig({ note: 'KnowledgeNotes/ゲーム.md', heading: 'Work', parent: '親' }, MOVABLE);
         const titles = (at: number) => r.items(at).map(item => [item.title, item.icon]);
         expect(titles(0)).toEqual([[t('modal.hub.copyNoteName'), 'copy'], [t('modal.hub.copyNotePath'), 'copy']]);
         expect(titles(1)).toEqual([[t('modal.hub.copyValue'), 'copy']]);
@@ -129,7 +161,7 @@ describe('PlaceShown', () => {
         const written: string[] = [];
         vi.stubGlobal('navigator', { clipboard: { writeText: async (text: string) => { written.push(text); } } });
         try {
-            const r = rig({ note: 'KnowledgeNotes/ゲーム.md', heading: 'Work', parent: '親' }, {});
+            const r = rig({ note: 'KnowledgeNotes/ゲーム.md', heading: 'Work', parent: '親' }, MOVABLE);
             for (const at of [0, 1, 2]) for (const item of r.items(at)) item.click!();
             await Promise.resolve();
             expect(written).toEqual(['ゲーム', 'KnowledgeNotes/ゲーム.md', 'Work', '親']);
@@ -141,9 +173,9 @@ describe('PlaceShown', () => {
 
     it('shows no … on a row with nothing to copy: above the first heading, a heading not read yet, nothing shown', () => {
         const shownOf = (r: ReturnType<typeof rig>) => r.buttons().map(button => button.style.display !== 'none');
-        expect(shownOf(rig({ ...UNDER, heading: null }, {}))).toEqual([true, false, true]);
-        expect(shownOf(rig({ note: 'f/n.md', parent: null }, {}))).toEqual([true, false, false]);
-        const r = rig(null, {});
+        expect(shownOf(rig({ ...UNDER, heading: null }, MOVABLE))).toEqual([true, false, true]);
+        expect(shownOf(rig({ note: 'f/n.md', parent: null }, MOVABLE))).toEqual([true, false, false]);
+        const r = rig(null, MOVABLE);
         expect(shownOf(r)).toEqual([false, false, false]);
         r.set(UNDER);
         r.shown.refresh();

@@ -555,6 +555,7 @@
       "tabBasic": "General",
       "tabDetail": "Details",
       "readOnlyNotice": "This task is read-only (external plugin format) — editing is disabled.",
+      "readOnlyFixed": "A read-only task's location cannot be changed",
       "taskMissing": "This task no longer exists.",
       "tags": "Tags",
       "color": "Color",

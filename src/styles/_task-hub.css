@@ -693,18 +693,63 @@ input[type="radio"].task-hub__move-radio {
     margin-top: 8px;
 }
 
-/* The button that begins a move, at the end of the note's row: as tall as
-   a line of the value, so the row keeps its height, the icon centred on
-   the line */
-.task-hub__shown .task-hub__move {
-    width: 24px;
-    height: 24px;
-    margin-block: calc((1lh - 24px) / 2);
+/* The rows, and at their right the button that changes the place
+   (PlaceShown), as tall as the rows. It is there, shut, where the place
+   cannot be changed too, so the rows' … stand where they do in every
+   hub. */
+.task-hub__shown-body {
+    display: flex;
+    align-items: stretch;
+    gap: 8px;
 }
 
-/* A row's … after its value (PlaceShown), before the button that begins a
-   move: as tall as a line of the value on a phone and a tablet too, as
-   that button is */
+.task-hub__shown-rows {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+/* The first row is the group's first: no room above it, as at a group's
+   start (.tv-form__group > :first-child) */
+.task-hub__shown-rows > .tv-form__row:first-child {
+    margin-top: 0;
+}
+
+/* The button: from the rows' top to their bottom, its icon at their
+   middle. A line before it, always there, says how far it reaches; its
+   ground shows only under the pointer and while it is pressed. 32px wide
+   on every device, more than the 28px of an icon button for a finger.
+   (0,3,1) wins the tablet's padding and Obsidian's height of a button. */
+.task-hub__shown-body > button.tv-icon-btn.task-hub__move {
+    flex: none;
+    position: relative;
+    width: 32px;
+    height: auto;
+    padding: 0;
+}
+
+.task-hub__shown-body > button.tv-icon-btn.task-hub__move::before {
+    content: '';
+    position: absolute;
+    inset-inline-start: -5px;
+    top: 2px;
+    bottom: 2px;
+    border-inline-start: 1px solid var(--tv-border);
+}
+
+.task-hub__shown-body > button.tv-icon-btn.task-hub__move:active {
+    background-color: var(--tv-bg-hover);
+}
+
+/* Shut, with the form or where the place cannot be changed: the icon
+   faint, no ground, the line as it is */
+.task-hub__shown-body > button.tv-icon-btn.task-hub__move:disabled {
+    background-color: transparent;
+    color: var(--tv-text-faint);
+    cursor: not-allowed;
+}
+
+/* A row's … after its value (PlaceShown): as tall as a line of the value
+   on a phone and a tablet too, so the row keeps its height */
 .tv-ctrl .task-hub__shown .tv-form__row > button.tv-icon-btn.tv-form__menu-button--inline {
     flex: none;
     height: 24px;

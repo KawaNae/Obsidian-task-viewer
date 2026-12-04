@@ -4,8 +4,8 @@
  * takes the focus once the move's fields, the row of buttons and the line
  * above [Move] are all drawn, and stands in the body's sight.
  *
- * - On a phone's sheet, a row whose card makes the body scroll: the pencil
- *   pressed with the body scrolled until the pencil's row is at the body's
+ * - On a phone's sheet, a row whose card makes the body scroll: the move button
+ *   pressed with the body scrolled until the button's bottom is at the body's
  *   bottom (as a user scrolls no further than to reach it: the row of
  *   buttons that comes in with the move would cover it), the card's menu in
  *   the hub chosen from its Details tab, and the hub opened in the move from
@@ -113,23 +113,23 @@ afterAll(async () => {
 });
 
 describe('the first focus of a move, on a phone\'s sheet whose body scrolls', () => {
-    it('is on the note field, in the body\'s sight, once the pencil is pressed with its row at the body\'s bottom', async () => {
+    it('is on the note field, in the body\'s sight, once the move button is pressed with its bottom at the body\'s bottom', async () => {
         await writeIndexedTestFile(TEST_FILE, NOTE);
-        const seen = run<Seen & { pencil: Place }>(`
+        const seen = run<Seen & { moveButton: Place }>(`
             await openHub();
-            const pencil = hub().querySelector('.task-hub__move');
+            const moveButton = hub().querySelector('.task-hub__move');
             const b = body();
             // Rounded up to a whole pixel: the body scrolls by whole pixels, and a row ending at a fraction stays that much below the bottom otherwise.
-            b.scrollTo({ top: Math.ceil(b.scrollTop + against(pencil.parentElement).bottom - b.clientHeight), behavior: 'instant' });
+            b.scrollTo({ top: Math.ceil(b.scrollTop + against(moveButton).bottom - b.clientHeight), behavior: 'instant' });
             await sleep(50);
-            const at = against(pencil);
-            pencil.focus();
-            pencil.click();
-            return JSON.stringify({ pencil: at, ...(await settled()) });
+            const at = against(moveButton);
+            moveButton.focus();
+            moveButton.click();
+            return JSON.stringify({ moveButton: at, ...(await settled()) });
         `);
-        // The pencil stood in sight, at the body's bottom.
-        expect(seen.pencil.bottom).toBeLessThanOrEqual(seen.pencil.room + 0.5);
-        expect(seen.pencil.bottom).toBeGreaterThan(seen.pencil.room - 10);
+        // The move button stood in sight, at the body's bottom.
+        expect(seen.moveButton.bottom).toBeLessThanOrEqual(seen.moveButton.room + 0.5);
+        expect(seen.moveButton.bottom).toBeGreaterThan(seen.moveButton.room - 10);
         expect(seen.focused).toBe(true);
         inSight(seen.note);
     });

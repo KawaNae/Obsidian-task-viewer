@@ -152,7 +152,7 @@ const openDraft = async () => {
     await opened();
     await until(() => (hub().querySelector('.task-hub__create-says')?.children.length ?? 0) > 0);
 };
-/** A move begun on the row by its pencil, the place's fields drawn. */
+/** A move begun on the row by its move button, the place's fields drawn. */
 const openMove = async name => {
     plugin.openTaskHub(rowTask(name).id, { focusField: 'name' });
     await opened();
