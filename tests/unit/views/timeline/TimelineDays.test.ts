@@ -1,5 +1,27 @@
 import { describe, it, expect } from 'vitest';
-import { TimelineDays, timelineWindow, windowDates, windowEnd } from '../../../../src/views/timelineview/TimelineDays';
+import { TimelineDays, readsPullAnew, timelineWindow, windowDates, windowEnd } from '../../../../src/views/timelineview/TimelineDays';
+
+describe('readsPullAnew', () => {
+    const on = { startFromOldestOverdue: true };
+    const off = { startFromOldestOverdue: false };
+
+    it('reads the pull anew on a new day looked at, or on following again', () => {
+        expect(readsPullAnew({ date: '2026-10-01' }, { date: '2026-10-02' }, on)).toBe(true);
+        expect(readsPullAnew({ date: '2026-10-01' }, {}, on)).toBe(true);
+        expect(readsPullAnew({}, {}, on)).toBe(false);
+    });
+
+    it('reads it anew when the value the view shows changes', () => {
+        expect(readsPullAnew({}, { startFromOldestOverdue: false }, on)).toBe(true);
+        expect(readsPullAnew({ startFromOldestOverdue: true }, {}, off)).toBe(true);
+    });
+
+    it("does not when only the view's own value changes and the value shown stays", () => {
+        // The view holds off over a setting that is off, and is reset to the setting.
+        expect(readsPullAnew({ startFromOldestOverdue: false }, {}, off)).toBe(false);
+        expect(readsPullAnew({}, { startFromOldestOverdue: true }, on)).toBe(false);
+    });
+});
 
 describe('timelineWindow', () => {
     it('puts the past days before the day looked at', () => {
