@@ -11,8 +11,8 @@
  */
 import { describe, it, expect, afterAll, afterEach } from 'vitest';
 import { obsidianEval, sleep } from '../helpers/cli-helper';
-import { deleteTestFile, readTestFile, writeTestFile } from '../helpers/test-file-manager';
-import { UNTIL } from '../helpers/waits';
+import { deleteTestFile, readTestFile, writeIndexedTestFile } from '../helpers/test-file-manager';
+import { UNTIL, waitForFileDeindexed } from '../helpers/waits';
 
 const FILE = 'test-int-time-only-due.md';
 const INHERIT_FILE = 'test-int-time-only-due-inherit.md';
@@ -20,7 +20,6 @@ const INHERIT_FILE = 'test-int-time-only-due-inherit.md';
 const LINE = '- [ ] 会議 @2031-01-15>>17:00';
 
 const PRELUDE = `
-const sleep = ms => new Promise(r => setTimeout(r, ms));
 const plugin = app.plugins.plugins['obsidian-task-viewer'];
 ${UNTIL}
 const R = (window.__tvTimeOnlyDueE2E ??= {});
@@ -65,12 +64,13 @@ afterEach(() => {
 afterAll(async () => {
     deleteTestFile(FILE);
     deleteTestFile(INHERIT_FILE);
-    await sleep(500);
+    await waitForFileDeindexed(FILE);
+    await waitForFileDeindexed(INHERIT_FILE);
 });
 
 describe('a due of a time and no date', () => {
     it('carries an error, is not drawn by the views, is underlined in the editor, and stays on the line through a write-back', async () => {
-        writeTestFile(FILE, `${LINE}\n- [ ] 別の予定 @2031-01-16\n`);
+        await writeIndexedTestFile(FILE, `${LINE}\n- [ ] 別の予定 @2031-01-16\n`);
         const task = indexed(FILE).find(t => t.validation)!;
         expect(task.validation?.severity).toBe('error');
         expect(task.validation?.rule).toBe('parse-error');
@@ -83,7 +83,7 @@ describe('a due of a time and no date', () => {
             const leaf = app.workspace.getLeaf('tab');
             await leaf.openFile(app.vault.getAbstractFileByPath(${JSON.stringify(FILE)}), { state: { mode: 'source', source: true } });
             R.leaf = leaf;
-            await until(() => leaf.view.contentEl.querySelector('.tv-diag'));
+            await until(() => leaf.view.contentEl.querySelector('.tv-diag--error'));
             return JSON.stringify([...leaf.view.contentEl.querySelectorAll('.tv-diag')]
                 .map(el => ({ text: el.textContent, error: el.classList.contains('tv-diag--error') })));
         `);
@@ -94,12 +94,13 @@ describe('a due of a time and no date', () => {
             return out.written;
         `);
         expect(written).toBe(true);
-        await sleep(800);
-        expect(readTestFile(FILE)).toBe('- [x] 会議 @2031-01-15>>17:00\n- [ ] 別の予定 @2031-01-16\n');
+        const expected = '- [x] 会議 @2031-01-15>>17:00\n- [ ] 別の予定 @2031-01-16\n';
+        for (let waited = 0; readTestFile(FILE) !== expected && waited < 5000; waited += 100) await sleep(100);
+        expect(readTestFile(FILE)).toBe(expected);
     });
 
     it('is an error when the task inherits a tv-due, from the note or from a heading', async () => {
-        writeTestFile(INHERIT_FILE, [
+        await writeIndexedTestFile(INHERIT_FILE, [
             '---',
             'tv-due: 2031-01-31',
             '---',
@@ -112,7 +113,6 @@ describe('a due of a time and no date', () => {
             '- [ ] 別の予定 @2031-02-02',
             '',
         ].join('\n'));
-        await sleep(1500);
         const tasks = indexed(INHERIT_FILE);
         const unread = tasks.filter(task => task.validation);
         expect(unread).toHaveLength(2);
