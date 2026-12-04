@@ -127,6 +127,7 @@ describe("a card's mark", () => {
 
     it('is named for a screen reader and its tooltip, by its level', () => {
         expect(draw(alone(PAST_DUE)).atName[0].getAttribute('aria-label')).toBe(t('aria.pastDue'));
+        expect(draw(alone(PAST_DUE)).atName[0].getAttribute('role')).toBe('img');
         expect(draw(alone(PAST_END)).atName[0].getAttribute('aria-label')).toBe(t('aria.pastEnd'));
         expect(t('aria.pastDue')).not.toBe(t('aria.pastEnd'));
     });

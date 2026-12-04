@@ -54,6 +54,8 @@ export function createOverdueMark(level: OverdueLevel): HTMLElement | null {
     const glyph = GLYPHS[level];
     const el = document.createElement('span');
     el.className = OVERDUE_MARK_CLASS;
+    // A span with no role cannot be named (ARIA 1.2); the icon is an image.
+    el.setAttribute('role', 'img');
     el.setAttribute('aria-label', overdueLabel(level));
     // As lucide's icons are drawn, so the theme's icon stroke holds for it too (`svg-icon`).
     const svg = svgEl('svg', {
