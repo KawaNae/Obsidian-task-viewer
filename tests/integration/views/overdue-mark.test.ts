@@ -20,7 +20,7 @@
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { deleteTestFile, writeIndexedTestFile } from '../helpers/test-file-manager';
-import { PRELUDE, SETTLE_MS, closeViews, ev, openView } from '../helpers/view-helper';
+import { PRELUDE, SETTLE_MS, closeViews, ev, openView, tr } from '../helpers/view-helper';
 import { waitForFileDeindexed } from '../helpers/waits';
 
 const FILE = 'test-int-overdue-mark.md';
@@ -43,7 +43,7 @@ interface Mark {
     height: number;
     overdue: string | null;
     /** The icon of each mark the card has, where it is, and whether it shows. */
-    marks: Array<{ at: 'time' | 'name'; icon: string | null; shows: boolean; color: string; opacity: string; afterBox: boolean }>;
+    marks: Array<{ at: 'time' | 'name'; icon: string | null; shows: boolean; color: string; opacity: string; afterBox: boolean; label: string | null; hovered: boolean }>;
     /** Whether the time row shows. */
     timeShows: boolean;
     /** The opacity of the time row's box and of its start time. */
@@ -71,6 +71,12 @@ function marks(view: string, pinned = false): Record<string, Mark[]> {
                 color: getComputedStyle(icon).color,
                 opacity: getComputedStyle(icon).opacity,
                 afterBox: icon.previousElementSibling?.matches('input.task-list-item-checkbox') ?? false,
+                label: icon.getAttribute('aria-label'),
+                // What a pointer at its middle lands on, for its tooltip.
+                hovered: (() => {
+                    const r = icon.getBoundingClientRect();
+                    return r.width > 0 && !!document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.closest('.task-card__overdue-icon');
+                })(),
             });
             (out[name] ??= []).push({
                 name,
@@ -149,6 +155,9 @@ describe("Timeline's timed cards", () => {
         expect(mark.icon).toContain('lucide-calendar-x');
         expect(mark.color).toBe(red);
         expect(card.timeOpacity).toEqual(['1', '0.8']);
+        // Named for its tooltip, and a pointer reaches it through the time row, which takes none.
+        expect(mark.label).toBe(tr('aria.pastDue'));
+        expect(mark.hovered).toBe(true);
     });
 
     it('show the mark before the name, right after the checkbox, on a card too low for its time', () => {
