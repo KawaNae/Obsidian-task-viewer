@@ -39,7 +39,7 @@ import {
     type TimelineConfig, type TimelineTransient,
 } from './TimelineSchema';
 import { measureLegibleCardPx } from './LegibleCardWidth';
-import { TimelineDays, windowDates, windowEnd, type DayWindow } from './TimelineDays';
+import { TimelineDays, readsPullAnew, windowDates, windowEnd, type DayWindow } from './TimelineDays';
 
 /** How long a wheel zoom waits for its next step before its cards are placed again. */
 const ZOOM_SETTLE_MS = 250;
@@ -154,12 +154,8 @@ export class TimelineView extends TaskViewerView<TimelineConfig, TimelineTransie
         this.menuHandler = cards.menuHandler;
         this.addChild(this.taskRenderer);
 
-        this.store.subscribe((patch, prev) => {
-            // A new day looked at, or following again, or the view's own
-            // "start from the oldest overdue task" changed: the pull is read
-            // anew, as a save of the settings reads it.
-            const changed = (key: 'date' | 'startFromOldestOverdue') => key in patch && patch[key] !== prev[key];
-            if (changed('date') || changed('startFromOldestOverdue')) this.days.settle(this.state.date);
+        this.store.subscribe((_patch, prev) => {
+            if (readsPullAnew(prev, this.state, this.plugin.settings)) this.days.settle(this.state.date);
         });
 
         this.linkInteractionManager = new TaskLinkInteractionManager(this.app, () => this.plugin.settings);
