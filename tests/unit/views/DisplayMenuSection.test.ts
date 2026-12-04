@@ -117,7 +117,7 @@ describe('Reset display to plugin settings', () => {
         expect(draw(TIMELINE_DISPLAY, { astronomyDisplay: {} }).menu.item(RESTORE).disabled).toBe(true);
     });
 
-    it('clears every value the part writes, and leaves the days shown, the zoom and the filter', () => {
+    it('clears every value the display items write, and leaves the days shown, the zoom and the filter', () => {
         const held = {
             astronomyDisplay: { moonPhase: true }, showAllDay: false, showTimeline: false, showWeekRow: false,
             overlapMode: 'cascade' as const, pastDaysToShow: 2, startFromOldestOverdue: false,
