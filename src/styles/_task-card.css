@@ -386,8 +386,10 @@
 
 /* As high as the digits: a lucide glyph fills about 80% of its box. It
    stands in the middle of its unit's line (a flex box), level with them.
-   The time row takes no pointer, so the card under it takes the press; the
-   mark in it takes one, for its name to show on hover (its aria-label). */
+   The time row takes no pointer, so what lies under it takes the press (a
+   calendar card's name runs under it); the mark in it takes one, for its
+   name to show on hover (its aria-label), and the press goes up to its
+   card as from any other part of it. */
 .task-card__time .task-card__overdue-icon {
     width: 1.1em;
     height: 1.1em;
@@ -902,9 +904,12 @@ body:not(.is-mobile) .task-card:has(> .task-card__handle--move-right:hover) {
 }
 
 /* Host の pointer-events:none は `.task-card__handle { pointer-events: auto }`
-   (前掲) で再有効化されるため、ghost 内の handle 階層を明示的に無効化する。 */
+   と時刻の行の過ぎた印 (前掲) で再有効化されるため、ghost 内のそれらを
+   明示的に無効化する。drop 先は ghost の下の要素から読むので、ghost の
+   どこも pointer を取らない。 */
 .task-card--ghost .task-card__handle,
-.task-card--ghost .task-card__handle-btn {
+.task-card--ghost .task-card__handle-btn,
+.task-card--ghost .task-card__time .task-card__overdue-icon {
     pointer-events: none;
 }
 

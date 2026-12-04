@@ -271,3 +271,50 @@ describe('every view', () => {
         expect(eachOverdueShowsOne(r)).toBeGreaterThanOrEqual(5);
     });
 });
+
+describe('a press on the mark at the time', () => {
+    it('is a press on its card: one selects it and two open its hub, and the handles stay over the mark', () => {
+        openView('od-press', 'timeline-view', { date: DAY, daysToShow: 1, zoomLevel: 1, showSidebar: false });
+        const got = ev<{ hit: boolean; selected: boolean; hub: boolean; handle: boolean | null; ghost: string }>(`(async () => {
+            ${PRELUDE}
+            await wait(${SETTLE_MS});
+            const el = V('od-press').contentEl;
+            const find = () => [...el.querySelectorAll('.timeline-scroll-area__day-column > .task-card')]
+                .find(c => c.querySelector('.task-card__content')?.textContent.trim().startsWith('od-tall'));
+            find().scrollIntoView({ block: 'center' });
+            await wait(300);
+            const icon = find().querySelector(':scope > .task-card__time .task-card__overdue-icon');
+            const r = icon.getBoundingClientRect();
+            const x = r.left + r.width / 2, y = r.top + r.height / 2;
+            // What a pointer at the mark lands on, pressed as the user does.
+            const target = document.elementFromPoint(x, y);
+            const hit = !!target?.closest('.task-card__overdue-icon');
+            const at = { bubbles: true, cancelable: true, view: window, clientX: x, clientY: y, button: 0, pointerId: 1 };
+            target.dispatchEvent(new PointerEvent('pointerdown', at));
+            target.dispatchEvent(new PointerEvent('pointerup', at));
+            await wait(300);
+            const selected = find().classList.contains('is-selected');
+            // The selected card's handles stand over its time row: a press at
+            // the middle of each lands on the handle, not on the mark.
+            const handles = [...find().querySelectorAll(':scope > .task-card__handle .task-card__handle-btn')];
+            const handle = handles.length === 0 ? null : handles.every(b => {
+                const h = b.getBoundingClientRect();
+                return document.elementFromPoint(h.left + h.width / 2, h.top + h.height / 2)?.closest('.task-card__handle') === b.closest('.task-card__handle');
+            });
+            target.dispatchEvent(new MouseEvent('click', at));
+            target.dispatchEvent(new MouseEvent('click', at));
+            await wait(500);
+            const hub = !!document.querySelector('.task-hub');
+            document.querySelector('.task-hub .tv-overlay__close')?.click();
+            await wait(300);
+            // A drag's ghost, a clone of the card, takes no pointer anywhere, its mark neither.
+            const ghost = find().cloneNode(true);
+            ghost.classList.add('task-card--ghost');
+            find().parentElement.appendChild(ghost);
+            const ghostPointer = getComputedStyle(ghost.querySelector('.task-card__time .task-card__overdue-icon')).pointerEvents;
+            ghost.remove();
+            return JSON.stringify({ hit, selected, hub, handle, ghost: ghostPointer });
+        })()`);
+        expect(got).toEqual({ hit: true, selected: true, hub: true, handle: true, ghost: 'none' });
+    });
+});
