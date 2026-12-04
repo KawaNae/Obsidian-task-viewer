@@ -10,7 +10,8 @@
  * The tasks are on a day long past, in a note of the test's own; the views
  * are opened on that day. A card is found by the name its text starts with.
  * Whether a mark shows is read from its boxes (`getClientRects`): a mark in
- * a hidden time row, or one the stylesheet hides, has none.
+ * a hidden time row, or one the stylesheet hides, has none. A mark at the
+ * time shows only inside the time row's box, which cuts what does not fit.
  *
  * Prerequisites:
  *   - Obsidian is running with the E2E vault open, with the current build
@@ -43,31 +44,46 @@ interface Mark {
     height: number;
     overdue: string | null;
     /** The icon of each mark the card has, where it is, and whether it shows. */
-    marks: Array<{ at: 'time' | 'name'; icon: string | null; shows: boolean; color: string; opacity: string; afterBox: boolean; label: string | null; hovered: boolean }>;
+    marks: Array<{ at: 'time' | 'name'; icon: string | null; shows: boolean; startShows: boolean; color: string; opacity: string; afterBox: boolean; label: string | null; hovered: boolean }>;
     /** Whether the time row shows. */
     timeShows: boolean;
+    /** The text of the other fields in the time row, and whether each is cut. */
+    fields: Array<{ text: string; cut: boolean }>;
     /** The opacity of the time row's box and of its start time. */
     timeOpacity: [string, string] | null;
 }
 
-/** The marks of the test's cards in `view`; `pinned` reads the pinned lists' cards, else the view's own. */
-function marks(view: string, pinned = false): Record<string, Mark[]> {
+/**
+ * The marks of the test's cards in `view`; `pinned` reads the pinned lists'
+ * cards, else the view's own. `cardWidth`, when given, narrows each card read
+ * to it (in px) first.
+ */
+function marks(view: string, pinned = false, cardWidth?: number): Record<string, Mark[]> {
     return ev(`(async () => {
         ${PRELUDE}
-        await wait(${SETTLE_MS});
         const el = V(${JSON.stringify(view)}).contentEl;
+        const mine = (card) => !!card.closest('.tv-sidebar__frames, .pinned-list') === ${pinned};
+        const width = ${JSON.stringify(cardWidth ?? null)};
+        if (width !== null) for (const card of el.querySelectorAll('.task-card')) if (mine(card)) card.style.width = width + 'px';
+        await wait(${SETTLE_MS});
         const out = {};
         for (const card of el.querySelectorAll('.task-card')) {
-            if (!!card.closest('.tv-sidebar__frames, .pinned-list') !== ${pinned}) continue;
+            if (!mine(card)) continue;
             const text = card.querySelector('.task-card__content')?.textContent ?? '';
             const name = text.match(/od-[a-z]+/)?.[0];
             if (!name) continue;
             const time = card.querySelector(':scope > .task-card__time');
             const start = time?.querySelector('.task-card__time-start');
+            // Inside the time row's box, which cuts what does not fit on its line.
+            const inRow = (r) => {
+                const b = time.getBoundingClientRect();
+                return r.left >= b.left - 0.5 && r.right <= b.right + 0.5 && r.top >= b.top - 0.5 && r.bottom <= b.bottom + 0.5;
+            };
             const read = (icon, at) => ({
                 at,
                 icon: icon.querySelector('svg')?.getAttribute('class') ?? null,
-                shows: icon.getClientRects().length > 0,
+                shows: icon.getClientRects().length > 0 && (at === 'name' || inRow(icon.getBoundingClientRect())),
+                startShows: !!start && inRow(start.getBoundingClientRect()),
                 color: getComputedStyle(icon).color,
                 opacity: getComputedStyle(icon).opacity,
                 afterBox: icon.previousElementSibling?.matches('input.task-list-item-checkbox') ?? false,
@@ -87,6 +103,7 @@ function marks(view: string, pinned = false): Record<string, Mark[]> {
                     ...[...card.querySelectorAll(':scope > .task-card__content > ul > li > .task-card__overdue-icon, :scope > .task-card__content > ul > li > p > .task-card__overdue-icon')].map(i => read(i, 'name')),
                 ],
                 timeShows: !!time && time.getClientRects().length > 0,
+                fields: time ? [...time.querySelectorAll('.task-card__time-seg')].map(s => ({ text: s.textContent, cut: s.scrollWidth > s.clientWidth + 0.5 })) : [],
                 timeOpacity: time && start ? [getComputedStyle(time).opacity, getComputedStyle(start).opacity] : null,
             });
         }
@@ -113,15 +130,24 @@ function shown(card: Mark) {
     return showing[0];
 }
 
-/** A list of the test's tasks, showing `fields` at its top right. */
-function list(id: string, fields: string[]) {
+const TAGGED = { logic: 'and', filters: [{ property: 'tag', operator: 'includes', value: [TAG] }] };
+
+/** A list of the test's tasks, showing `fields` at its top right, joined by `separator`. */
+function list(id: string, fields: string[], separator = '') {
     return {
         id,
         name: id,
-        filterState: { logic: 'and', filters: [{ property: 'tag', operator: 'includes', value: [TAG] }] },
+        filterState: TAGGED,
         applyViewFilter: false,
-        ...(fields.length > 0 && { topRight: { fields, separator: '' } }),
+        ...(fields.length > 0 && { topRight: { fields, separator } }),
     };
+}
+
+/** Each overdue card of `r` shows one mark; how many there are. */
+function eachOverdueShowsOne(r: Record<string, Mark[]>): number {
+    const overdue = Object.values(r).flat().filter(card => card.overdue !== null);
+    for (const card of overdue) shown(card);
+    return overdue.length;
 }
 
 beforeAll(async () => {
@@ -200,5 +226,48 @@ describe('pinned lists', () => {
         expect(shown(status)).toMatchObject({ at: 'name', afterBox: true });
         // A task with no time has its mark before its name in every list.
         for (const card of r['od-allday']) expect(shown(card).at).toBe('name');
+    });
+});
+
+describe('a pinned list with fields before the times', () => {
+    beforeAll(() => {
+        openView('od-pf', 'timeline-view', {
+            date: DAY,
+            showSidebar: true,
+            sidebar: [list('od-tags-times', ['tags', 'times'], ' ')],
+        });
+    });
+
+    it('shows the mark and the start time on the line, the fields giving way to them where the card is too narrow for all', () => {
+        const wide = marks('od-pf', true)['od-tall'][0];
+        expect(shown(wide)).toMatchObject({ at: 'time', startShows: true });
+        expect(wide.fields).toEqual([{ text: `#${TAG}`, cut: false }]);
+
+        // The tag is wider than what is left of the line beside the mark and the start time.
+        const narrow = marks('od-pf', true, 120)['od-tall'][0];
+        expect(shown(narrow)).toMatchObject({ at: 'time', startShows: true });
+        expect(narrow.fields).toEqual([{ text: `#${TAG}`, cut: true }]);
+    });
+
+    it('keeps the mark where the line is too narrow for the start time too', () => {
+        const card = marks('od-pf', true, 50)['od-tall'][0];
+        expect(shown(card)).toMatchObject({ at: 'time', startShows: false });
+    });
+});
+
+describe('every view', () => {
+    it.each([
+        ['Calendar', 'calendar-view', { date: DAY, showSidebar: false }],
+        ['Schedule', 'schedule-view', { date: DAY }],
+        ['Kanban, naming its values at the top right', 'kanban-view', {
+            filterState: TAGGED,
+            showSidebar: false,
+            board: { field: { kind: 'status' }, columns: [{ value: ' ' }, { value: 'x' }], other: {}, showValueName: true },
+        }],
+    ])('shows one mark on each overdue card: %s', (_, type, state) => {
+        openView('od-every', type, state);
+        const r = marks('od-every');
+        // The six tasks are overdue, the done parent by its child.
+        expect(eachOverdueShowsOne(r)).toBeGreaterThanOrEqual(5);
     });
 });

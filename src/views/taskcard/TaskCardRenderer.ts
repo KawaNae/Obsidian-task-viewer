@@ -162,7 +162,9 @@ import { t } from '../../i18n';
  * The box is one line high and wraps between units (`_task-card.css`): a unit
  * after the first that does not fit on the line goes whole to the next, out
  * of sight, with what follows it. So the end shows whenever it fits, and
- * never cut.
+ * never cut. The first stays: where it does not fit either, the text of
+ * its other fields (`seg`) gives way to the start time and `beforeStart`,
+ * so the overdue mark shows whatever fields come before the times.
  */
 export function renderTopRight(container: HTMLElement, pieces: readonly TopRightPiece[], beforeStart?: HTMLElement): void {
     if (pieces.length === 0) return;
