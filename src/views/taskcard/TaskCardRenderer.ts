@@ -514,8 +514,8 @@ export class TaskCardRenderer extends Component {
      * overdue. `data-overdue-cause` says where the overdue comes from:
      * `child` when the task's line is `partial` (`taskCompletion`), its own
      * status complete and a task not done below it what keeps it open,
-     * `self` otherwise. The stylesheet colours the card's overdue mark
-     * (`placeOverdueMark`) by the level.
+     * `self` otherwise. The stylesheet draws the card's stripes by the
+     * level: crossed past the due, slanted one way past the end.
      */
     private applyOverdueAttributes(
         container: HTMLElement,

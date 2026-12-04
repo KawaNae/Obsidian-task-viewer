@@ -403,12 +403,13 @@
 }
 
 /* --- Overdue stripes ---
-   An overdue card draws slanted stripes in the task's colour from right of
-   its accent bar to its checkbox's right edge, behind the checkbox, whatever
-   its level: in a row of cards laid over one another, the left of a card
-   behind is what shows of it, and its icon may be covered. The box is in
-   `__shape` (`task-card__overdue-stripes`), so the shape's sawtooth cuts it
-   and the selection frame lies over it.
+   An overdue card draws stripes in the task's colour from right of its
+   accent bar to its checkbox's right edge, behind the checkbox: in a row of
+   cards laid over one another, the left of a card behind is what shows of
+   it, and its icon may be covered. Past the end they slant one way; past
+   the due they cross, the same stripes laid both ways, so the level shows
+   there too. The box is in `__shape` (`task-card__overdue-stripes`), so the
+   shape's sawtooth cuts it and the selection frame lies over it.
 
    Both ends are read from the card: the bar's start and width, and the
    checkbox's right edge, which is where the content starts, the list's
@@ -428,9 +429,17 @@
     bottom: 0;
     left: calc(var(--task-card-accent-start) + var(--task-card-accent-width) + var(--task-card-overdue-stripe-inset));
     right: calc(100% - var(--task-card-inline-start) - var(--task-card-list-indent) + var(--checkbox-size) / 2);
-    background-image: repeating-linear-gradient(-45deg,
-            var(--file-accent, var(--tv-accent)) 0 var(--task-card-overdue-stripe-line),
-            transparent var(--task-card-overdue-stripe-line) calc(var(--task-card-overdue-stripe-line) + var(--task-card-overdue-stripe-gap)));
+    /* One stripe and the room after it, across the slant. */
+    --task-card-overdue-stripe:
+        var(--file-accent, var(--tv-accent)) 0 var(--task-card-overdue-stripe-line),
+        transparent var(--task-card-overdue-stripe-line) calc(var(--task-card-overdue-stripe-line) + var(--task-card-overdue-stripe-gap));
+    background-image: repeating-linear-gradient(-45deg, var(--task-card-overdue-stripe));
+}
+
+.task-card[data-overdue='past-due'] > .task-card__shape > .task-card__overdue-stripes {
+    background-image:
+        repeating-linear-gradient(-45deg, var(--task-card-overdue-stripe)),
+        repeating-linear-gradient(45deg, var(--task-card-overdue-stripe));
 }
 
 /* The checkbox of the card's own line keeps the stripes out: what it leaves
