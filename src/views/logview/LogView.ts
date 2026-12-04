@@ -1,4 +1,5 @@
-import { ItemView, Notice, type WorkspaceLeaf, setIcon } from "obsidian";
+import { ItemView, type WorkspaceLeaf, setIcon } from "obsidian";
+import { copyText } from "../../utils/Clipboard";
 import {
     type LogLevel,
     type LogEntry,
@@ -122,10 +123,7 @@ export class LogView extends ItemView {
         const text = entries
             .map((e) => `${formatTimestamp(e.timestamp)} [${e.level.toUpperCase()}] ${e.message}`)
             .join("\n");
-        navigator.clipboard.writeText(text).then(
-            () => new Notice(t('notice.logCopied')),
-            () => new Notice(t('notice.logCopyFailed')),
-        );
+        copyText(text, { copied: t('notice.logCopied'), failed: t('notice.logCopyFailed') });
     }
 
     private matchesFilter(entry: LogEntry): boolean {

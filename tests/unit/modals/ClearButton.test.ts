@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { t } from '../../../src/i18n';
-import { ClearButton, createClearableInput } from '../../../src/modals/form/ClearButton';
+import { ClearButton } from '../../../src/modals/form/ClearButton';
+import { createClearableInput } from '../../../src/modals/form/ClearableInput';
 import { FakeEl, asEl, focused } from '../helpers/fakeDom';
 import { FocusDoc, asEl as asFocusEl } from '../helpers/focusDom';
 import { holdPresses, ownCommit } from '../../../src/views/sharedUI/PressCommit';

@@ -79,7 +79,7 @@ function setUp(initial: DestinationAsk = { note: { text: '', picked: null }, hea
         answered: (answer) => { told.push(answer); },
     };
     const menus = menuSpy();
-    const pane = new PlacePane(app, asEl(el), { initial, host, menus: menus.presenter as never, ...opts });
+    const pane = new PlacePane(app, asEl(el), menus.presenter as never, { initial, host, ...opts });
     const placeholder = (text: string) => withAttr(el, 'placeholder', text)!;
     return {
         el, pane, told, asked,
@@ -529,10 +529,9 @@ describe('the vault\'s changes as the place fields listen to them', () => {
         const refs: unknown[] = [];
         const offs: unknown[] = [];
         const changes = { on: () => { const ref = {}; refs.push(ref); return ref; }, offref: (ref: unknown) => { offs.push(ref); } };
-        const pane = new PlacePane({ ...(app as object), vault: changes } as never, asEl(new FakeEl('tv-tabs__pane')), {
+        const pane = new PlacePane({ ...(app as object), vault: changes } as never, asEl(new FakeEl('tv-tabs__pane')), menuSpy().presenter as never, {
             initial: { note: { text: 'Plan', picked: null }, heading: '' },
             host: { read: async (ask) => vault(ask), reading: () => { }, answered: () => { } },
-            menus: menuSpy().presenter as never,
         });
         expect(refs).toHaveLength(4);
         expect(offs).toEqual([]);

@@ -124,8 +124,8 @@ vi.mock('../../../src/modals/place/PlacePane', async (importOriginal) => {
             setEnabled = vi.fn();
             refresh = vi.fn();
             dispose = vi.fn();
-            constructor(app: never, readonly el: { createEl(tag: string): unknown }, readonly opts: { initial: unknown; host: unknown; says?: string }) {
-                if (opts.says === 'host') return new PlacePane(app, el as never, opts as never) as never;
+            constructor(app: never, readonly el: { createEl(tag: string): unknown }, menus: never, readonly opts: { initial: unknown; host: unknown; says?: string }) {
+                if (opts.says === 'host') return new PlacePane(app, el as never, menus, opts as never) as never;
                 this.input = el.createEl('input');
                 panes.push(this);
             }

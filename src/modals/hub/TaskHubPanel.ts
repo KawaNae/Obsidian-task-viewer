@@ -262,7 +262,7 @@ export class TaskHubPanel {
         const source = hubSource(app, () => host.seat());
         const { host, fields } = draftHostOf(app, place, seed, { ...deps, settings: () => deps.plugin.settings, source: source.link }, opening);
         const makePlace: PlaceMaker = fields
-            ? (parent) => new PlacePane(app, parent, { ...fields, menus: deps.plugin.menuPresenter })
+            ? (parent) => new PlacePane(app, parent, deps.plugin.menuPresenter, fields)
             : (parent) => new PlaceShown(parent, () => host.shown(), deps.plugin.menuPresenter, { why: t('modal.newTask.childFixed'), said: true });
         const options: TaskHubPanelOptions = { focusField: place === null ? 'place' : 'name' };
         return new TaskHubPanel(app, host, deps, options, {
@@ -515,7 +515,7 @@ export function draftHostOf(
     seed: DraftSeed,
     deps: DraftPlaceDeps & { settings: () => TaskViewerSettings; source?: RowSourceLink },
     opening: DraftOpening = {},
-): { host: DraftHost; fields: Omit<PlacePaneOptions, 'menus'> | null } {
+): { host: DraftHost; fields: PlacePaneOptions | null } {
     const newFolder = () => NoteName.defaultFolder(app, '');
     const opened = place ?? undefined;
     const seedFor = (path: string) => deps.places.seedAt(path, opened);
