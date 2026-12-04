@@ -259,6 +259,14 @@ describe('getOverdueLevel', () => {
         expect(level(makeDisplayTask({ statusChar: ' ' }))).toBe('none');
     });
 
+    it('does not walk the tasks below one its dates already say is not late', () => {
+        vi.mocked(mockReadService.getDisplayTask).mockClear();
+        const children = { childEntries: [{ kind: 'task' as const, taskId: 'child-1', bodyLine: 1 }] };
+        expect(level(makeDisplayTask({ statusChar: 'x', ...children }))).toBe('none');
+        expect(level(makeDisplayTask({ statusChar: 'x', due: '2026-07-14', ...children }))).toBe('none');
+        expect(mockReadService.getDisplayTask).not.toHaveBeenCalled();
+    });
+
     it('child incomplete makes parent not completed → overdue possible', () => {
         const childTask = makeDisplayTask({ id: 'child-1', statusChar: ' ' });
         vi.mocked(mockReadService.getDisplayTask).mockReturnValue(childTask);
