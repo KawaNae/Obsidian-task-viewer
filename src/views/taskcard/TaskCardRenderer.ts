@@ -522,7 +522,7 @@ export class TaskCardRenderer extends Component {
      *
      * `data-overdue` carries the level and is absent when the card is not
      * overdue. `data-overdue-cause` says where the overdue comes from:
-     * `child` when the task's own status is complete and an unchecked child
+     * `child` when the task's own status is complete and a task not done below it
      * is what keeps it open, `self` otherwise. The stylesheet colours the
      * card's overdue mark (`placeOverdueMark`) by the level.
      */
@@ -545,7 +545,7 @@ export class TaskCardRenderer extends Component {
     /**
      * Put the card's overdue mark, the icon of its level (`overdueIconName`),
      * before the name: right after the parent's checkbox (`prependToLine`).
-     * Whether the task's own status or a child not done keeps it open, the
+     * Whether the task's own status or a task not done below it keeps it open, the
      * mark is the same and in the same place.
      *
      * A card that has the mark before its start time (`renderTopRight`)
