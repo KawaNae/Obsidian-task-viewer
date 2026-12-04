@@ -34,6 +34,7 @@ import { PixelScrollRestorer } from '../sharedUI/PixelScrollRestorer';
 import { drawDateGridLane } from '../sharedUI/DateGridLane';
 import { bindDaySpace } from '../sharedUI/DaySpace';
 import { TaskViewerView } from '../base/TaskViewerView';
+import { effectiveSetting } from '../base/ViewSettings';
 import { viewedDay } from '../base/ViewedDay';
 
 
@@ -410,7 +411,8 @@ export class CalendarView extends TaskViewerView<CalendarConfig, CalendarTransie
         return labels;
     }
 
+    /** Whether the week-number column is drawn: the view's own, or the setting. */
     private shouldShowWeekNumbers(): boolean {
-        return this.plugin.settings.calendarShowWeekNumbers;
+        return effectiveSetting(this.state, this.plugin.settings, 'calendarShowWeekNumbers');
     }
 }

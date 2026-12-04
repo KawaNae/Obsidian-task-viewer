@@ -21,6 +21,7 @@ import { hasConditions } from '../../services/filter/FilterTypes';
 import { MiniCalendarToolbar } from './MiniCalendarToolbar';
 import { hostWindow } from '../../utils/HostWindow';
 import { TaskViewerView } from '../base/TaskViewerView';
+import { effectiveSetting } from '../base/ViewSettings';
 
 
 interface IndicatorState {
@@ -263,8 +264,9 @@ export class MiniCalendarView extends TaskViewerView<MiniCalendarConfig, MiniCal
         return labels;
     }
 
+    /** Whether the week-number column is drawn: the view's own, or the setting. */
     private shouldShowWeekNumbers(): boolean {
-        return this.plugin.settings.calendarShowWeekNumbers;
+        return effectiveSetting(this.state, this.plugin.settings, 'calendarShowWeekNumbers');
     }
 
     /**

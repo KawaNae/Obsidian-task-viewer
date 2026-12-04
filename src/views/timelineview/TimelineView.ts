@@ -33,8 +33,9 @@ import { TaskViewHoverParent } from '../taskcard/TaskViewHoverParent';
 import { HostFrameScheduler, hostWindow } from '../../utils/HostWindow';
 import type { CardReconciler } from '../sharedUI/CardReconciler';
 import { TaskViewerView } from '../base/TaskViewerView';
+import { effectiveSetting } from '../base/ViewSettings';
 import {
-    TimelineCodec, daysToShowOf, effectiveOverlapMode, effectiveZoom,
+    TimelineCodec, daysToShowOf, effectiveZoom,
     type TimelineConfig, type TimelineTransient,
 } from './TimelineSchema';
 import { measureLegibleCardPx } from './LegibleCardWidth';
@@ -127,8 +128,8 @@ export class TimelineView extends TaskViewerView<TimelineConfig, TimelineTransie
         this.operations = plugin.getOperations();
         this.days = new TimelineDays({
             today: () => this.visualToday(),
-            pastDaysToShow: () => this.plugin.settings.pastDaysToShow,
-            pullsToOverdue: () => this.plugin.settings.startFromOldestOverdue,
+            pastDaysToShow: () => effectiveSetting(this.state, this.plugin.settings, 'pastDaysToShow'),
+            pullsToOverdue: () => effectiveSetting(this.state, this.plugin.settings, 'startFromOldestOverdue'),
             oldestOverdue: () => this.findOldestOverdueDate(),
         });
         const cards = createCardRendering({
@@ -154,8 +155,11 @@ export class TimelineView extends TaskViewerView<TimelineConfig, TimelineTransie
         this.addChild(this.taskRenderer);
 
         this.store.subscribe((patch, prev) => {
-            // A new day looked at, or following again: the pull is read anew.
-            if ('date' in patch && patch.date !== prev.date) this.days.settle(this.state.date);
+            // A new day looked at, or following again, or the view's own
+            // "start from the oldest overdue task" changed: the pull is read
+            // anew, as a save of the settings reads it.
+            const changed = (key: 'date' | 'startFromOldestOverdue') => key in patch && patch[key] !== prev[key];
+            if (changed('date') || changed('startFromOldestOverdue')) this.days.settle(this.state.date);
         });
 
         this.linkInteractionManager = new TaskLinkInteractionManager(this.app, () => this.plugin.settings);
@@ -226,7 +230,7 @@ export class TimelineView extends TaskViewerView<TimelineConfig, TimelineTransie
             this.plugin,
             this.taskRenderer,
             () => this.zoom(),
-            () => effectiveOverlapMode(this.state, this.plugin.settings),
+            () => effectiveSetting(this.state, this.plugin.settings, 'overlapMode'),
             (col) => measureLegibleCardPx(col, this.plugin.settings),
         );
         this.dateHeaderRenderer = new DateHeaderRenderer({
