@@ -124,7 +124,7 @@ export class ChildSectionRenderer {
         const late = renderCardMarkdown(this.app, fullText, contentContainer, filePath, component);
 
         // Parent checkbox occupies the first task-list-item, so child mapping starts at offset=1.
-        this.insertChildNotations(contentContainer, items, nameAt, inert, parentStartDate, 1);
+        this.decorateChildLines(contentContainer, items, nameAt, inert, parentStartDate, 1);
         if (!inert) this.checkboxWiring.wireChildCheckboxesWithOffset(contentContainer, items, settings, 1, nameAt);
         return late;
     }
@@ -140,12 +140,18 @@ export class ChildSectionRenderer {
     ): LateContent {
         const markdown = items.map((item) => item.markdown).join('\n');
         const late = renderCardMarkdown(this.app, markdown, container, filePath, component);
-        this.insertChildNotations(container, items, nameAt, inert, parentStartDate, 0);
+        this.decorateChildLines(container, items, nameAt, inert, parentStartDate, 0);
         this.markPropertyLines(container, items);
         return late;
     }
 
-    private insertChildNotations(
+    /**
+     * Lay on each drawn child task's line what is not in its markdown: its
+     * completion (`data-completion`, `ChildRenderItem.completion`), and its
+     * ⋯ button or its notation. The task lines are matched to the items in
+     * order, after the first `checkboxOffset` lines of the container.
+     */
+    private decorateChildLines(
         container: HTMLElement,
         items: ChildRenderItem[],
         nameAt: (index: number) => string | undefined,
@@ -164,6 +170,8 @@ export class ChildSectionRenderer {
             checkboxIndex++;
 
             if (domIndex >= taskListItems.length) continue;
+            const line = taskListItems[domIndex] as HTMLElement;
+            if (item.completion) line.dataset.completion = item.completion;
 
             const handler = item.handler;
             const isTask = handler && handler.type === 'task';
@@ -183,7 +191,7 @@ export class ChildSectionRenderer {
                 continue;
             }
 
-            appendToLine(taskListItems[domIndex] as HTMLElement, el);
+            appendToLine(line, el);
         }
     }
 

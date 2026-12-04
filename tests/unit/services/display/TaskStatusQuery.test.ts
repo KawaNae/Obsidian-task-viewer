@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { NO_TASK_LOOKUP, toDisplayTask } from '../../../../src/services/display/DisplayTaskConverter';
-import { isTaskCompleted, getOverdueLevel, exceedsDue } from '../../../../src/services/display/TaskStatusQuery';
+import { isTaskCompleted, getOverdueLevel, exceedsDue, taskCompletion } from '../../../../src/services/display/TaskStatusQuery';
 import { cardOverdueLevel } from '../../../../src/views/taskcard/TaskCardRenderer';
 import type { DisplayTask, Task, StatusDefinition } from '../../../../src/types';
 import { DEFAULT_STATUS_DEFINITIONS } from '../../../../src/types';
@@ -131,6 +131,45 @@ describe('isTaskCompleted', () => {
             ],
         });
         expect(isTaskCompleted(dt, defs, mockReadService)).toBe(true);
+    });
+});
+
+describe('taskCompletion', () => {
+    function lookupOf(...tasks: DisplayTask[]) {
+        vi.mocked(mockReadService.getDisplayTask).mockImplementation((id: string) => tasks.find(t => t.id === id));
+    }
+
+    it('is open when the own status is not complete, whatever is below', () => {
+        const child = makeDisplayTask({ id: 'child-1', statusChar: 'x' });
+        lookupOf(child);
+        const dt = makeDisplayTask({ statusChar: '/', childEntries: [{ kind: 'task', taskId: 'child-1', bodyLine: 1 }] });
+        expect(taskCompletion(dt, defs, mockReadService)).toBe('open');
+    });
+
+    it('is done when it and every task below are done', () => {
+        const child = makeDisplayTask({ id: 'child-1', statusChar: 'x' });
+        lookupOf(child);
+        const dt = makeDisplayTask({ statusChar: 'x', childEntries: [{ kind: 'task', taskId: 'child-1', bodyLine: 1 }] });
+        expect(taskCompletion(dt, defs, mockReadService)).toBe('done');
+    });
+
+    it('is partial for a done line with a task not done below it, however deep', () => {
+        const grand = makeDisplayTask({ id: 'grand-1', statusChar: ' ' });
+        const child = makeDisplayTask({ id: 'child-1', statusChar: 'x', childEntries: [{ kind: 'task', taskId: 'grand-1', bodyLine: 2 }] });
+        lookupOf(child, grand);
+        const dt = makeDisplayTask({ statusChar: 'x', childEntries: [{ kind: 'task', taskId: 'child-1', bodyLine: 1 }] });
+        expect(taskCompletion(dt, defs, mockReadService)).toBe('partial');
+        expect(taskCompletion(child, defs, mockReadService)).toBe('partial');
+        expect(taskCompletion(grand, defs, mockReadService)).toBe('open');
+    });
+
+    it('is partial for any status that counts as complete, not x alone', () => {
+        const child = makeDisplayTask({ id: 'child-1', statusChar: ' ' });
+        lookupOf(child);
+        for (const statusChar of ['-', '!']) {
+            const dt = makeDisplayTask({ statusChar, childEntries: [{ kind: 'task', taskId: 'child-1', bodyLine: 1 }] });
+            expect(taskCompletion(dt, defs, mockReadService)).toBe('partial');
+        }
     });
 });
 

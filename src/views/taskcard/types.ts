@@ -1,10 +1,17 @@
 import type { HoverParent } from 'obsidian';
+import type { TaskCompletion } from '../../services/display/TaskStatusQuery';
 
 export interface ChildRenderItem {
     markdown: string;
     notation: string | null;
     isCheckbox: boolean;
     handler: CheckboxHandler | null;
+    /**
+     * Of a task's line, whether it is done (`taskCompletion`), which the
+     * drawn line carries as `data-completion` for the stylesheet. Absent
+     * for a plain line.
+     */
+    completion?: TaskCompletion;
     /** Set when line is a key-value property (e.g. "- 金額: 2000") */
     propertyKey?: string;
 }
