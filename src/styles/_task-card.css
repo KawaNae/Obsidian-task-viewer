@@ -323,9 +323,8 @@
    the second line, which the box cuts away, with what follows it. So the end
    (`>11:00`) shows whenever it fits and is never cut, in every view and at
    whatever width, with no threshold to keep. The first unit (`10:00`) stays
-   on the line: when even it does not fit, its fields' text gives way first
-   (`.task-card__time-seg` below), and what is still too wide starts at the
-   left (`safe`) and is cut at the right. */
+   on the line: when even it does not fit, it starts at the left (`safe`) and
+   is cut at the right. */
 .task-card__time {
     --task-card-time-line: 1.3;
     position: absolute;
@@ -347,29 +346,8 @@
 }
 
 .task-card__time-unit {
-    display: flex;
-    align-items: baseline;
-    white-space: pre;
-}
-
-/* In a unit, the times keep their width, and the text of the other fields
-   (tags, status, a date) gives way to them, cut with an ellipsis: a saved
-   list that shows its fields before the times keeps the start time on the
-   line, which the fields alone would fill. A unit gives way only as far as
-   that text can, so a unit of the times alone keeps its width. */
-.task-card__time-unit > * {
     flex-shrink: 0;
-}
-
-.task-card__time-unit:has(> .task-card__time-seg) {
-    min-width: 0;
-}
-
-.task-card__time-unit > .task-card__time-seg {
-    flex-shrink: 1;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    white-space: pre;
 }
 
 /* --- Overdue mark ---
