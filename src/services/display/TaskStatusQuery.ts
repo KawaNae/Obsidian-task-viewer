@@ -43,6 +43,24 @@ function isDoneBelow(
 }
 
 /**
+ * How a task's line reads, of whether it is done (`isTaskCompleted`):
+ * `done` when it counts as complete, `open` when its own status is not
+ * complete, and `partial` when its own status is complete but a task below
+ * it is not, which keeps it open.
+ */
+export type TaskCompletion = 'open' | 'done' | 'partial';
+
+/** The completion of `task`'s line (`TaskCompletion`). */
+export function taskCompletion(
+    task: DisplayTask,
+    defs: StatusDefinition[],
+    readService: Pick<TaskReadService, 'getDisplayTask'>,
+): TaskCompletion {
+    if (!isCompleteStatusChar(task.statusChar || ' ', defs)) return 'open';
+    return isTaskCompleted(task, defs, readService) ? 'done' : 'partial';
+}
+
+/**
  * Whether an unfinished task is late at `now`: past its due (`dueMs ≤ now`),
  * else past the end of its span (`span.endMs ≤ now`). A segment of a split
  * task holds the span of its line, so it is judged as the whole task.

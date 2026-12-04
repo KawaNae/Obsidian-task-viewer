@@ -53,19 +53,21 @@ function makeOptions(overrides: Record<string, any> = {}) {
 }
 
 function makeReadService(childTasks: Record<string, Partial<Task>> = {}): TaskReadService {
+    const rowOf = (id: string) => {
+        const t = childTasks[id];
+        if (!t) return undefined;
+        return { id, statusChar: ' ', content: 'child', childEntries: [], ...t } as Task;
+    };
     return {
-        getTask: vi.fn((id: string) => {
-            const t = childTasks[id];
-            if (!t) return undefined;
-            return { id, statusChar: ' ', content: 'child', childEntries: [], ...t } as Task;
-        }),
+        getTask: vi.fn(rowOf),
+        getDisplayTask: rowOf,
         getChildEntries: (task: Task) => (task as DisplayTask).childEntries ?? [],
     } as any;
 }
 
 /** What the card shows of the children of `task`, as the renderer builds it. */
 function shown(task: DisplayTask, rs: TaskReadService): ChildRenderItem[] {
-    return new ChildItemBuilder().buildChildItems(task, rs as never);
+    return new ChildItemBuilder().buildChildItems(task, rs as never, makeSettings().statusDefinitions);
 }
 
 describe('computeContentSignature', () => {
@@ -268,6 +270,21 @@ describe('computeContentSignature', () => {
 
         expect(computeContentSignature(task, settings, options, '', 'none', false, false, shown(task, grand('g'))))
             .not.toBe(computeContentSignature(task, settings, options, '', 'none', false, false, shown(task, grand('h'))));
+    });
+
+    it('孫の完了で子の行が途中から完了に変わると sig が変わる', () => {
+        const settings = makeSettings();
+        const options = makeOptions();
+        const task = makeDisplayTask({ statusChar: 'x', childEntries: [{ kind: 'task', taskId: 'child-1', bodyLine: 1 }] });
+        const grand = (statusChar: string) => makeReadService({
+            'child-1': { statusChar: 'x', childEntries: [{ kind: 'task', taskId: 'grand-1', bodyLine: 2 }] } as Partial<DisplayTask>,
+            'grand-1': { statusChar },
+        });
+
+        expect(shown(task, grand(' '))[0].completion).toBe('partial');
+        expect(shown(task, grand('x'))[0].completion).toBe('done');
+        expect(computeContentSignature(task, settings, options, '', 'none', false, false, shown(task, grand(' '))))
+            .not.toBe(computeContentSignature(task, settings, options, '', 'none', false, false, shown(task, grand('x'))));
     });
 
     it('子の日付の表記の変更で sig が変わる', () => {

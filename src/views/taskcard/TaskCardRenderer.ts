@@ -1,6 +1,6 @@
 import { type App, Component, setIcon } from 'obsidian';
 import { type Task, type DisplayTask, type TaskViewerSettings, type DoubleTapAction, isCompleteStatusChar, type StatusDefinition, type TopRightConfig } from '../../types';
-import { exceedsDue, getOverdueLevel, type OverdueLevel } from '../../services/display/TaskStatusQuery';
+import { exceedsDue, getOverdueLevel, taskCompletion, type OverdueLevel, type TaskCompletion } from '../../services/display/TaskStatusQuery';
 import { composeTopRight, topRightText, TIME_TOP_RIGHT, type TopRightPiece } from './TopRightFieldResolver';
 
 /**
@@ -205,7 +205,9 @@ export function topRightUnits(pieces: readonly TopRightPiece[]): TopRightPiece[]
  * (`CardHold`), so a card kept across a reading acts on the task it shows.
  *
  * @param children the card's child items, as `ChildItemBuilder` builds them
- *   (the drawn lines of the children and their children, with their notation)
+ *   (the drawn lines of the children and their children, with their notation
+ *   and whether each is done). Whether the parent's line is done is read from
+ *   its status and its children's (`taskCompletion`), so it is in them.
  */
 export function computeContentSignature(
     task: DisplayTask,
@@ -223,6 +225,7 @@ export function computeContentSignature(
         item.markdown,
         item.notation ?? '',
         item.propertyKey ?? '',
+        item.completion ?? '',
     ]);
 
     // JSON.stringify: field values are escaped, so no separator can collide
@@ -381,7 +384,7 @@ export class TaskCardRenderer extends Component {
         // What the card shows of its children, and the names behind them. A
         // compact card shows only their count, which the items still decide.
         const children = task.childEntries.length > 0
-            ? this.childItemBuilder.buildChildItems(task, rows)
+            ? this.childItemBuilder.buildChildItems(task, rows, settings.statusDefinitions)
             : [];
         // Every draw puts the task it draws in the hold, whether or not the
         // card is drawn anew: a kept card acts on the task it shows.
@@ -412,7 +415,8 @@ export class TaskCardRenderer extends Component {
             return;
         }
         container.dataset.contentSig = sig;
-        this.applyOverdueAttributes(container, task, settings, overdueLevel);
+        const completion = taskCompletion(task, settings.statusDefinitions, rows);
+        this.applyOverdueAttributes(container, completion, overdueLevel);
 
         const ownedSelector = RENDERER_OWNED_CHILD_CLASSES
             .map(c => `:scope > .${c}`).join(', ');
@@ -484,6 +488,9 @@ export class TaskCardRenderer extends Component {
             late = renderCardMarkdown(this.app, parentMarkdown, contentContainer, task.file, cardComp);
         }
 
+        // The parent's line carries whether it is done, as each child's does
+        // (`ChildRenderItem.completion`): the stylesheet draws a partial line as an open one.
+        contentContainer.querySelector<HTMLElement>(PARENT_ITEM)?.setAttribute('data-completion', completion);
         if (iconName !== null) this.placeOverdueMark(contentContainer, iconName, markAtTime);
         this.appendFileLink(contentContainer, task);
         this.bindInternalLinks(contentContainer, task.file, enableLinks, onNavigate);
@@ -522,14 +529,14 @@ export class TaskCardRenderer extends Component {
      *
      * `data-overdue` carries the level and is absent when the card is not
      * overdue. `data-overdue-cause` says where the overdue comes from:
-     * `child` when the task's own status is complete and a task not done below it
-     * is what keeps it open, `self` otherwise. The stylesheet colours the
-     * card's overdue mark (`placeOverdueMark`) by the level.
+     * `child` when the task's line is `partial` (`taskCompletion`), its own
+     * status complete and a task not done below it what keeps it open,
+     * `self` otherwise. The stylesheet colours the card's overdue mark
+     * (`placeOverdueMark`) by the level.
      */
     private applyOverdueAttributes(
         container: HTMLElement,
-        task: DisplayTask,
-        settings: TaskViewerSettings,
+        completion: TaskCompletion,
         level: OverdueLevel,
     ): void {
         if (level === 'none') {
@@ -538,8 +545,7 @@ export class TaskCardRenderer extends Component {
             return;
         }
         container.dataset.overdue = level;
-        container.dataset.overdueCause =
-            isCompleteStatusChar(task.statusChar, settings.statusDefinitions) ? 'child' : 'self';
+        container.dataset.overdueCause = completion === 'partial' ? 'child' : 'self';
     }
 
     /**

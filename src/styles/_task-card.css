@@ -273,6 +273,18 @@
     list-style: none;
 }
 
+/* A line whose own status is done but with a task not done below it
+   (`data-completion='partial'`, `taskCompletion`) counts as open, so it is
+   drawn as an open line: without the strike and the faint colour Obsidian
+   gives a done one (`ul > li.task-list-item[data-task=x]`). A struck line
+   then has only done lines below it, so its strike, which runs into the
+   lines nested in it, never crosses one not done. The checkbox keeps its
+   status's look. */
+.task-card__content ul > li.task-list-item[data-completion='partial'] {
+    text-decoration: none;
+    color: inherit;
+}
+
 .task-card__content a {
     color: var(--file-accent, var(--tv-link));
     text-decoration: none;
