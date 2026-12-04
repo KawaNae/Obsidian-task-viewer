@@ -361,21 +361,14 @@
 }
 
 /* --- Overdue mark ---
-   A lucide icon of the overdue level (`overdueIconName`), in the level's
-   colour: before the start time when the top right shows one, else before
-   the name, right after the checkbox (`placeOverdueMark`). */
-.task-card[data-overdue='past-due'] {
-    --task-card-overdue-color: var(--tv-overdue-due);
-}
-
-.task-card[data-overdue='past-end'] {
-    --task-card-overdue-color: var(--tv-overdue-end);
-}
-
+   A lucide icon of the overdue level (`overdueIconName`): before the start
+   time when the top right shows one, else before the name, right after the
+   checkbox (`placeOverdueMark`). The icon's shape tells the levels apart;
+   its colour is the task's, as the link in the card's text takes it. */
 .task-card__overdue-icon {
     display: inline-block;
     margin-right: 3px;
-    color: var(--task-card-overdue-color);
+    color: var(--file-accent, var(--tv-link));
 }
 
 .task-card__overdue-icon > svg {
