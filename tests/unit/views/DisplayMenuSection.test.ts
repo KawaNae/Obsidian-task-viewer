@@ -9,9 +9,9 @@ import { DEFAULT_SETTINGS, type TaskViewerSettings } from '../../../src/types';
 import { RecordedMenu, SEPARATOR } from '../helpers/recordedMenu';
 
 /**
- * The "Display" part of a view's settings menu: the items that show the
- * plugin's settings or the view's own value of them, and "Reset display to
- * plugin settings", which clears exactly the values those items write.
+ * The display items of a view's settings menu, which show the plugin's
+ * settings or the view's own value of them, and "Reset display to plugin
+ * settings", which clears exactly the values those items write.
  */
 
 const RESTORE = 'Reset display to plugin settings';
@@ -20,48 +20,44 @@ function settingsWith(patch: Partial<TaskViewerSettings> = {}): TaskViewerSettin
     return { ...structuredClone(DEFAULT_SETTINGS), ...patch };
 }
 
-/** The part drawn for `groups` over a view holding `state`. */
+/** The display items `items` and the reset, drawn over a view holding `state`. */
 function draw(
-    groups: readonly (readonly DisplayItem[])[],
+    items: readonly DisplayItem[],
     state: DisplayState & Record<string, unknown> = {},
     settings = settingsWith(),
 ) {
     const store = new ViewStore<DisplayState & Record<string, unknown>>({ ...state });
     const menu = new RecordedMenu();
-    appendDisplaySection(menu.asMenu(), { store, settings }, groups);
+    appendDisplaySection(menu.asMenu(), { store, settings }, items);
     return { menu, store };
 }
 
-describe('the part of each view', () => {
+describe('the display items of each view', () => {
     it('Timeline: the sun and moon, the parts drawn, the days drawn, then the reset', () => {
         expect(draw(TIMELINE_DISPLAY).menu.layout()).toEqual([
-            'Display',
-            'Show sunrise / sunset lines', 'Show moon phase', SEPARATOR,
-            'All-day section', 'Timeline', 'Week row', 'Overlapping cards', SEPARATOR,
-            'Past Days to Show', 'Start from oldest overdue task', SEPARATOR,
+            'Show sunrise / sunset lines', 'Show moon phase',
+            'All-day section', 'Timeline', 'Week row', 'Overlapping cards',
+            'Past Days to Show', 'Start from oldest overdue task',
             RESTORE,
         ]);
     });
 
     it('Schedule: the sun and moon, the week row, then the reset', () => {
         expect(draw(SCHEDULE_DISPLAY).menu.layout()).toEqual([
-            'Display', 'Show sunrise / sunset lines', 'Show moon phase', SEPARATOR, 'Week row', SEPARATOR, RESTORE,
+            'Show sunrise / sunset lines', 'Show moon phase', 'Week row', RESTORE,
         ]);
     });
 
     it.each([
         ['Calendar', CALENDAR_DISPLAY],
         ['Mini Calendar', MINI_CALENDAR_DISPLAY],
-    ])('%s: the moon, the week column, then the reset', (_, groups) => {
-        expect(draw(groups).menu.layout()).toEqual([
-            'Display', 'Show moon phase', SEPARATOR, 'Week column', SEPARATOR, RESTORE,
-        ]);
+    ])('%s: the moon, the week column, then the reset', (_, items) => {
+        expect(draw(items).menu.layout()).toEqual(['Show moon phase', 'Week column', RESTORE]);
     });
 
-    it('heads the part with a label that cannot be pressed, and resets with the rotate icon', () => {
-        const { menu } = draw(SCHEDULE_DISPLAY);
-        expect(menu.items[0].label).toBe(true);
-        expect(menu.items[0].click).toBeUndefined();
+    it('puts no separator among the items and the reset, and resets with the rotate icon', () => {
+        const { menu } = draw(TIMELINE_DISPLAY);
+        expect(menu.layout()).not.toContain(SEPARATOR);
         expect(menu.item(RESTORE).icon).toBe('rotate-ccw');
     });
 });
@@ -141,8 +137,8 @@ describe('Reset display to plugin settings', () => {
         ['Schedule', SCHEDULE_DISPLAY, { showWeekRow: false }, ['astronomyDisplay', 'showWeekRow']],
         ['Calendar', CALENDAR_DISPLAY, { calendarShowWeekNumbers: true }, ['astronomyDisplay', 'calendarShowWeekNumbers']],
         ['Mini Calendar', MINI_CALENDAR_DISPLAY, { calendarShowWeekNumbers: true }, ['astronomyDisplay', 'calendarShowWeekNumbers']],
-    ])("clears %s's own values", (_, groups, state, keys) => {
-        const { menu, store } = draw(groups, state);
+    ])("clears %s's own values", (_, items, state, keys) => {
+        const { menu, store } = draw(items, state);
         menu.click(RESTORE);
         expect(Object.keys(store.get()).sort()).toEqual([...keys].sort());
         for (const key of keys) expect(store.get()).toHaveProperty(key, undefined);

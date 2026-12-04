@@ -11,8 +11,6 @@ export interface RecordedItem {
     icon?: string;
     checked?: boolean;
     disabled?: boolean;
-    /** A heading that cannot be pressed (`setIsLabel`). */
-    label?: boolean;
     click?: () => void;
     submenu?: RecordedMenu;
 }
@@ -90,7 +88,6 @@ export class RecordedMenuItem {
     setIcon(icon: string): this { this.rec.icon = icon; return this; }
     setChecked(checked: boolean): this { this.rec.checked = checked; return this; }
     setDisabled(disabled: boolean): this { this.rec.disabled = disabled; return this; }
-    setIsLabel(label: boolean): this { this.rec.label = label; return this; }
     onClick(cb: () => void): this { this.rec.click = cb; return this; }
     setSubmenu(): RecordedMenu {
         const sub = new RecordedMenu();

@@ -10,10 +10,10 @@ import type { TaskViewHoverParent } from '../taskcard/TaskViewHoverParent';
 import type { ViewToolbarContext } from '../base/TaskViewerView';
 import type { CalendarState } from './CalendarSchema';
 
-/** The "Display" part of Calendar's settings menu: the moon, and the week-number column. */
-export const CALENDAR_DISPLAY: readonly (readonly DisplayItem[])[] = [
-    DisplayItems.astronomy(['moonPhase']),
-    [DisplayItems.toggle('calendarShowWeekNumbers', () => t('viewOptions.weekColumn'))],
+/** The display items of Calendar's settings menu: the moon, and the week-number column. */
+export const CALENDAR_DISPLAY: readonly DisplayItem[] = [
+    ...DisplayItems.astronomy(['moonPhase']),
+    DisplayItems.toggle('calendarShowWeekNumbers', () => t('viewOptions.weekColumn')),
 ];
 
 /** What Calendar does that is not a change of its state, or reads from more than it. */

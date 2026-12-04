@@ -9,10 +9,10 @@ import type { TaskViewHoverParent } from '../taskcard/TaskViewHoverParent';
 import type { ViewToolbarContext } from '../base/TaskViewerView';
 import type { MiniCalendarState } from './MiniCalendarSchema';
 
-/** The "Display" part of MiniCalendar's settings menu: the moon, and the week-number column. */
-export const MINI_CALENDAR_DISPLAY: readonly (readonly DisplayItem[])[] = [
-    DisplayItems.astronomy(['moonPhase']),
-    [DisplayItems.toggle('calendarShowWeekNumbers', () => t('viewOptions.weekColumn'))],
+/** The display items of MiniCalendar's settings menu: the moon, and the week-number column. */
+export const MINI_CALENDAR_DISPLAY: readonly DisplayItem[] = [
+    ...DisplayItems.astronomy(['moonPhase']),
+    DisplayItems.toggle('calendarShowWeekNumbers', () => t('viewOptions.weekColumn')),
 ];
 
 /** What MiniCalendar does that is not a change of its state, or reads from more than it. */

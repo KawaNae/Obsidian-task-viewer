@@ -36,6 +36,14 @@ export type ViewOverrideKey =
     | 'showAllDay' | 'showTimeline' | 'showWeekRow' | 'overlapMode'
     | 'pastDaysToShow' | 'startFromOldestOverdue' | 'calendarShowWeekNumbers';
 
+/** The settings a view can override that are on or off. */
+export type ViewOverrideToggleKey = {
+    [K in ViewOverrideKey]: TaskViewerSettings[K] extends boolean ? K : never
+}[ViewOverrideKey];
+
+/** The settings a view can override that take one of several values. */
+export type ViewOverrideChoiceKey = Exclude<ViewOverrideKey, ViewOverrideToggleKey>;
+
 /** The value a view shows of the setting `key`: its own, or the plugin's. */
 export function effectiveSetting<K extends ViewOverrideKey>(
     state: Readonly<Partial<Pick<TaskViewerSettings, K>>>,

@@ -1,5 +1,5 @@
 /**
- * The "Display" part of a view's settings menu, in the running E2E vault: a
+ * The display items of a view's settings menu, in the running E2E vault: a
  * view holds a value of its own of a display setting of the plugin (the
  * week-number row, the week-number column, the past days to show, the pull
  * to the oldest overdue task), shows it, saves it, and "Reset display to
@@ -83,17 +83,14 @@ function weekNumbers(name: string): { row: boolean; column: number; flagged: boo
 }
 
 describe('Timeline', () => {
-    it('lists its display items under the Display heading, the reset last', () => {
+    it('lists its display items first, the reset right after them, with no heading or separator among them', () => {
         openView('dp-tl', 'timeline-view');
         const titles = menuOf('dp-tl', GEAR);
-        const head = titles.indexOf(tr('viewOptions.display'));
-        expect(head).toBeGreaterThanOrEqual(0);
-        expect(titles.slice(head, head + 15)).toEqual([
-            tr('viewOptions.display'),
-            tr('viewOptions.toggleSunTimes'), tr('viewOptions.toggleMoonPhase'), '---',
-            tr('viewOptions.toggleAllDay'), tr('viewOptions.toggleTimeline'), tr('viewOptions.weekRow'), tr('viewOptions.overlapMode'), '---',
-            tr('settings.views.pastDaysToShow'), tr('settings.views.startFromOldestOverdue'), '---',
-            tr('viewOptions.restoreDisplay'), '---', tr('toolbar.saveView'),
+        expect(titles.slice(0, 12)).toEqual([
+            tr('viewOptions.toggleSunTimes'), tr('viewOptions.toggleMoonPhase'),
+            tr('viewOptions.toggleAllDay'), tr('viewOptions.toggleTimeline'), tr('viewOptions.weekRow'), tr('viewOptions.overlapMode'),
+            tr('settings.views.pastDaysToShow'), tr('settings.views.startFromOldestOverdue'),
+            tr('viewOptions.restoreDisplay'), '---', tr('toolbar.saveView'), tr('toolbar.loadView'),
         ]);
     });
 
