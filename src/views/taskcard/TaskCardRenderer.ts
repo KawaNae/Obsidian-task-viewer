@@ -118,6 +118,14 @@ const RENDERER_OWNED_CHILD_CLASSES = [
 
 const SHAPE_CLASS = 'task-card__shape';
 
+/**
+ * The stripes an overdue card draws left of its name, from its accent bar to
+ * its checkbox's right edge: a box in `__shape`, shown by the stylesheet
+ * only on a card with `data-overdue`, so it is cut with the shape's sawtooth
+ * and lies under its selection frame.
+ */
+const OVERDUE_STRIPES_CLASS = 'task-card__overdue-stripes';
+
 /** The link to the task's note at the end of the parent's line, with its separator (`appendFileLink`). */
 const FILE_LINK_CLASS = 'task-card__file-link';
 
@@ -439,10 +447,12 @@ export class TaskCardRenderer extends Component {
         container.querySelectorAll(ownedSelector).forEach(el => el.remove());
 
         // `__shape` is renderer-owned but persistent (not torn down between
-        // renders) — purely decorative, no per-render state to refresh.
-        // Ensure exactly one exists at the head of the card.
+        // renders) — purely decorative, no per-render state to refresh: what
+        // it shows follows the card's attributes (the overdue stripes,
+        // `data-overdue`). Ensure exactly one exists at the head of the card.
         if (!container.querySelector(`:scope > .${SHAPE_CLASS}`)) {
             const shape = container.createDiv(SHAPE_CLASS);
+            shape.createDiv(OVERDUE_STRIPES_CLASS);
             container.insertBefore(shape, container.firstChild);
         }
 

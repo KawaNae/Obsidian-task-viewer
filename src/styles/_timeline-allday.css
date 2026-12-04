@@ -141,7 +141,7 @@
 }
 
 .timeline-view .allday-section .task-card--split-continues-before {
-    padding-left: calc(8px + var(--task-card-split-zig));
+    --task-card-inline-start: calc(8px + var(--task-card-split-zig));
 }
 
 .timeline-view .allday-section .task-card--split-continues-before .task-card__shape {
@@ -158,12 +158,12 @@
         0 0 / 100% calc(2 * var(--task-card-split-zig)) repeat-y;
 }
 
-.timeline-view .allday-section .task-card--split-continues-before .task-card__shape::before {
-    left: var(--task-card-split-zig);
+.timeline-view .allday-section .task-card--split-continues-before {
+    --task-card-accent-start: var(--task-card-split-zig);
 }
 
 .timeline-view .allday-section .task-card--split-continues-before.task-card--split-continues-after {
-    padding-left: calc(8px + var(--task-card-split-zig));
+    --task-card-inline-start: calc(8px + var(--task-card-split-zig));
     padding-right: calc(2px + var(--task-card-split-zig));
 }
 
