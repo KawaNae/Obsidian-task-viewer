@@ -12,6 +12,24 @@ import { taskCompletion } from '../../services/display/TaskStatusQuery';
 export type ChildRows = Pick<CardRows, 'getTask' | 'getChildEntries' | 'getDisplayTask'>;
 
 /**
+ * The count a card shows of its children, `completed/total`, whether they
+ * are collapsed or the card is compact: `total` is every task below the
+ * card's task that the card draws, children and theirs, and `completed`
+ * those of them that count as complete (`completion` is `done`), so a done
+ * child with a task not done below it is not.
+ */
+export function countChildTasks(items: readonly ChildRenderItem[]): { completed: number; total: number } {
+    let completed = 0;
+    let total = 0;
+    for (const item of items) {
+        if (!item.isCheckbox) continue;
+        total++;
+        if (item.completion === 'done') completed++;
+    }
+    return { completed, total };
+}
+
+/**
  * Builds child render items by walking `getChildEntries(parent)` of the
  * card's rows (`CardRows`).
  *

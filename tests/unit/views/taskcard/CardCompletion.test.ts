@@ -106,6 +106,23 @@ describe('a done parent and child with a grandchild not done', () => {
     });
 });
 
+describe('the count of the tasks below a card', () => {
+    /** The count of a collapsed section, or of a compact card. */
+    function count(rows: Map<string, Task>, compact: boolean): string {
+        const { card } = compact ? draw(rows, { compact: true }) : draw(rows, {}, 1);
+        const text = compact
+            ? card.querySelector('.task-card__child-count')!.textContent
+            : card.querySelector('.task-card__children-toggle')!.innerHTML.replace(/^.*<\/span> /, '');
+        return text ?? '';
+    }
+
+    it.each([false, true])('counts every task below it, and as done only those done with all below them (compact: %s)', (compact) => {
+        expect(count(family('x', 'x', ' '), compact)).toBe('0/2');
+        expect(count(family('x', 'x', 'x'), compact)).toBe('2/2');
+        expect(count(family(' ', ' ', 'x'), compact)).toBe('1/2');
+    });
+});
+
 describe('a line', () => {
     it('is done when every task below it is done', () => {
         expect(draw(family('x', 'x', 'x')).lines).toEqual(['done', 'done', 'done']);
