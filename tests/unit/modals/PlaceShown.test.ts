@@ -2,6 +2,8 @@ import { describe, it, expect, vi } from 'vitest';
 import { t } from '../../../src/i18n';
 import { PlaceShown, type ShownPlace } from '../../../src/modals/place/PlaceShown';
 import { FocusDoc, type FocusEl } from '../helpers/focusDom';
+import { menuSpy } from '../helpers/menuSpy';
+import { Notice } from '../mocks/obsidian';
 
 // The icon a label shows, read back from its element.
 vi.mock('obsidian', async (importOriginal) => ({
@@ -24,13 +26,21 @@ function rig(first: ShownPlace | null, options: { why?: string } = FIXED) {
     let now = first;
     const pane = new FocusDoc().root();
     const read = vi.fn(() => now);
-    const shown = new PlaceShown(pane as unknown as HTMLElement, read, options);
+    const menus = menuSpy();
+    const shown = new PlaceShown(pane as unknown as HTMLElement, read, menus.presenter as never, options);
     const rows = () => pane.findAll('tv-form__row').filter(row => row.style.display !== 'none').map(row => ({
         icon: row.find('tv-form__label-icon')?.attrs.get('data-icon'),
         label: row.find('tv-form__label')!.children.map(c => c.text).join(''),
         value: row.find('task-hub__shown-value')!.text,
     }));
-    return { pane, read, shown, rows, set: (to: ShownPlace | null) => { now = to; } };
+    /** The … of each row, the note's, the heading's and the parent's. */
+    const buttons = () => pane.findAll('tv-form__menu-button');
+    /** The titles of the items of the menu the … of row `at` opens. */
+    const items = (at: number) => {
+        buttons()[at].click();
+        return menus.last()!.items;
+    };
+    return { pane, read, shown, rows, buttons, items, set: (to: ShownPlace | null) => { now = to; } };
 }
 
 describe('PlaceShown', () => {
@@ -103,6 +113,41 @@ describe('PlaceShown', () => {
     it('shows a heading not read yet with no value', () => {
         const r = rig({ note: 'f/n.md', parent: null }, {});
         expect(r.rows().map(row => row.value)).toEqual(['f/n.md', '']);
+    });
+
+    it('has a … on each row, after its value, offering what the row shows to copy', () => {
+        const r = rig({ note: 'KnowledgeNotes/ゲーム.md', heading: 'Work', parent: '親' }, {});
+        const titles = (at: number) => r.items(at).map(item => [item.title, item.icon]);
+        expect(titles(0)).toEqual([[t('modal.hub.copyNoteName'), 'copy'], [t('modal.hub.copyNotePath'), 'copy']]);
+        expect(titles(1)).toEqual([[t('modal.hub.copyValue'), 'copy']]);
+        expect(titles(2)).toEqual([[t('modal.hub.copyValue'), 'copy']]);
+        const row = r.pane.findAll('tv-form__row')[0];
+        expect(row.children.indexOf(r.buttons()[0])).toBeGreaterThan(row.children.indexOf(row.find('task-hub__shown-value')!));
+    });
+
+    it('copies the note\'s name with no .md, its path in the vault, the heading with no #, and the parent\'s text', async () => {
+        const written: string[] = [];
+        vi.stubGlobal('navigator', { clipboard: { writeText: async (text: string) => { written.push(text); } } });
+        try {
+            const r = rig({ note: 'KnowledgeNotes/ゲーム.md', heading: 'Work', parent: '親' }, {});
+            for (const at of [0, 1, 2]) for (const item of r.items(at)) item.click!();
+            await Promise.resolve();
+            expect(written).toEqual(['ゲーム', 'KnowledgeNotes/ゲーム.md', 'Work', '親']);
+            expect(Notice.messages).toEqual(Array(4).fill(t('notice.valueCopied')));
+        } finally {
+            vi.unstubAllGlobals();
+        }
+    });
+
+    it('shows no … on a row with nothing to copy: above the first heading, a heading not read yet, nothing shown', () => {
+        const shownOf = (r: ReturnType<typeof rig>) => r.buttons().map(button => button.style.display !== 'none');
+        expect(shownOf(rig({ ...UNDER, heading: null }, {}))).toEqual([true, false, true]);
+        expect(shownOf(rig({ note: 'f/n.md', parent: null }, {}))).toEqual([true, false, false]);
+        const r = rig(null, {});
+        expect(shownOf(r)).toEqual([false, false, false]);
+        r.set(UNDER);
+        r.shown.refresh();
+        expect(shownOf(r)).toEqual([true, true, true]);
     });
 
     it('has no field to focus', () => {

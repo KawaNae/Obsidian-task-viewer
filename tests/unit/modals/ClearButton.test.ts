@@ -172,7 +172,7 @@ describe('createClearableInput', () => {
 
     it('empties the field as deleting its text does: an input event, the value already empty, the focus in the field', () => {
         const row = new FakeEl();
-        const { input, clear } = createClearableInput(asEl(row), '');
+        const { input, end: clear } = createClearableInput(asEl(row), '');
         const field = input as unknown as FakeEl;
         field.value = 'Plan';
         clear.sync();

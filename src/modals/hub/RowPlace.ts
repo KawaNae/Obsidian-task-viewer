@@ -4,6 +4,7 @@ import type { FieldFocus } from '../../utils/FieldFocus';
 import { placeFocus } from '../../views/sharedUI/FocusPlacement';
 import { takesTyped } from '../../views/sharedUI/PressCommit';
 import type { WriteAnswer } from '../../services/operations/WriteAnswer';
+import type { MenuPresenter } from '../../interaction/menu/MenuPresenter';
 import type { SendViewState } from '../noteops/SendDialog';
 import type { PlaceFieldsHost } from '../place/PlaceFields';
 import { PlacePane } from '../place/PlacePane';
@@ -52,19 +53,20 @@ export class RowPlace implements HubPlace, MoveView {
     private enabled = true;
 
     /**
-     * Build the group at the end of `parent`, the form's basic tab; with a
+     * Build the group at the end of `parent`, the form's basic tab, its menus (…) shown by `menus`; with a
      * button to move the row when it is `movable`. `make` makes a note the
      * move's fields name to make before the move (`PlacePaneOptions.make`);
      * none, none is offered.
      */
     constructor(
         private readonly app: App,
+        private readonly menus: MenuPresenter,
         parent: HTMLElement,
         private readonly host: RowPlaceHost,
         movable: boolean,
         private readonly make?: (path: string) => Promise<WriteAnswer>,
     ) {
-        this.shown = new PlaceShown(parent, () => host.shown());
+        this.shown = new PlaceShown(parent, () => host.shown(), menus);
         this.moveButton = movable ? this.buildMoveButton() : null;
     }
 
@@ -126,6 +128,7 @@ export class RowPlace implements HubPlace, MoveView {
             host: move,
             says: 'host',
             onEnter: () => move.submit(),
+            menus: this.menus,
             ...(this.make && { make: this.make }),
         });
         this.shown.el.replaceWith(pane.el);

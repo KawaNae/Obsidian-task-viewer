@@ -80,6 +80,10 @@ export class FakeEl {
         return this.children.flatMap(c => [...(c.classes.has(cls) ? [c] : []), ...c.findAll(cls)]);
     }
     empty(): void { this.children.length = 0; }
+    /** Where it stands: nowhere in particular, for what puts a menu under it. */
+    getBoundingClientRect(): { left: number; top: number; right: number; bottom: number; width: number; height: number } {
+        return { left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 };
+    }
     setAttribute(k: string, v: string): void { this.attrs.set(k, v); }
     removeAttribute(k: string): void { this.attrs.delete(k); }
     addEventListener(type: string, fn: Listener): void {

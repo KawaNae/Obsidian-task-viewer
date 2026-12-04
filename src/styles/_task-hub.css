@@ -701,3 +701,12 @@ input[type="radio"].task-hub__move-radio {
     height: 24px;
     margin-block: calc((1lh - 24px) / 2);
 }
+
+/* A row's … after its value (PlaceShown), before the button that begins a
+   move: as tall as a line of the value on a phone and a tablet too, as
+   that button is */
+.tv-ctrl .task-hub__shown .tv-form__row > button.tv-icon-btn.tv-form__menu-button--inline {
+    flex: none;
+    height: 24px;
+    margin-block: calc((1lh - 24px) / 2);
+}

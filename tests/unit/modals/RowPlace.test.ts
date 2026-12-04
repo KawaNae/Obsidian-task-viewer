@@ -6,6 +6,7 @@ import type { ShownPlace } from '../../../src/modals/place/PlaceShown';
 import type { PlaceRead } from '../../../src/services/data/NotePlaces';
 import type { WriteAnswer } from '../../../src/services/operations/WriteAnswer';
 import { FocusDoc, asEl, type FocusEl } from '../helpers/focusDom';
+import { menuSpy } from '../helpers/menuSpy';
 
 /**
  * Where a row stands, as the hub on it shows it (`RowPlace`): the place shown
@@ -32,7 +33,7 @@ function setUp(movable = true, make?: (path: string) => Promise<WriteAnswer>) {
         moving: () => move,
         beginMove: vi.fn<RowPlaceHost['beginMove']>(async () => { }),
     };
-    const place = new RowPlace(app, asEl(pane), host, movable, make);
+    const place = new RowPlace(app, menuSpy().presenter as never, asEl(pane), host, movable, make);
     /** The reads the move's fields asked, each answered when the test says. */
     const reads: ((read: PlaceRead) => void)[] = [];
     const made = () => ({

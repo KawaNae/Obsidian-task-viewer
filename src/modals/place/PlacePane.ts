@@ -7,6 +7,7 @@ import type { FieldFocus } from '../../utils/FieldFocus';
 import { placeFocus } from '../../views/sharedUI/FocusPlacement';
 import { IssueBoard, type FormIssue } from '../form/FormIssue';
 import { DestinationField } from '../noteops/DestinationField';
+import type { MenuPresenter } from '../../interaction/menu/MenuPresenter';
 import type { HubPlace } from '../hub/HubHost';
 import { PlaceFields, type PlaceField, type PlaceFieldsHost, type PlaceSurface, type PlaceViewState, type VaultChange, type VaultChanges } from './PlaceFields';
 
@@ -25,6 +26,8 @@ export interface PlacePaneOptions {
      * by {@link PlacePane.render}. The fields, when none is said.
      */
     says?: 'fields' | 'host';
+    /** Where the fields' menus (…) are shown. */
+    menus: MenuPresenter;
     /** Enter in a field, when it is not picking from a list; none, it does nothing, what the fields name told as it is typed. */
     onEnter?(): void;
     /**
@@ -107,6 +110,9 @@ export class PlacePane implements HubPlace, PlaceSurface {
                 this.fields.fieldsChanged(this.field.ask());
             },
             onEnter: () => opts.onEnter?.(),
+            menus: opts.menus,
+            // Asked as a menu is drawn, the first time before the fields are built below.
+            notePath: () => this.fields?.path() ?? null,
         });
         // Every issue is of a field, said under its row; the group stands for any with no row.
         // The button gone with the focus on it (the note made), the focus goes where the pane's does.

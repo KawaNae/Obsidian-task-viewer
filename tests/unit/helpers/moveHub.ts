@@ -111,7 +111,7 @@ export async function openMoveHub(onSession: (session: VaultSession) => void, li
     const panel = { redrawPreview: vi.fn(), close: vi.fn(() => { closed = true; }) };
     const form: TaskHubForm = new TaskHubForm(asEl(root), host, {
         app: app as never, plugin: plugin as never, index: session.index as never, foot: asEl(foot),
-        place: (parent) => new RowPlace(app as never, parent, host, true),
+        place: (parent) => new RowPlace(app as never, menus.presenter as never, parent, host, true),
         // The panel's close: the source asked first, then the form.
         requestClose: () => {
             const answer = source!.beforeClose() ? form.beforeClose() : 'stay';
