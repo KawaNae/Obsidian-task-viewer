@@ -147,6 +147,7 @@ import { withoutEmbeds } from '../../services/parsing/utils/InlineNotation';
 import { appendToLine, prependToLine, renderCardMarkdown, type LateContent } from './CardMarkdown';
 import { cardRowsOf, type CardRows } from './CardRows';
 import type { TaskLookup } from '../../services/display/DisplayTaskConverter';
+import { t } from '../../i18n';
 
 /**
  * Draws a card's top right (`composeTopRight`), each piece with the class of
@@ -303,9 +304,19 @@ const OVERDUE_ICON_CLASS = 'task-card__overdue-icon';
  */
 const OVERDUE_ICON_FALLBACK_CLASS = 'task-card__overdue-icon--fallback';
 
-function createOverdueIcon(iconName: string): HTMLElement {
+/**
+ * What a card's overdue mark says to a screen reader, and in its tooltip
+ * (Obsidian shows an element's `aria-label` on hover): the mark is an icon,
+ * with no text of its own.
+ */
+function overdueLabel(level: OverdueLevel): string {
+    return level === 'past-due' ? t('aria.pastDue') : t('aria.pastEnd');
+}
+
+function createOverdueIcon(level: OverdueLevel, iconName: string): HTMLElement {
     const el = document.createElement('span');
     el.className = OVERDUE_ICON_CLASS;
+    el.setAttribute('aria-label', overdueLabel(level));
     setIcon(el, iconName);
     return el;
 }
@@ -440,7 +451,7 @@ export class TaskCardRenderer extends Component {
         // shows one, else before the name (`placeOverdueMark`).
         const iconName = overdueIconName(overdueLevel);
         const markAtTime = iconName !== null && topRightPieces.some(p => p.role === 'start');
-        renderTopRight(container, topRightPieces, markAtTime ? createOverdueIcon(iconName) : undefined);
+        renderTopRight(container, topRightPieces, markAtTime ? createOverdueIcon(overdueLevel, iconName) : undefined);
         if (policies.doubleTap && !policies.inert) {
             bindTapIntents(container, {
                 onDoubleTap: (x, y) => {
@@ -491,7 +502,7 @@ export class TaskCardRenderer extends Component {
         // The parent's line carries whether it is done, as each child's does
         // (`ChildRenderItem.completion`): the stylesheet draws a partial line as an open one.
         contentContainer.querySelector<HTMLElement>(PARENT_ITEM)?.setAttribute('data-completion', completion);
-        if (iconName !== null) this.placeOverdueMark(contentContainer, iconName, markAtTime);
+        if (iconName !== null) this.placeOverdueMark(contentContainer, overdueLevel, iconName, markAtTime);
         this.appendFileLink(contentContainer, task);
         this.bindInternalLinks(contentContainer, task.file, enableLinks, onNavigate);
         if (!policies.inert) this.bindParentCheckbox(contentContainer, hold, settings, task.isReadOnly);
@@ -559,10 +570,10 @@ export class TaskCardRenderer extends Component {
      * time is not: a timed card too low for its time row, whose name may be
      * in its band.
      */
-    private placeOverdueMark(contentContainer: HTMLElement, iconName: string, markAtTime: boolean): void {
+    private placeOverdueMark(contentContainer: HTMLElement, level: OverdueLevel, iconName: string, markAtTime: boolean): void {
         const item = contentContainer.querySelector<HTMLElement>(PARENT_ITEM);
         if (!item) return;
-        const icon = createOverdueIcon(iconName);
+        const icon = createOverdueIcon(level, iconName);
         if (markAtTime) icon.classList.add(OVERDUE_ICON_FALLBACK_CLASS);
         prependToLine(item, icon);
     }

@@ -6,6 +6,7 @@ import { toDisplayTask, type TaskLookup } from '../../../../src/services/display
 import { makeTask } from '../../helpers/makeTask';
 import type { Task, TaskViewerSettings } from '../../../../src/types';
 import { FakeEl, stubCardDocument } from '../../helpers/cardDom';
+import { t } from '../../../../src/i18n';
 
 /**
  * A card's overdue mark: a lucide icon of its level, `calendar-x` past the
@@ -116,6 +117,14 @@ describe('a card with a time in its top right', () => {
 
     it('marks a task past its end with clock-alert', () => {
         expect(draw(alone(PAST_END)).atTime[0].dataset.icon).toBe('clock-alert');
+    });
+
+    it('names each mark for a screen reader and its tooltip, by its level, at the time and before the name', () => {
+        const due = draw(alone(PAST_DUE));
+        for (const mark of [...due.atTime, ...due.atName]) expect(mark.getAttribute('aria-label')).toBe(t('aria.pastDue'));
+        const end = draw(alone(PAST_END));
+        for (const mark of [...end.atTime, ...end.atName]) expect(mark.getAttribute('aria-label')).toBe(t('aria.pastEnd'));
+        expect(t('aria.pastDue')).not.toBe(t('aria.pastEnd'));
     });
 
     it('has the mark before its name too, as the fallback, right after the checkbox', () => {
