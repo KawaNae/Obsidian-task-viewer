@@ -1,5 +1,5 @@
 import { type App, Component, setIcon } from 'obsidian';
-import { type Task, type DisplayTask, type TaskViewerSettings, type DoubleTapAction, isCompleteStatusChar, type StatusDefinition, type TopRightConfig } from '../../types';
+import { type Task, type DisplayTask, type TaskViewerSettings, type DoubleTapAction, type StatusDefinition, type TopRightConfig } from '../../types';
 import { exceedsDue, getOverdueLevel, taskCompletion, type OverdueLevel, type TaskCompletion } from '../../services/display/TaskStatusQuery';
 import { composeTopRight, topRightText, TIME_TOP_RIGHT, type TopRightPiece } from './TopRightFieldResolver';
 
@@ -131,7 +131,7 @@ import type { TaskReadService } from '../../services/data/TaskReadService';
 import type { Operations } from '../../services/operations/Operations';
 import type { IndexReads } from '../../services/core/TaskIndex';
 import { getFileBaseName, hasTaskContent } from '../../services/display/TaskContent';
-import { ChildItemBuilder } from './ChildItemBuilder';
+import { ChildItemBuilder, countChildTasks } from './ChildItemBuilder';
 import { ChildSectionRenderer, type ChildMenuCallback } from './ChildSectionRenderer';
 import { CheckboxWiring } from './CheckboxWiring';
 import type { MenuPresenter } from '../../interaction/menu/MenuPresenter';
@@ -478,12 +478,12 @@ export class TaskCardRenderer extends Component {
             // The bar is there with or without children, so compact cards
             // of one lane keep one height.
             const countLabelSpan = container.createDiv('task-card__child-count').createSpan();
-            const { completed, total } = this.getChildCompletion(task, settings, rows);
+            const { completed, total } = countChildTasks(children);
             if (total > 0) {
                 countLabelSpan.setText(`${completed}/${total}`);
             }
         } else if (task.childEntries.length > 0) {
-            late = this.renderInlineChildren(contentContainer, task, children, rows, hold, cardComp, settings, parentMarkdown, policies.expandChildren, policies.inert);
+            late = this.renderInlineChildren(contentContainer, task, children, hold, cardComp, settings, parentMarkdown, policies.expandChildren, policies.inert);
         } else {
             late = renderCardMarkdown(this.app, parentMarkdown, contentContainer, task.file, cardComp);
         }
@@ -567,20 +567,6 @@ export class TaskCardRenderer extends Component {
         prependToLine(item, icon);
     }
 
-    private getChildCompletion(task: DisplayTask, settings: TaskViewerSettings, rows: Pick<CardRows, 'getTask'>): { completed: number; total: number } {
-        let completed = 0;
-        let total = 0;
-        for (const entry of task.childEntries) {
-            if (entry.kind !== 'task') continue;
-            const child = rows.getTask(entry.taskId);
-            if (!child) continue;
-            total++;
-            if (isCompleteStatusChar(child.statusChar, settings.statusDefinitions)) completed++;
-        }
-
-        return { completed, total };
-    }
-
     /**
      * The parent's line for Obsidian to draw: its status and its name, the
      * user's markdown. The overdue mark and the link to its note are put in
@@ -633,7 +619,6 @@ export class TaskCardRenderer extends Component {
         contentContainer: HTMLElement,
         task: DisplayTask,
         items: ChildRenderItem[],
-        rows: CardRows,
         hold: CardHold,
         component: Component,
         settings: TaskViewerSettings,
@@ -647,7 +632,6 @@ export class TaskCardRenderer extends Component {
             const childrenLate = this.childSectionRenderer.renderCollapsed(
                 contentContainer,
                 items,
-                rows,
                 nameAt,
                 this.expanded,
                 () => hold.key,

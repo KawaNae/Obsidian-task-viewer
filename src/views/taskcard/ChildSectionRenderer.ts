@@ -1,7 +1,7 @@
 import { type App, type Component, setIcon } from 'obsidian';
-import { type TaskViewerSettings, isCompleteStatusChar } from '../../types';
+import type { TaskViewerSettings } from '../../types';
 import type { ChildRenderItem } from './types';
-import type { CardRows } from './CardRows';
+import { countChildTasks } from './ChildItemBuilder';
 import type { CheckboxWiring } from './CheckboxWiring';
 import { NotationUtils } from './NotationUtils';
 import { touchCard } from './CardHold';
@@ -10,24 +10,6 @@ import { appendToLine, renderCardMarkdown, type LateContent } from './CardMarkdo
 import { t } from '../../i18n';
 
 export type ChildMenuCallback = (taskId: string, x: number, y: number) => void;
-
-function countChildCompletion(
-    items: ChildRenderItem[],
-    rows: Pick<CardRows, 'getTask'>,
-    settings: TaskViewerSettings
-): { completed: number; total: number } {
-    let completed = 0;
-    let total = 0;
-    for (const item of items) {
-        if (!item.isCheckbox || !item.handler) continue;
-        total++;
-        const child = rows.getTask(item.handler.taskId);
-        if (child && isCompleteStatusChar(child.statusChar, settings.statusDefinitions)) {
-            completed++;
-        }
-    }
-    return { completed, total };
-}
 
 /**
  * Renders child sections from ChildRenderItem[].
@@ -41,8 +23,7 @@ function countChildCompletion(
  * checkboxes are laid on the markdown at once (`renderCardMarkdown`). What a
  * draw returns tells only when the late content is in (`LateContent`).
  *
- * The count of a collapsed section reads whether each child is done from
- * the card's rows (`CardRows`), as its items were built from them.
+ * The count of a collapsed section is of its items (`countChildTasks`).
  *
  * On a card nothing is done on (`RenderOptions.rows`), no checkbox is wired
  * and no child's ⋯ is drawn.
@@ -57,7 +38,6 @@ export class ChildSectionRenderer {
     renderCollapsed(
         contentContainer: HTMLElement,
         items: ChildRenderItem[],
-        rows: Pick<CardRows, 'getTask'>,
         nameAt: (index: number) => string | undefined,
         expanded: ExpandedCards,
         keyOf: () => CardKey,
@@ -67,7 +47,7 @@ export class ChildSectionRenderer {
         inert: boolean,
         parentStartDate?: string,
     ): LateContent {
-        const { completed, total } = countChildCompletion(items, rows, settings);
+        const { completed, total } = countChildTasks(items);
         const label = `${completed}/${total}`;
         const wasExpanded = expanded.has(keyOf());
 

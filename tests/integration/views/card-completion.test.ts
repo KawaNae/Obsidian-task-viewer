@@ -64,6 +64,8 @@ interface Card {
     overdue: string | null;
     cause: string | null;
     height: number;
+    /** The count of its collapsed section of children, `n/m`, or null. */
+    count: string | null;
     lines: Record<string, Line>;
 }
 
@@ -99,6 +101,7 @@ function cards(view: string): Record<string, Card> {
                 overdue: card.dataset.overdue ?? null,
                 cause: card.dataset.overdueCause ?? null,
                 height: card.getBoundingClientRect().height,
+                count: card.querySelector('.task-card__children-toggle')?.textContent.match(/\\d+\\/\\d+/)?.[0] ?? null,
                 lines,
             };
         }
@@ -155,6 +158,11 @@ describe('a done parent and child with a grandchild not done', () => {
         const { lines } = r['cp-partial'];
         expect(lines['cp-partial'].color).toBe(lines['cp-open'].color);
         expect(lines['cp-partial'].color).not.toBe(r['cp-done'].lines['cp-done'].color);
+    });
+
+    it('counts every task below it in its collapsed section, and as done only those done with all below them', () => {
+        // cp-fstep is done above cp-fopen, not done: of the three, cp-fdone alone counts as done.
+        expect(r['cp-folded'].count).toBe('1/3');
     });
 
     it('draws its lines the same with its children collapsed', () => {
