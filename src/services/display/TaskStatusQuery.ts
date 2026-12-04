@@ -71,10 +71,12 @@ export function getOverdueLevel(
     readService: Pick<TaskReadService, 'getDisplayTask'>,
     now: number = Date.now(),
 ): OverdueLevel {
-    if (isTaskCompleted(task, defs, readService)) return 'none';
-    if (task.dueMs !== null && task.dueMs <= now) return 'past-due';
-    if (task.span && task.span.endMs <= now) return 'past-end';
-    return 'none';
+    // The dates first: they alone answer most tasks, without walking what is below them.
+    const level: OverdueLevel = task.dueMs !== null && task.dueMs <= now ? 'past-due'
+        : task.span && task.span.endMs <= now ? 'past-end'
+        : 'none';
+    if (level === 'none') return level;
+    return isTaskCompleted(task, defs, readService) ? 'none' : level;
 }
 
 /**
