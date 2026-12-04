@@ -177,15 +177,15 @@ afterAll(async () => {
 
 describe("Timeline's timed cards", () => {
     let r: Record<string, Mark[]>;
-    let link: string;
+    let accent: string;
 
     beforeAll(() => {
         openView('od-tl', 'timeline-view', { date: DAY, daysToShow: 1, zoomLevel: 1, showSidebar: false });
         r = marks('od-tl');
-        link = colorOf('od-tl', 'var(--tv-link)');
+        accent = colorOf('od-tl', 'var(--tv-accent)');
     });
 
-    it('show a filled circle cut with a cross past the due before the name, right after the checkbox, on a card tall enough for its time, in the colour of a task with none, a link\'s', () => {
+    it('show a filled circle cut with a cross past the due before the name, right after the checkbox, on a card tall enough for its time, in the colour of a task with none, the theme\'s accent as its bar\'s', () => {
         const [card] = r['od-tall'];
         expect(card.height).toBeGreaterThan(32);
         expect(card.timeShows).toBe(true);
@@ -193,7 +193,7 @@ describe("Timeline's timed cards", () => {
         expect(card.marks).toHaveLength(1);
         const mark = shown(card);
         expect(mark).toMatchObject({ at: 'name', afterBox: true, fill: 'circle', filled: true, cutInSurface: true });
-        expect(mark.color).toBe(link);
+        expect(mark.color).toBe(accent);
         // Named for its tooltip, which shows where a pointer lands on it.
         expect(mark.label).toBe(tr('aria.pastDue'));
         expect(mark.hovered).toBe(true);
@@ -208,7 +208,7 @@ describe("Timeline's timed cards", () => {
         expect(mark).toMatchObject({ at: 'name', afterBox: true, fill: 'path', filled: true, cutInSurface: true });
         expect(mark.label).toBe(tr('aria.pastEnd'));
         expect(mark.hovered).toBe(true);
-        expect(mark.color).toBe(link);
+        expect(mark.color).toBe(accent);
     });
 
     it("show the mark in the task's colour", () => {
