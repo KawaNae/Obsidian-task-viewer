@@ -1,4 +1,4 @@
-import { type App, Component, setIcon } from 'obsidian';
+import { type App, Component } from 'obsidian';
 import { type Task, type DisplayTask, type TaskViewerSettings, type DoubleTapAction, type StatusDefinition, type TopRightConfig } from '../../types';
 import { datesOverdueLevel, exceedsDue, taskCompletion, type OverdueLevel, type TaskCompletion } from '../../services/display/TaskStatusQuery';
 import { composeTopRight, topRightText, TIME_TOP_RIGHT, type TopRightPiece } from './TopRightFieldResolver';
@@ -155,7 +155,7 @@ import { withoutEmbeds } from '../../services/parsing/utils/InlineNotation';
 import { appendToLine, prependToLine, renderCardMarkdown, type LateContent } from './CardMarkdown';
 import { cardRowsOf, type CardRows } from './CardRows';
 import type { TaskLookup } from '../../services/display/DisplayTaskConverter';
-import { t } from '../../i18n';
+import { createOverdueMark } from './OverdueMark';
 
 /**
  * Draws a card's top right (`composeTopRight`), each piece with the class of
@@ -163,24 +163,19 @@ import { t } from '../../i18n';
  * (`topRightUnits`, each a `task-card__time-unit`). Nothing when there are
  * no pieces.
  *
- * `beforeStart`, when given, goes right before the start time, in its unit,
- * so it shows exactly when the start does; it is left out where the top
- * right has no start time.
- *
  * The box is one line high and wraps between units (`_task-card.css`): a unit
  * after the first that does not fit on the line goes whole to the next, out
  * of sight, with what follows it. So the end shows whenever it fits, and
  * never cut. The first stays: where it does not fit either, the text of
- * its other fields (`seg`) gives way to the start time and `beforeStart`,
- * so the overdue mark shows whatever fields come before the times.
+ * its other fields (`seg`) gives way to the start time, so the start shows
+ * whatever fields come before the times.
  */
-export function renderTopRight(container: HTMLElement, pieces: readonly TopRightPiece[], beforeStart?: HTMLElement): void {
+export function renderTopRight(container: HTMLElement, pieces: readonly TopRightPiece[]): void {
     if (pieces.length === 0) return;
     const el = container.createDiv('task-card__time');
     for (const unit of topRightUnits(pieces)) {
         const unitEl = el.createSpan('task-card__time-unit');
         for (const piece of unit) {
-            if (piece.role === 'start' && beforeStart) unitEl.appendChild(beforeStart);
             unitEl.createSpan(`task-card__time-${piece.role}`).textContent = piece.text;
         }
     }
@@ -298,40 +293,6 @@ export function cardOverdueLevel(
     const level = datesOverdueLevel(task, now);
     if (level === 'past-due') return level;
     return exceedsDue(task) ? 'past-due' : level;
-}
-
-/** The lucide icon of an overdue level: a crossed calendar past the due, a clock with a mark past the end. */
-export function overdueIconName(level: OverdueLevel): string | null {
-    return level === 'past-due' ? 'calendar-x'
-        : level === 'past-end' ? 'clock-alert'
-        : null;
-}
-
-/** The class of a card's overdue mark (`placeOverdueMark`). */
-const OVERDUE_ICON_CLASS = 'task-card__overdue-icon';
-
-/**
- * The overdue mark of the name's line where the card has its mark at the
- * start time too: shown only where the time is not (a low timed card,
- * `_task-card.css`).
- */
-const OVERDUE_ICON_FALLBACK_CLASS = 'task-card__overdue-icon--fallback';
-
-/**
- * What a card's overdue mark says to a screen reader, and in its tooltip
- * (Obsidian shows an element's `aria-label` on hover): the mark is an icon,
- * with no text of its own.
- */
-function overdueLabel(level: OverdueLevel): string {
-    return level === 'past-due' ? t('aria.pastDue') : t('aria.pastEnd');
-}
-
-function createOverdueIcon(level: OverdueLevel, iconName: string): HTMLElement {
-    const el = document.createElement('span');
-    el.className = OVERDUE_ICON_CLASS;
-    el.setAttribute('aria-label', overdueLabel(level));
-    setIcon(el, iconName);
-    return el;
 }
 
 export class TaskCardRenderer extends Component {
@@ -462,11 +423,7 @@ export class TaskCardRenderer extends Component {
         this.addChild(cardComp);
         this.cardComponents.set(container, cardComp);
 
-        // The overdue mark goes before the start time when the top right
-        // shows one, else before the name (`placeOverdueMark`).
-        const iconName = overdueIconName(overdueLevel);
-        const markAtTime = iconName !== null && topRightPieces.some(p => p.role === 'start');
-        renderTopRight(container, topRightPieces, markAtTime ? createOverdueIcon(overdueLevel, iconName) : undefined);
+        renderTopRight(container, topRightPieces);
         if (policies.doubleTap && !policies.inert) {
             bindTapIntents(container, {
                 onDoubleTap: (x, y) => {
@@ -517,7 +474,7 @@ export class TaskCardRenderer extends Component {
         // The parent's line carries whether it is done, as each child's does
         // (`ChildRenderItem.completion`): the stylesheet draws a partial line as an open one.
         contentContainer.querySelector<HTMLElement>(PARENT_ITEM)?.setAttribute('data-completion', completion);
-        if (iconName !== null) this.placeOverdueMark(contentContainer, overdueLevel, iconName, markAtTime);
+        this.placeOverdueMark(contentContainer, overdueLevel);
         this.appendFileLink(contentContainer, task);
         this.bindInternalLinks(contentContainer, task.file, enableLinks, onNavigate);
         if (!policies.inert) this.bindParentCheckbox(contentContainer, hold, settings, task.isReadOnly);
@@ -575,22 +532,19 @@ export class TaskCardRenderer extends Component {
     }
 
     /**
-     * Put the card's overdue mark, the icon of its level (`overdueIconName`),
+     * Put the card's overdue mark, the glyph of its level (`createOverdueMark`),
      * before the name: right after the parent's checkbox (`prependToLine`).
-     * Whether the task's own status or a task not done below it keeps it open, the
-     * mark is the same and in the same place.
-     *
-     * A card that has the mark before its start time (`renderTopRight`)
-     * gets this one as a fallback, which the stylesheet shows only where the
-     * time is not: a timed card too low for its time row, whose name may be
-     * in its band.
+     * It is there on every card, whatever its top right shows and however
+     * low it is, its name in its band too: not every view has a time row.
+     * Whether the task's own status or a task not done below it keeps it
+     * open, the mark is the same and in the same place.
      */
-    private placeOverdueMark(contentContainer: HTMLElement, level: OverdueLevel, iconName: string, markAtTime: boolean): void {
+    private placeOverdueMark(contentContainer: HTMLElement, level: OverdueLevel): void {
+        const mark = createOverdueMark(level);
+        if (!mark) return;
         const item = contentContainer.querySelector<HTMLElement>(PARENT_ITEM);
         if (!item) return;
-        const icon = createOverdueIcon(level, iconName);
-        if (markAtTime) icon.classList.add(OVERDUE_ICON_FALLBACK_CLASS);
-        prependToLine(item, icon);
+        prependToLine(item, mark);
     }
 
     /**

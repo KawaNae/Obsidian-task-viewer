@@ -1,11 +1,10 @@
 /**
- * A card's overdue mark, in the running E2E vault: a lucide icon of the
- * overdue level (`calendar-x` past the due, `clock-alert` past the end), in
- * the task's colour, before the start time when the top right shows one,
- * else before the name, right after the checkbox. A timed card too low for
- * its time row (32px or lower) shows the mark before its name instead, in
- * its name band when it has one. A done parent kept open by a child not
- * done has the same mark.
+ * A card's overdue mark, in the running E2E vault: the glyph of the overdue
+ * level (a filled circle with a cross past the due, a filled triangle with
+ * an exclamation mark past the end, the cut in the card's surface), in the
+ * task's colour, before the name, right after the checkbox, on every card:
+ * whatever its top right shows, however low it is, in its name band when it
+ * has one. A done parent kept open by a child not done has the same mark.
  *
  * An overdue card also draws stripes in the task's colour from right of its
  * accent bar to its checkbox's right edge, in every view, and fills its own
@@ -14,9 +13,8 @@
  *
  * The tasks are on a day long past, in a note of the test's own; the views
  * are opened on that day. A card is found by the name its text starts with.
- * Whether a mark shows is read from its boxes (`getClientRects`): a mark in
- * a hidden time row, or one the stylesheet hides, has none. A mark at the
- * time shows only inside the time row's box, which cuts what does not fit.
+ * Whether a mark shows is read from its boxes (`getClientRects`): one the
+ * stylesheet hides has none.
  *
  * Prerequisites:
  *   - Obsidian is running with the E2E vault open, with the current build
@@ -53,14 +51,17 @@ interface Mark {
     name: string;
     height: number;
     overdue: string | null;
-    /** The icon of each mark the card has, where it is, and whether it shows. */
-    marks: Array<{ at: 'time' | 'name'; icon: string | null; shows: boolean; startShows: boolean; color: string; opacity: string; afterBox: boolean; label: string | null; hovered: boolean }>;
-    /** Whether the time row shows. */
+    /**
+     * Each mark the card has, where it is, and whether it shows: its glyph
+     * (the tag of its filled shape), whether the shape is filled in the
+     * mark's colour and the cut drawn in the card's surface.
+     */
+    marks: Array<{ at: 'time' | 'name'; fill: string | null; filled: boolean; cutInSurface: boolean; shows: boolean; color: string; afterBox: boolean; label: string | null; hovered: boolean }>;
+    /** Whether the time row shows, and its start time inside its box, which cuts what does not fit. */
     timeShows: boolean;
+    startShows: boolean;
     /** The text of the other fields in the time row, and whether each is cut. */
     fields: Array<{ text: string; cut: boolean }>;
-    /** The opacity of the time row's box and of its start time. */
-    timeOpacity: [string, string] | null;
 }
 
 /**
@@ -89,13 +90,17 @@ function marks(view: string, pinned = false, cardWidth?: number): Record<string,
                 const b = time.getBoundingClientRect();
                 return r.left >= b.left - 0.5 && r.right <= b.right + 0.5 && r.top >= b.top - 0.5 && r.bottom <= b.bottom + 0.5;
             };
+            const probe = card.createSpan();
+            probe.style.color = 'var(--task-card-surface)';
+            const surface = getComputedStyle(probe).color;
+            probe.remove();
             const read = (icon, at) => ({
                 at,
-                icon: icon.querySelector('svg')?.getAttribute('class') ?? null,
-                shows: icon.getClientRects().length > 0 && (at === 'name' || inRow(icon.getBoundingClientRect())),
-                startShows: !!start && inRow(start.getBoundingClientRect()),
+                fill: icon.querySelector('svg > .task-card__overdue-fill')?.tagName ?? null,
+                filled: [...icon.querySelectorAll('.task-card__overdue-fill')].every(f => getComputedStyle(f).fill === getComputedStyle(icon).color),
+                cutInSurface: [...icon.querySelectorAll('.task-card__overdue-cut')].every(c => getComputedStyle(c).stroke === surface),
+                shows: icon.getClientRects().length > 0,
                 color: getComputedStyle(icon).color,
-                opacity: getComputedStyle(icon).opacity,
                 afterBox: icon.previousElementSibling?.matches('input.task-list-item-checkbox') ?? false,
                 label: icon.getAttribute('aria-label'),
                 // What a pointer at its middle lands on, for its tooltip.
@@ -113,8 +118,8 @@ function marks(view: string, pinned = false, cardWidth?: number): Record<string,
                     ...[...card.querySelectorAll(':scope > .task-card__content > ul > li > .task-card__overdue-icon, :scope > .task-card__content > ul > li > p > .task-card__overdue-icon')].map(i => read(i, 'name')),
                 ],
                 timeShows: !!time && time.getClientRects().length > 0,
+                startShows: !!start && inRow(start.getBoundingClientRect()),
                 fields: time ? [...time.querySelectorAll('.task-card__time-seg')].map(s => ({ text: s.textContent, cut: s.scrollWidth > s.clientWidth + 0.5 })) : [],
-                timeOpacity: time && start ? [getComputedStyle(time).opacity, getComputedStyle(start).opacity] : null,
             });
         }
         return JSON.stringify(out);
@@ -180,28 +185,29 @@ describe("Timeline's timed cards", () => {
         link = colorOf('od-tl', 'var(--tv-link)');
     });
 
-    it('show the mark before the start time on a card tall enough for its time, in full and in the colour of a task with none, a link\'s', () => {
+    it('show a filled circle cut with a cross past the due before the name, right after the checkbox, on a card tall enough for its time, in the colour of a task with none, a link\'s', () => {
         const [card] = r['od-tall'];
         expect(card.height).toBeGreaterThan(32);
+        expect(card.timeShows).toBe(true);
         expect(card.overdue).toBe('past-due');
+        expect(card.marks).toHaveLength(1);
         const mark = shown(card);
-        expect(mark.at).toBe('time');
-        expect(mark.icon).toContain('lucide-calendar-x');
+        expect(mark).toMatchObject({ at: 'name', afterBox: true, fill: 'circle', filled: true, cutInSurface: true });
         expect(mark.color).toBe(link);
-        expect(card.timeOpacity).toEqual(['1', '0.8']);
-        // Named for its tooltip, and a pointer reaches it through the time row, which takes none.
+        // Named for its tooltip, which shows where a pointer lands on it.
         expect(mark.label).toBe(tr('aria.pastDue'));
         expect(mark.hovered).toBe(true);
     });
 
-    it('show the mark before the name, right after the checkbox, on a card too low for its time', () => {
+    it('show a filled triangle cut with an exclamation mark past the end, before the name of a card too low for its time', () => {
         const [card] = r['od-low'];
         expect(card.height).toBeLessThanOrEqual(32);
         expect(card.timeShows).toBe(false);
         expect(card.overdue).toBe('past-end');
         const mark = shown(card);
-        expect(mark).toMatchObject({ at: 'name', afterBox: true });
-        expect(mark.icon).toContain('lucide-clock-alert');
+        expect(mark).toMatchObject({ at: 'name', afterBox: true, fill: 'path', filled: true, cutInSurface: true });
+        expect(mark.label).toBe(tr('aria.pastEnd'));
+        expect(mark.hovered).toBe(true);
         expect(mark.color).toBe(link);
     });
 
@@ -219,12 +225,12 @@ describe("Timeline's timed cards", () => {
     it('show the mark of a done parent kept open by its child, its children under its line', () => {
         const [card] = r['od-parent'];
         expect(card.overdue).toBe('past-end');
-        expect(shown(card).at).toBe('time');
+        expect(shown(card)).toMatchObject({ at: 'name', fill: 'path' });
     });
 });
 
 describe('pinned lists', () => {
-    it('show the mark before the start time where the top right shows the times, else before the name', () => {
+    it('show the mark before the name, whatever the top right shows', () => {
         openView('od-pl', 'timeline-view', {
             date: DAY,
             showSidebar: true,
@@ -234,7 +240,8 @@ describe('pinned lists', () => {
         // Each task is in the three lists, in their order.
         const [none, times, status] = r['od-tall'];
         expect(shown(none)).toMatchObject({ at: 'name', afterBox: true });
-        expect(shown(times).at).toBe('time');
+        expect(times.timeShows).toBe(true);
+        expect(shown(times)).toMatchObject({ at: 'name', afterBox: true });
         expect(status.timeShows).toBe(true);
         expect(shown(status)).toMatchObject({ at: 'name', afterBox: true });
         // A task with no time has its mark before its name in every list.
@@ -251,20 +258,16 @@ describe('a pinned list with fields before the times', () => {
         });
     });
 
-    it('shows the mark and the start time on the line, the fields giving way to them where the card is too narrow for all', () => {
+    it('shows the start time on the line, the fields giving way to it where the card is too narrow for all', () => {
         const wide = marks('od-pf', true)['od-tall'][0];
-        expect(shown(wide)).toMatchObject({ at: 'time', startShows: true });
+        expect(wide.startShows).toBe(true);
         expect(wide.fields).toEqual([{ text: `#${TAG}`, cut: false }]);
 
-        // The tag is wider than what is left of the line beside the mark and the start time.
+        // The tag is wider than what is left of the line beside the start time.
         const narrow = marks('od-pf', true, 120)['od-tall'][0];
-        expect(shown(narrow)).toMatchObject({ at: 'time', startShows: true });
+        expect(narrow.startShows).toBe(true);
         expect(narrow.fields).toEqual([{ text: `#${TAG}`, cut: true }]);
-    });
-
-    it('keeps the mark where the line is too narrow for the start time too', () => {
-        const card = marks('od-pf', true, 50)['od-tall'][0];
-        expect(shown(card)).toMatchObject({ at: 'time', startShows: false });
+        expect(shown(narrow).at).toBe('name');
     });
 });
 
@@ -435,8 +438,8 @@ describe('the stripes', () => {
     });
 });
 
-describe('a press on the mark at the time', () => {
-    it('is a press on its card: one selects it and two open its hub, and the handles stay over the mark', () => {
+describe('a press on the mark', () => {
+    it('is a press on its card: one selects it and two open its hub, and the handles stay over the time row', () => {
         openView('od-press', 'timeline-view', { date: DAY, daysToShow: 1, zoomLevel: 1, showSidebar: false });
         const got = ev<{ hit: boolean; selected: boolean; hub: boolean; handle: boolean | null; ghost: string }>(`(async () => {
             ${PRELUDE}
@@ -446,7 +449,7 @@ describe('a press on the mark at the time', () => {
                 .find(c => c.querySelector('.task-card__content')?.textContent.trim().startsWith('od-tall'));
             find().scrollIntoView({ block: 'center' });
             await wait(300);
-            const icon = find().querySelector(':scope > .task-card__time .task-card__overdue-icon');
+            const icon = find().querySelector(':scope > .task-card__content .task-card__overdue-icon');
             const r = icon.getBoundingClientRect();
             const x = r.left + r.width / 2, y = r.top + r.height / 2;
             // What a pointer at the mark lands on, pressed as the user does.
@@ -458,7 +461,7 @@ describe('a press on the mark at the time', () => {
             await wait(300);
             const selected = find().classList.contains('is-selected');
             // The selected card's handles stand over its time row: a press at
-            // the middle of each lands on the handle, not on the mark.
+            // the middle of each lands on the handle.
             const handles = [...find().querySelectorAll(':scope > .task-card__handle .task-card__handle-btn')];
             const handle = handles.length === 0 ? null : handles.every(b => {
                 const h = b.getBoundingClientRect();
@@ -474,7 +477,7 @@ describe('a press on the mark at the time', () => {
             const ghost = find().cloneNode(true);
             ghost.classList.add('task-card--ghost');
             find().parentElement.appendChild(ghost);
-            const ghostPointer = getComputedStyle(ghost.querySelector('.task-card__time .task-card__overdue-icon')).pointerEvents;
+            const ghostPointer = getComputedStyle(ghost.querySelector('.task-card__overdue-icon')).pointerEvents;
             ghost.remove();
             return JSON.stringify({ hit, selected, hub, handle, ghost: ghostPointer });
         })()`);

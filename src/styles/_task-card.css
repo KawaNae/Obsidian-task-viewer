@@ -341,6 +341,7 @@
     line-height: var(--task-card-time-line);
     height: calc(var(--task-card-time-line) * 1em);
     color: var(--tv-text-muted);
+    opacity: 0.8;
     pointer-events: none;
     overflow: hidden;
 }
@@ -351,12 +352,11 @@
     white-space: pre;
 }
 
-/* In a unit, the times and the overdue mark keep their width, and the text
-   of the other fields (tags, status, a date) gives way to them, cut with an
-   ellipsis: a saved list that shows its fields before the times keeps the
-   mark and the start time on the line, which the fields alone would fill. A
-   unit gives way only as far as that text can, so a unit of the times alone
-   keeps its width. */
+/* In a unit, the times keep their width, and the text of the other fields
+   (tags, status, a date) gives way to them, cut with an ellipsis: a saved
+   list that shows its fields before the times keeps the start time on the
+   line, which the fields alone would fill. A unit gives way only as far as
+   that text can, so a unit of the times alone keeps its width. */
 .task-card__time-unit > * {
     flex-shrink: 0;
 }
@@ -372,22 +372,19 @@
     text-overflow: ellipsis;
 }
 
-/* The text is faint; the overdue mark before the start time is not. */
-.task-card__time-start,
-.task-card__time-end,
-.task-card__time-sep,
-.task-card__time-seg {
-    opacity: 0.8;
-}
-
 /* --- Overdue mark ---
-   A lucide icon of the overdue level (`overdueIconName`): before the start
-   time when the top right shows one, else before the name, right after the
-   checkbox (`placeOverdueMark`). The icon's shape tells the levels apart;
-   its colour is the task's, as the link in the card's text takes it. */
+   The glyph of the overdue level (`createOverdueMark`) before the name,
+   right after the checkbox (`placeOverdueMark`), on every card: a filled
+   circle with a cross past the due, a filled triangle with an exclamation
+   mark past the end. The shape tells the levels apart; its colour is the
+   task's, as the link in the card's text takes it. The cross and the
+   exclamation mark are cut out of the shape in the card's surface. */
 .task-card__overdue-icon {
     display: inline-block;
+    width: 0.95em;
+    height: 0.95em;
     margin-right: 3px;
+    vertical-align: -0.1em;
     color: var(--file-accent, var(--tv-link));
 }
 
@@ -397,29 +394,12 @@
     height: 100%;
 }
 
-/* As high as the digits: a lucide glyph fills about 80% of its box. It
-   stands in the middle of its unit's line (a flex box), level with them.
-   The time row takes no pointer, so what lies under it takes the press (a
-   calendar card's name runs under it); the mark in it takes one, for its
-   name to show on hover (its aria-label), and the press goes up to its
-   card as from any other part of it. */
-.task-card__time .task-card__overdue-icon {
-    width: 1.1em;
-    height: 1.1em;
-    align-self: center;
-    pointer-events: auto;
+.task-card__overdue-fill {
+    fill: currentColor;
 }
 
-.task-card__content .task-card__overdue-icon {
-    width: 0.95em;
-    height: 0.95em;
-    vertical-align: -0.1em;
-}
-
-/* The mark before the name of a card that has it before its start time:
-   shown only where the time row is not (`@container tv-timed-card` below). */
-.task-card__content .task-card__overdue-icon--fallback {
-    display: none;
+.task-card__overdue-cut {
+    stroke: var(--task-card-surface);
 }
 
 /* --- Overdue stripes ---
@@ -963,12 +943,9 @@ body:not(.is-mobile) .task-card:has(> .task-card__handle--move-right:hover) {
 }
 
 /* Host の pointer-events:none は `.task-card__handle { pointer-events: auto }`
-   と時刻の行の過ぎた印 (前掲) で再有効化されるため、ghost 内のそれらを
-   明示的に無効化する。drop 先は ghost の下の要素から読むので、ghost の
-   どこも pointer を取らない。 */
+   (前掲) で再有効化されるため、ghost 内の handle 階層を明示的に無効化する。 */
 .task-card--ghost .task-card__handle,
-.task-card--ghost .task-card__handle-btn,
-.task-card--ghost .task-card__time .task-card__overdue-icon {
+.task-card--ghost .task-card__handle-btn {
     pointer-events: none;
 }
 
@@ -1150,11 +1127,6 @@ body:not(.is-mobile) .task-card:has(> .task-card__handle--move-right:hover) {
 @container tv-timed-card (height <= 32px) {
     .task-card__time {
         display: none;
-    }
-    /* With the time goes its overdue mark: the name's shows instead, in the
-       name band too on a card that has one. */
-    .task-card__content .task-card__overdue-icon--fallback {
-        display: inline-block;
     }
     /* No time row, so the name starts at the content's top: the first name
        line ends 0.8em - 2px higher than with it (26px against 34.8px, the
