@@ -121,6 +121,28 @@ describe('the count of the tasks below a card', () => {
         expect(count(family('x', 'x', 'x'), compact)).toBe('2/2');
         expect(count(family(' ', ' ', 'x'), compact)).toBe('1/2');
     });
+
+    /** A done parent with a line of `depth` tasks below it, each the child of the one before; the last of `last`. */
+    function chain(depth: number, last: string): Map<string, Task> {
+        const id = (n: number) => n === 0 ? PARENT : `tv-outside:a.md:${n}`;
+        const rows = new Map<string, Task>();
+        for (let n = 0; n <= depth; n++) {
+            rows.set(id(n), makeTask({
+                id: id(n), file: 'a.md', line: n, content: `level ${n}`,
+                statusChar: n === depth ? last : 'x',
+                ...(n > 0 && { parentId: id(n - 1) }),
+                childIds: n < depth ? [id(n + 1)] : [],
+            }));
+        }
+        return rows;
+    }
+
+    it.each([false, true])('counts the ten levels it draws, and a task not done deeper keeps those above it from done (compact: %s)', (compact) => {
+        // Twelve levels below the card: the card draws ten, so m is 10.
+        expect(count(chain(12, 'x'), compact)).toBe('10/10');
+        // The twelfth, not drawn, is not done: each of the ten drawn has it below.
+        expect(count(chain(12, ' '), compact)).toBe('0/10');
+    });
 });
 
 describe('a line', () => {
