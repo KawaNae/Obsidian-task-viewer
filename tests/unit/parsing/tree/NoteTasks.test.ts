@@ -54,6 +54,17 @@ describe('NoteTasks', () => {
             expect(tasks[0].cascadeContext?.startDate).toBe('2026-03-24');
         });
 
+        it('受け継ぐ期限があっても、時刻だけの期限はエラーで、ブロックは読まない', () => {
+            const fromFrontmatter = extractTasks(['- [ ] t @2026-10-12>>17:00'], { 'tv-due': '2026-10-30' });
+            const fromHeading = extractTasks(['## 2026-10-30', '- tv-due:: 2026-10-30', '- [ ] t @>>17:00']);
+            for (const [task] of [fromFrontmatter, fromHeading]) {
+                expect(task.validation?.severity).toBe('error');
+                expect(task.validation?.rule).toBe('parse-error');
+                expect(task.due).toBeUndefined();
+            }
+            expect(fromFrontmatter[0].startDate).toBeUndefined();
+        });
+
         it('複数タスクを抽出', () => {
             const tasks = extractTasks([
                 '- [ ] task1 @2026-03-24',
