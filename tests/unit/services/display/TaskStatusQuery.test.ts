@@ -92,6 +92,35 @@ describe('isTaskCompleted', () => {
         expect(isTaskCompleted(dt, defs, mockReadService)).toBe(false);
     });
 
+    /** Answer `getDisplayTask` from `tasks`, by name. */
+    function lookupOf(...tasks: DisplayTask[]) {
+        vi.mocked(mockReadService.getDisplayTask).mockImplementation((id: string) => tasks.find(t => t.id === id));
+    }
+
+    it('parent and child complete + grandchild incomplete → false', () => {
+        const grand = makeDisplayTask({ id: 'grand-1', statusChar: ' ' });
+        const child = makeDisplayTask({ id: 'child-1', statusChar: 'x', childEntries: [{ kind: 'task', taskId: 'grand-1', bodyLine: 2 }] });
+        lookupOf(child, grand);
+        const dt = makeDisplayTask({ statusChar: 'x', childEntries: [{ kind: 'task', taskId: 'child-1', bodyLine: 1 }] });
+        expect(isTaskCompleted(dt, defs, mockReadService)).toBe(false);
+        expect(getOverdueLevel({ ...dt, dueMs: 0 }, defs, mockReadService, 1)).toBe('past-due');
+    });
+
+    it('every task below complete, however deep → true', () => {
+        const grand = makeDisplayTask({ id: 'grand-1', statusChar: '-' });
+        const child = makeDisplayTask({ id: 'child-1', statusChar: 'x', childEntries: [{ kind: 'task', taskId: 'grand-1', bodyLine: 2 }] });
+        lookupOf(child, grand);
+        const dt = makeDisplayTask({ statusChar: 'x', childEntries: [{ kind: 'task', taskId: 'child-1', bodyLine: 1 }] });
+        expect(isTaskCompleted(dt, defs, mockReadService)).toBe(true);
+    });
+
+    it('a child that names its ancestor is not walked again', () => {
+        const child = makeDisplayTask({ id: 'child-1', statusChar: 'x', childEntries: [{ kind: 'task', taskId: 'tv-inline:test.md:ln:1', bodyLine: 2 }] });
+        const dt = makeDisplayTask({ statusChar: 'x', childEntries: [{ kind: 'task', taskId: 'child-1', bodyLine: 1 }] });
+        lookupOf(child, dt);
+        expect(isTaskCompleted(dt, defs, mockReadService)).toBe(true);
+    });
+
     // A child line is never a checkbox; even a `- [ ]` inside a code fence is
     // an example, not an unfinished step.
     it('child lines never count, even one that looks like a checkbox', () => {

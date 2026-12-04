@@ -5,26 +5,40 @@ import type { TaskReadService } from '../data/TaskReadService';
 export type OverdueLevel = 'none' | 'past-end' | 'past-due';
 
 /**
- * Whether `task` counts as complete: its status char, and every child task's
- * as displayed (`TaskReadService.getDisplayTask`).
+ * Whether `task` counts as complete: its status char, and every task below
+ * it, its children's and theirs, as displayed
+ * (`TaskReadService.getDisplayTask`). A done task with a task not done
+ * anywhere below it is still open: its children's lines are its steps,
+ * however deep.
  */
 export function isTaskCompleted(
     task: DisplayTask,
     defs: StatusDefinition[],
     readService: Pick<TaskReadService, 'getDisplayTask'>,
 ): boolean {
-    const completed = isCompleteStatusChar(task.statusChar || ' ', defs);
-    if (!completed || task.childEntries.length === 0) {
-        return completed;
-    }
+    return isDoneBelow(task, defs, readService, new Set([task.id]));
+}
 
+/**
+ * Whether `task` and every task below it are done. `seen` holds the tasks
+ * on the way down, so a child that names an ancestor is not walked again.
+ */
+function isDoneBelow(
+    task: DisplayTask,
+    defs: StatusDefinition[],
+    readService: Pick<TaskReadService, 'getDisplayTask'>,
+    seen: Set<string>,
+): boolean {
+    if (!isCompleteStatusChar(task.statusChar || ' ', defs)) return false;
     for (const entry of task.childEntries) {
-        if (entry.kind !== 'task') continue;
+        if (entry.kind !== 'task' || seen.has(entry.taskId)) continue;
         const child = readService.getDisplayTask(entry.taskId);
         if (!child) continue;
-        if (!isCompleteStatusChar(child.statusChar || ' ', defs)) return false;
+        seen.add(entry.taskId);
+        const done = isDoneBelow(child, defs, readService, seen);
+        seen.delete(entry.taskId);
+        if (!done) return false;
     }
-
     return true;
 }
 
