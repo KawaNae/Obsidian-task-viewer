@@ -111,8 +111,6 @@ export class PlacePane implements HubPlace, PlaceSurface {
             },
             onEnter: () => opts.onEnter?.(),
             menus: opts.menus,
-            // Asked as a menu is drawn, the first time before the fields are built below.
-            notePath: () => this.fields?.path() ?? null,
         });
         // Every issue is of a field, said under its row; the group stands for any with no row.
         // The button gone with the focus on it (the note made), the focus goes where the pane's does.

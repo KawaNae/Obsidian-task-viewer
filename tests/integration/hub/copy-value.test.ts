@@ -5,7 +5,7 @@
  * alone and from its time field as its time alone; the tags as the chips
  * show them (`#a #b`, the inherited and the name's among them); the note
  * where the row stands as its name and as its path in the vault, from the
- * place shown and from the note field of a move. The clipboard is stood in
+ * place shown; the note field of a move as its text, typed or not. The clipboard is stood in
  * for while an item runs, so the user's is left alone; the notice it says
  * is read from the document.
  *
@@ -168,26 +168,45 @@ describe('Copy value in the hub\'s …', () => {
         expect(out.written).toEqual([out.chips.join(' ')]);
     });
 
-    it('copies the note where the row stands as its name with no .md and as its path in the vault, from the place shown and from the note field of a move', () => {
+    it('copies the note where the row stands as its name with no .md and as its path in the vault from the place shown', () => {
         openHub('写す行');
-        const out = run<{ shown: Copied; shownTitles: string[]; moving: Copied; movingTitles: string[]; menuShown: boolean }>(`
+        const out = run<{ shown: Copied; shownTitles: string[] }>(`
             const noteRow = () => hub().querySelector('.task-hub__shown .tv-form__row');
             const shownMenu = () => noteRow().querySelector('button.tv-form__menu-button');
             const shownTitles = titlesOf(shownMenu());
             const names = [${JSON.stringify(tr('modal.hub.copyNoteName'))}, ${JSON.stringify(tr('modal.hub.copyNotePath'))}];
             const shownCopied = await copying(names.map(title => [shownMenu, title]));
+            return JSON.stringify({ shown: shownCopied, shownTitles });
+        `);
+        expect(out.shownTitles).toEqual([tr('modal.hub.copyNoteName'), tr('modal.hub.copyNotePath')]);
+        expect(out.shown.written).toEqual(['写す', TEST_FILE]);
+    });
+
+    it('copies the text of a move\'s note field as it is, a note there by it or not, and keeps it', () => {
+        openHub('写す行');
+        const out = run<{ opened: string; openedTitles: string[]; typedTitles: string[]; copied: Copied; after: string }>(`
             hub().querySelector('.task-hub__move').click();
             await until(() => hub().querySelector('.task-hub__place input.tv-ctrl__text-input'));
             const noteInput = () => hub().querySelector('.task-hub__place input.tv-ctrl__text-input');
             await sleep(300);
-            const movingTitles = titlesOf(menuOf(noteInput()));
-            const moving = await copying(names.map(title => [() => menuOf(noteInput()), title]));
-            return JSON.stringify({ shown: shownCopied, shownTitles, moving, movingTitles, menuShown: shown(menuOf(noteInput())) });
+            const opened = noteInput().value;
+            const openedTitles = titlesOf(menuOf(noteInput()));
+            const first = await copying([[() => menuOf(noteInput()), ${JSON.stringify(COPY)}]]);
+            noteInput().focus();
+            noteInput().value = '無いノート';
+            noteInput().dispatchEvent(new InputEvent('input', { bubbles: true }));
+            await sleep(300);
+            const typedTitles = titlesOf(menuOf(noteInput()));
+            const second = await copying([[() => menuOf(noteInput()), ${JSON.stringify(COPY)}]]);
+            const copied = { written: [...first.written, ...second.written], notices: [...first.notices, ...second.notices] };
+            return JSON.stringify({ opened, openedTitles, typedTitles, copied, after: noteInput().value });
         `);
-        expect(out.shownTitles).toEqual([tr('modal.hub.copyNoteName'), tr('modal.hub.copyNotePath')]);
-        expect(out.shown.written).toEqual(['写す', TEST_FILE]);
-        expect(out.movingTitles).toEqual([tr('modal.hub.copyNoteName'), tr('modal.hub.copyNotePath'), tr('modal.hub.clearValue')]);
-        expect(out.moving.written).toEqual(['写す', TEST_FILE]);
-        expect(out.menuShown).toBe(true);
+        const items = [COPY, tr('modal.hub.clearValue')];
+        expect(out.opened).not.toBe('');
+        expect(out.openedTitles).toEqual(items);
+        expect(out.typedTitles).toEqual(items);
+        expect(out.copied.written).toEqual([out.opened, '無いノート']);
+        expect(out.copied.notices).toEqual([tr('notice.valueCopied'), tr('notice.valueCopied')]);
+        expect(out.after).toBe('無いノート');
     });
 });
