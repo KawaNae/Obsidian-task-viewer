@@ -63,6 +63,10 @@ export class FakeEl {
     get children(): FakeEl[] { return this.childNodes.filter((n): n is FakeEl => n instanceof FakeEl); }
     get firstChild(): FakeNode | null { return this.childNodes[0] ?? null; }
     get lastChild(): FakeNode | null { return this.childNodes[this.childNodes.length - 1] ?? null; }
+    get nextSibling(): FakeNode | null {
+        const siblings = this.parentElement?.childNodes ?? [];
+        return siblings[siblings.indexOf(this) + 1] ?? null;
+    }
     get className(): string { return [...this.classes].join(' '); }
     set className(cls: string) { this.classes = new Set(cls.split(/\s+/).filter(Boolean)); }
     get isConnected(): boolean { return true; }

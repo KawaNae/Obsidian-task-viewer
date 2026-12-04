@@ -308,7 +308,6 @@
     line-height: var(--task-card-time-line);
     height: calc(var(--task-card-time-line) * 1em);
     color: var(--tv-text-muted);
-    opacity: 0.8;
     pointer-events: none;
     overflow: hidden;
 }
@@ -316,6 +315,57 @@
 .task-card__time-unit {
     flex-shrink: 0;
     white-space: pre;
+}
+
+/* The text is faint; the overdue mark before the start time is not. */
+.task-card__time-start,
+.task-card__time-end,
+.task-card__time-sep,
+.task-card__time-seg {
+    opacity: 0.8;
+}
+
+/* --- Overdue mark ---
+   A lucide icon of the overdue level (`overdueIconName`), in the level's
+   colour: before the start time when the top right shows one, else before
+   the name, right after the checkbox (`placeOverdueMark`). */
+.task-card[data-overdue='past-due'] {
+    --task-card-overdue-color: var(--tv-overdue-due);
+}
+
+.task-card[data-overdue='past-end'] {
+    --task-card-overdue-color: var(--tv-overdue-end);
+}
+
+.task-card__overdue-icon {
+    display: inline-block;
+    margin-right: 3px;
+    color: var(--task-card-overdue-color);
+}
+
+.task-card__overdue-icon > svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+}
+
+/* As high as the digits: a lucide glyph fills about 80% of its box. */
+.task-card__time .task-card__overdue-icon {
+    width: 1.1em;
+    height: 1.1em;
+    vertical-align: -0.2em;
+}
+
+.task-card__content .task-card__overdue-icon {
+    width: 0.95em;
+    height: 0.95em;
+    vertical-align: -0.1em;
+}
+
+/* The mark before the name of a card that has it before its start time:
+   shown only where the time row is not (`@container tv-timed-card` below). */
+.task-card__content .task-card__overdue-icon--fallback {
+    display: none;
 }
 
 .task-card--split-continues-before .task-card__time {
@@ -997,6 +1047,11 @@ body:not(.is-mobile) .task-card:has(> .task-card__handle--move-right:hover) {
 @container tv-timed-card (height <= 32px) {
     .task-card__time {
         display: none;
+    }
+    /* With the time goes its overdue mark: the name's shows instead, in the
+       name band too on a card that has one. */
+    .task-card__content .task-card__overdue-icon--fallback {
+        display: inline-block;
     }
     /* No time row, so the name starts at the content's top: the first name
        line ends 0.8em - 2px higher than with it (26px against 34.8px, the

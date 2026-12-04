@@ -66,10 +66,9 @@ export class ChildSectionRenderer {
         settings: TaskViewerSettings,
         inert: boolean,
         parentStartDate?: string,
-        warnIcon = ''
     ): LateContent {
         const { completed, total } = countChildCompletion(items, rows, settings);
-        const label = `${warnIcon}${completed}/${total}`;
+        const label = `${completed}/${total}`;
         const wasExpanded = expanded.has(keyOf());
 
         const toggle = contentContainer.createDiv('task-card__children-toggle');
