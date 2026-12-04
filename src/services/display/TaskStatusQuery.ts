@@ -61,9 +61,21 @@ export function taskCompletion(
 }
 
 /**
- * Whether an unfinished task is late at `now`: past its due (`dueMs ≤ now`),
- * else past the end of its span (`span.endMs ≤ now`). A segment of a split
- * task holds the span of its line, so it is judged as the whole task.
+ * How late a task's dates are at `now`, were it unfinished: past its due
+ * (`dueMs ≤ now`), else past the end of its span (`span.endMs ≤ now`). A
+ * segment of a split task holds the span of its line, so it is judged as the
+ * whole task.
+ */
+export function datesOverdueLevel(task: DisplayTask, now: number = Date.now()): OverdueLevel {
+    if (task.dueMs !== null && task.dueMs <= now) return 'past-due';
+    if (task.span && task.span.endMs <= now) return 'past-end';
+    return 'none';
+}
+
+/**
+ * Whether an unfinished task is late at `now` (`datesOverdueLevel`). The
+ * dates are read first: they alone answer most tasks, without walking the
+ * tasks below them (`isTaskCompleted`).
  */
 export function getOverdueLevel(
     task: DisplayTask,
@@ -71,27 +83,18 @@ export function getOverdueLevel(
     readService: Pick<TaskReadService, 'getDisplayTask'>,
     now: number = Date.now(),
 ): OverdueLevel {
-    // The dates first: they alone answer most tasks, without walking what is below them.
-    const level: OverdueLevel = task.dueMs !== null && task.dueMs <= now ? 'past-due'
-        : task.span && task.span.endMs <= now ? 'past-end'
-        : 'none';
+    const level = datesOverdueLevel(task, now);
     if (level === 'none') return level;
     return isTaskCompleted(task, defs, readService) ? 'none' : level;
 }
 
 /**
- * Whether an unfinished task's span runs past its due (`span.endMs > dueMs`):
- * planned to end after it is due. It does not read the clock, so it holds
- * before the due too. Only a card's mark reads it (`cardOverdueLevel`); the
- * overdue counts (Timeline's heading, Schedule, the oldest overdue, the
- * watcher) do not.
+ * Whether a task's span runs past its due (`span.endMs > dueMs`): planned to
+ * end after it is due. It does not read the clock, so it holds before the
+ * due too. Only a card's mark reads it (`cardOverdueLevel`); the overdue
+ * counts (Timeline's heading, Schedule, the oldest overdue, the watcher) do
+ * not.
  */
-export function exceedsDue(
-    task: DisplayTask,
-    defs: StatusDefinition[],
-    readService: Pick<TaskReadService, 'getDisplayTask'>,
-): boolean {
-    if (!task.span || task.dueMs === null) return false;
-    if (task.span.endMs <= task.dueMs) return false;
-    return !isTaskCompleted(task, defs, readService);
+export function exceedsDue(task: DisplayTask): boolean {
+    return task.span !== null && task.dueMs !== null && task.span.endMs > task.dueMs;
 }

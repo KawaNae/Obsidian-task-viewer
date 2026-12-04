@@ -1,6 +1,6 @@
 import { type App, Component, setIcon } from 'obsidian';
 import { type Task, type DisplayTask, type TaskViewerSettings, type DoubleTapAction, type StatusDefinition, type TopRightConfig } from '../../types';
-import { exceedsDue, getOverdueLevel, taskCompletion, type OverdueLevel, type TaskCompletion } from '../../services/display/TaskStatusQuery';
+import { datesOverdueLevel, exceedsDue, taskCompletion, type OverdueLevel, type TaskCompletion } from '../../services/display/TaskStatusQuery';
 import { composeTopRight, topRightText, TIME_TOP_RIGHT, type TopRightPiece } from './TopRightFieldResolver';
 
 /**
@@ -271,20 +271,23 @@ export function computeContentSignature(
 }
 
 /**
- * The overdue mark a card shows: the overdue level (`getOverdueLevel`), and
- * `past-due` as well when the task's span runs past its due
- * (`exceedsDue`), before the due too. The one place a card reads
- * `exceedsDue`; the overdue counts read `getOverdueLevel` alone.
+ * The overdue mark a card shows of a task whose line reads `completion`
+ * (`taskCompletion`): none when it counts as complete, else what its dates
+ * say (`datesOverdueLevel`), as the overdue counts read it (`getOverdueLevel`),
+ * and `past-due` as well when its span runs past its due (`exceedsDue`),
+ * before the due too. The one place a card reads `exceedsDue`; the overdue
+ * counts do not. The card has its completion already, so nothing below the
+ * task is walked again here.
  */
 export function cardOverdueLevel(
     task: DisplayTask,
-    defs: StatusDefinition[],
-    rows: Pick<CardRows, 'getDisplayTask'>,
+    completion: TaskCompletion,
     now: number = Date.now(),
 ): OverdueLevel {
-    const level = getOverdueLevel(task, defs, rows, now);
+    if (completion === 'done') return 'none';
+    const level = datesOverdueLevel(task, now);
     if (level === 'past-due') return level;
-    return exceedsDue(task, defs, rows) ? 'past-due' : level;
+    return exceedsDue(task) ? 'past-due' : level;
 }
 
 /** The lucide icon of an overdue level: a crossed calendar past the due, a clock with a mark past the end. */
@@ -416,7 +419,8 @@ export class TaskCardRenderer extends Component {
             : [];
         const topRightResolved = topRightText(topRightPieces);
         const isExpanded = this.expanded.isOpen(key, row => this.index.getTask(row)?.id);
-        const overdueLevel = cardOverdueLevel(task, settings.statusDefinitions, rows);
+        const completion = taskCompletion(task, settings.statusDefinitions, rows);
+        const overdueLevel = cardOverdueLevel(task, completion);
         const sig = computeContentSignature(
             task, settings, options, topRightResolved, overdueLevel,
             masked, isExpanded, children,
@@ -426,7 +430,6 @@ export class TaskCardRenderer extends Component {
             return;
         }
         container.dataset.contentSig = sig;
-        const completion = taskCompletion(task, settings.statusDefinitions, rows);
         this.applyOverdueAttributes(container, completion, overdueLevel);
 
         const ownedSelector = RENDERER_OWNED_CHILD_CLASSES

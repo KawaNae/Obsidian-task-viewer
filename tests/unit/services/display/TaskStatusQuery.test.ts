@@ -304,7 +304,7 @@ describe('exceedsDue', () => {
         vi.useRealTimers();
     });
 
-    const exceeds = (dt: DisplayTask) => exceedsDue(dt, defs, mockReadService);
+    const exceeds = (dt: DisplayTask) => exceedsDue(dt);
 
     it('@2026-10-12>>2026-10-10 runs past its due', () => {
         expect(exceeds(makeDisplayTask({ startDate: '2026-10-12', due: '2026-10-10' }))).toBe(true);
@@ -318,10 +318,6 @@ describe('exceedsDue', () => {
         expect(exceeds(makeDisplayTask({ startDate: '2026-10-10', startTime: '10:00', due: '2026-10-10T09:00' }))).toBe(true);
     });
 
-    it('a completed task does not', () => {
-        expect(exceeds(makeDisplayTask({ statusChar: 'x', startDate: '2026-10-12', due: '2026-10-10' }))).toBe(false);
-    });
-
     it('a task with only a due, or no due, does not', () => {
         expect(exceeds(makeDisplayTask({ due: '2026-10-10' }))).toBe(false);
         expect(exceeds(makeDisplayTask({ startDate: '2026-10-12' }))).toBe(false);
@@ -330,7 +326,7 @@ describe('exceedsDue', () => {
 
 describe('cardOverdueLevel', () => {
     const at = (m: number, d: number, h: number) => new Date(2026, m - 1, d, h, 0).getTime();
-    const card = (dt: DisplayTask, now: number) => cardOverdueLevel(dt, defs, mockReadService, now);
+    const card = (dt: DisplayTask, now: number) => cardOverdueLevel(dt, taskCompletion(dt, defs, mockReadService), now);
 
     beforeEach(() => {
         vi.mocked(mockReadService.getDisplayTask).mockReturnValue(undefined);
@@ -348,6 +344,11 @@ describe('cardOverdueLevel', () => {
 
     // A span that has ended (past-end) and runs past the due has passed the
     // due as well, so past-end and exceedsDue meet only as past-due.
+
+    it('is none for a task that counts as complete, a span past its due too', () => {
+        expect(card(makeDisplayTask({ statusChar: 'x', startDate: '2026-10-12', due: '2026-10-10' }), at(10, 9, 10))).toBe('none');
+        expect(card(makeDisplayTask({ statusChar: 'x', due: '2026-10-01' }), at(10, 9, 10))).toBe('none');
+    });
 
     it('is the overdue level otherwise', () => {
         expect(card(makeDisplayTask({ startDate: '2026-10-10', due: '2026-10-10' }), at(10, 9, 10))).toBe('none');
