@@ -28,9 +28,9 @@ const DAY = '2026-01-14';
 const TAG = 'tvoverduemark';
 
 const NOTE = [
-    `- [ ] od-tall #${TAG} @${DAY}T10:00>11:30>>${DAY}`,
+    `- [ ] od-tall #${TAG} @${DAY}T10:00>11:30>${DAY}`,
     `- [ ] od-low #${TAG} @${DAY}T13:00>13:30`,
-    `- [ ] od-band #${TAG} @${DAY}T15:00>15:15>>${DAY}`,
+    `- [ ] od-band #${TAG} @${DAY}T15:00>15:15>${DAY}`,
     `- [x] od-parent #${TAG} @${DAY}T17:00>18:30`,
     `    - [ ] od-child`,
     `- [ ] od-allday #${TAG} @${DAY}>>${DAY}`,
