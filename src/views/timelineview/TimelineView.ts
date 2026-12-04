@@ -154,8 +154,11 @@ export class TimelineView extends TaskViewerView<TimelineConfig, TimelineTransie
         this.menuHandler = cards.menuHandler;
         this.addChild(this.taskRenderer);
 
-        this.store.subscribe((_patch, prev) => {
-            if (readsPullAnew(prev, this.state, this.plugin.settings)) this.days.settle(this.state.date);
+        this.store.subscribe((patch, prev) => {
+            // The value this patch made, as the store merges it: an update a
+            // listener makes meanwhile is told on its own.
+            const next = { ...prev, ...patch };
+            if (readsPullAnew(prev, next, this.plugin.settings)) this.days.settle(next.date);
         });
 
         this.linkInteractionManager = new TaskLinkInteractionManager(this.app, () => this.plugin.settings);

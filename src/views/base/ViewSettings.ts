@@ -38,7 +38,7 @@ export type ViewOverrideKey =
 
 /** The settings a view can override that are on or off. */
 export type ViewOverrideToggleKey = {
-    [K in ViewOverrideKey]: TaskViewerSettings[K] extends boolean ? K : never
+    [K in ViewOverrideKey]: NonNullable<TaskViewerSettings[K]> extends boolean ? K : never
 }[ViewOverrideKey];
 
 /** The settings a view can override that take one of several values. */
