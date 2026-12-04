@@ -187,6 +187,19 @@ describe('a done parent kept open by a child not done', () => {
     });
 });
 
+describe('the stripes', () => {
+    it('are one box in the shape, the first child of the card, overdue or not: the stylesheet shows it by data-overdue', () => {
+        for (const dates of [PAST_DUE, AHEAD]) {
+            const { card } = draw(alone(dates));
+            const shape = card.children[0];
+            expect(shape.className).toBe('task-card__shape');
+            expect(shape.children.map(c => c.className)).toEqual(['task-card__overdue-stripes']);
+        }
+        expect(draw(alone(PAST_DUE)).card.dataset.overdue).toBe('past-due');
+        expect(draw(alone(AHEAD)).card.dataset.overdue).toBeUndefined();
+    });
+});
+
 describe('the markdown', () => {
     it('is the status and the name, with no mark', () => {
         draw(alone(PAST_DUE));

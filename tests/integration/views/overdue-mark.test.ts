@@ -7,6 +7,11 @@
  * its name band when it has one. A done parent kept open by a child not
  * done has the same mark.
  *
+ * An overdue card also draws stripes in the task's colour from right of its
+ * accent bar to its checkbox's right edge, in every view, and fills its own
+ * checkbox's empty box with its surface. A card not overdue, or done, has
+ * none.
+ *
  * The tasks are on a day long past, in a note of the test's own; the views
  * are opened on that day. A card is found by the name its text starts with.
  * Whether a mark shows is read from its boxes (`getClientRects`): a mark in
@@ -37,6 +42,9 @@ const NOTE = [
     `- [ ] od-allday #${TAG} @${DAY}>>${DAY}`,
     `- [ ] od-tinted #${TAG} @${DAY}T19:00>20:00`,
     `    - tv-color:: teal`,
+    `- [ ] od-span #${TAG} @2026-01-13>2026-01-15`,
+    `- [x] od-done #${TAG} @${DAY}T21:00>22:00`,
+    `- [ ] od-undated #${TAG}`,
     '',
 ].join('\n');
 
@@ -274,6 +282,156 @@ describe('every view', () => {
         const r = marks('od-every');
         // The six tasks are overdue, the done parent by its child.
         expect(eachOverdueShowsOne(r)).toBeGreaterThanOrEqual(5);
+    });
+});
+
+/** What one card shows of its stripes, its places in px from the card's left edge. */
+interface Stripes {
+    name: string;
+    overdue: string | null;
+    shows: boolean;
+    left: number;
+    right: number;
+    /** Where the accent bar ends: its start and width, as the bar is drawn (`__shape::before`). */
+    barEnd: number;
+    /** Whether the stripes' image holds the colour of the card's mark, the task's. */
+    taskColour: boolean;
+    /** The parent's checkbox: its right edge, whether it is checked, and whether its fill is the card's surface. */
+    box: { right: number; checked: boolean; surface: boolean } | null;
+    /** Whether the card's name is in its band (a timed card lower than 22px). */
+    band: boolean;
+}
+
+/**
+ * The stripes of the test's cards in `view`, as `marks` reads; `css` is laid
+ * on each card read first (a property of the card that the stripes read).
+ */
+function stripes(view: string, pinned = false, css: Record<string, string> = {}): Record<string, Stripes[]> {
+    return ev(`(async () => {
+        ${PRELUDE}
+        const el = V(${JSON.stringify(view)}).contentEl;
+        const mine = (card) => !card.classList.contains('task-card--ghost') && !!card.closest('.tv-sidebar__frames, .pinned-list') === ${pinned};
+        const css = ${JSON.stringify(css)};
+        for (const card of el.querySelectorAll('.task-card')) if (mine(card)) for (const [k, v] of Object.entries(css)) card.style.setProperty(k, v);
+        await wait(${SETTLE_MS});
+        const out = {};
+        for (const card of el.querySelectorAll('.task-card')) {
+            if (!mine(card)) continue;
+            const name = (card.querySelector('.task-card__content')?.textContent ?? '').match(/od-[a-z]+/)?.[0];
+            if (!name) continue;
+            const c = card.getBoundingClientRect();
+            const shape = card.querySelector(':scope > .task-card__shape');
+            const box = shape.querySelector(':scope > .task-card__overdue-stripes');
+            const b = box.getBoundingClientRect();
+            const bar = getComputedStyle(shape, '::before');
+            const input = card.querySelector(':scope > .task-card__content > ul > li > input.task-list-item-checkbox');
+            // The mark's colour, where the card has one, else the task's colour resolved in the card.
+            const probe = card.createSpan();
+            probe.style.color = 'var(--file-accent, var(--tv-accent))';
+            const accent = getComputedStyle(probe).color;
+            probe.style.backgroundColor = 'var(--task-card-surface)';
+            const surface = getComputedStyle(probe).backgroundColor;
+            probe.remove();
+            (out[name] ??= []).push({
+                name,
+                overdue: card.dataset.overdue ?? null,
+                shows: box.getClientRects().length > 0 && b.width > 0,
+                left: b.left - c.left,
+                right: b.right - c.left,
+                barEnd: parseFloat(bar.left) + parseFloat(bar.width),
+                taskColour: getComputedStyle(box).backgroundImage.includes(accent),
+                box: input ? {
+                    right: input.getBoundingClientRect().right - c.left,
+                    checked: input.checked,
+                    surface: getComputedStyle(input).backgroundColor === surface,
+                } : null,
+                band: getComputedStyle(card.querySelector(':scope > .task-card__content')).position === 'absolute',
+            });
+        }
+        return JSON.stringify(out);
+    })()`);
+}
+
+/** Every overdue card of `r` draws its stripes from right of its bar to its checkbox's right edge; how many there are. */
+function eachOverdueHasStripes(r: Record<string, Stripes[]>): number {
+    const all = Object.values(r).flat();
+    const overdue = all.filter(card => card.overdue !== null);
+    for (const card of overdue) {
+        const at = JSON.stringify(card);
+        expect(card.shows, at).toBe(true);
+        expect(card.taskColour, at).toBe(true);
+        expect(card.left, at).toBeCloseTo(card.barEnd + 1, 0);
+        // A band lies over the stripes past its left edge, its checkbox in it.
+        if (!card.band) {
+            expect(card.right, at).toBeCloseTo(card.box!.right, 0);
+            if (!card.box!.checked) expect(card.box!.surface, at).toBe(true);
+        }
+    }
+    for (const card of all.filter(c => c.overdue === null)) expect(card.shows, JSON.stringify(card)).toBe(false);
+    return overdue.length;
+}
+
+describe('the stripes', () => {
+    let r: Record<string, Stripes[]>;
+
+    beforeAll(() => {
+        openView('od-st', 'timeline-view', { date: DAY, daysToShow: 1, zoomLevel: 1, showSidebar: false });
+        r = stripes('od-st');
+    });
+
+    it("run from right of the bar to the checkbox's right edge on each overdue card of Timeline, timed and all-day, low and in a band", () => {
+        expect(eachOverdueHasStripes(r)).toBeGreaterThanOrEqual(7);
+        expect(r['od-band'][0].band).toBe(true);
+        expect(r['od-low'][0].band).toBe(false);
+    });
+
+    it('follow the checkbox where it moves: a card cut on both sides starts its content past the teeth', () => {
+        const [span] = r['od-span'];
+        const [allday] = r['od-allday'];
+        expect(span.box!.right).toBeGreaterThan(allday.box!.right + 4);
+        expect(span.right).toBeCloseTo(span.box!.right, 0);
+    });
+
+    it("follow the checkbox's size", () => {
+        const big = stripes('od-st', false, { '--checkbox-size': '26px' });
+        const [before] = r['od-tall'];
+        const [after] = big['od-tall'];
+        expect(after.box!.right).not.toBeCloseTo(before.box!.right, 0);
+        expect(after.right).toBeCloseTo(after.box!.right, 0);
+    });
+
+    it("are in the task's colour, and none on a done card", () => {
+        expect(r['od-tinted'][0].taskColour).toBe(true);
+        expect(r['od-done'][0]).toMatchObject({ overdue: null, shows: false });
+    });
+
+    it("leave the checkbox of a done parent kept open by its child its own fill", () => {
+        const [parent] = r['od-parent'];
+        expect(parent.box).toMatchObject({ checked: true, surface: false });
+    });
+
+    it.each([
+        ['Calendar', 'calendar-view', { date: DAY, showSidebar: false }, false],
+        ['Schedule', 'schedule-view', { date: DAY }, false],
+        ['Kanban', 'kanban-view', {
+            filterState: TAGGED,
+            showSidebar: false,
+            board: { field: { kind: 'status' }, columns: [{ value: ' ' }, { value: 'x' }], other: {}, showValueName: true },
+        }, false],
+        ['pinned lists', 'timeline-view', { date: DAY, showSidebar: true, sidebar: [list('od-st-list', ['times'])] }, true],
+    ])('are drawn in %s too, and on no card not overdue', (_, type, state, pinned) => {
+        openView('od-st-every', type, state);
+        const got = stripes('od-st-every', pinned as boolean);
+        expect(eachOverdueHasStripes(got)).toBeGreaterThanOrEqual(5);
+    });
+
+    it("are gone when the task is done, the card drawn again", async () => {
+        openView('od-st-done', 'timeline-view', { date: DAY, daysToShow: 1, zoomLevel: 1, showSidebar: false });
+        expect(stripes('od-st-done')['od-tall'][0].shows).toBe(true);
+        await writeIndexedTestFile(FILE, NOTE.replace('- [ ] od-tall', '- [x] od-tall'));
+        const [card] = stripes('od-st-done')['od-tall'];
+        expect(card).toMatchObject({ overdue: null, shows: false });
+        await writeIndexedTestFile(FILE, NOTE);
     });
 });
 
