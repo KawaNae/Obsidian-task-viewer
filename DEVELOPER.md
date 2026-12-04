@@ -1100,13 +1100,13 @@ Timeline's, Calendar's and Schedule's toolbars put their actions in an action zo
 
 The settings (gear) menu is built once for every view, by `buildViewSettingsOptions` (`ViewSettings.ts`), from the descriptor and the store: Save and Load view (when the view keeps templates; saving names the view after the template), Copy URI and Copy as link (the config through `codec.toUriParams`), Reset (the config back to the defaults, the transient fields cleared except where the view is: the date looked at and the week offset of Calendar and MiniCalendar), Export (when it exports), and last the view's position, shown and not chosen. The view's own items go above them.
 
-The "Display" part of the menu (`sharedUI/DisplayMenuSection.ts`) is the first of a view's own items in Timeline, Schedule, Calendar and MiniCalendar. A view can hold a value of its own of some display settings of the plugin: it keeps it in its config under the setting's key (`ViewOverrideKey`), with no default in its schema, so a view that holds none follows the setting, and it reads the value it shows with `effectiveSetting` (its own, else the setting's). The sun and moon overlays are held the same way in `astronomyDisplay`. The part is a heading (`setIsLabel`), the view's groups of items (`TIMELINE_DISPLAY` and the others, beside each toolbar) with a separator between them, and last "Reset display to plugin settings", which clears every field the items write and is disabled while the view holds none. An item shows the value the view shows (checked, or picked in its submenu); pressed, it writes the view's own value. The days shown and the zoom are not in the part. Reset view clears these values too, and a template applied without them leaves the view following the settings, since they have no default.
+The display items of the menu (`sharedUI/DisplayMenuSection.ts`) are the first of a view's own items in Timeline, Schedule, Calendar and MiniCalendar. A view can hold a value of its own of some display settings of the plugin: it keeps it in its config under the setting's key (`ViewOverrideKey`), with no default in its schema, so a view that holds none follows the setting, and it reads the value it shows with `effectiveSetting` (its own, else the setting's). The sun and moon overlays are held the same way in `astronomyDisplay`. The view's items (`TIMELINE_DISPLAY` and the others, beside each toolbar) are followed at once by "Reset display to plugin settings", with no heading and no separator among them, so the block shows what the reset puts back; the separator after the reset parts it from the shared items. The reset clears every field the items write and is disabled while the view holds none: each item says which fields it writes (`keys`) and whether the view holds a value of its own there (`holds`). An item shows the value the view shows (checked, or picked in its submenu); pressed, it writes the view's own value. The days shown and the zoom are not among the items. Reset view clears these values too, and a template applied without them leaves the view following the settings, since they have no default.
 
-| View | Groups |
+| View | Display items, in order |
 |---|---|
-| Timeline | Sun and moon / All-day section, Timeline, Week row (`showWeekRow`), Overlapping cards (`overlapMode`) / Past days to show (`pastDaysToShow`: 0, 1, 2, 3 and 7, with the view's value and the setting's added), Start from oldest overdue task (`startFromOldestOverdue`) |
-| Schedule | Sun and moon / Week row (`showWeekRow`) |
-| Calendar, MiniCalendar | Moon / Week column (`calendarShowWeekNumbers`) |
+| Timeline | Sun and moon, All-day section, Timeline, Week row (`showWeekRow`), Overlapping cards (`overlapMode`), Past days to show (`pastDaysToShow`: 0, 1, 2, 3 and 7, with the view's value and the setting's added), Start from oldest overdue task (`startFromOldestOverdue`) |
+| Schedule | Sun and moon, Week row (`showWeekRow`) |
+| Calendar, MiniCalendar | Moon, Week column (`calendarShowWeekNumbers`) |
 
 ### The frame and the draw
 
@@ -1645,11 +1645,11 @@ obsidian://task-viewer?view=calendar&position=tab&showSidebar=true&filter=<base6
 
 ### View settings menu
 
-Each view's toolbar has a gear icon (settings) button. The menu is built once for every view (`views/base/ViewSettings.ts`, `buildViewSettingsOptions`) from its descriptor and its store; the view's own items (the Display part, the timer's lengths, Kanban's columns) go above it. The menu provides:
+Each view's toolbar has a gear icon (settings) button. The menu is built once for every view (`views/base/ViewSettings.ts`, `buildViewSettingsOptions`) from its descriptor and its store; the view's own items (the display items, the timer's lengths, Kanban's columns) go above it. The menu provides:
 
 | Item | Action |
 |------|--------|
-| **Display** | Timeline, Schedule, Calendar and MiniCalendar: the view's own values of display settings, and Reset display to plugin settings (see The base view and its store) |
+| **Display items** | Timeline, Schedule, Calendar and MiniCalendar: the view's own values of display settings, and right after them Reset display to plugin settings (see The base view and its store) |
 | **Save view...** | Saves current view state as a named template (stored in configured `viewTemplateFolder`). Not on the timer, which keeps no templates |
 | **Load view...** | Submenu listing saved templates; applies selected template to current view |
 | **Reset view** | Resets view state to defaults |
