@@ -287,6 +287,17 @@ describe('computeContentSignature', () => {
             .not.toBe(computeContentSignature(task, settings, options, '', 'none', false, false, shown(task, grand('x'))));
     });
 
+    it('状態の定義の「完了とみなすか」だけを切り替えても sig が変わる', () => {
+        const options = makeOptions();
+        const task = makeDisplayTask({ statusChar: 'x' });
+        const settings = makeSettings();
+        const flipped = makeSettings({
+            statusDefinitions: settings.statusDefinitions.map(d => d.char === 'x' ? { ...d, isComplete: false } : d),
+        });
+        expect(computeContentSignature(task, settings, options, '', 'none', false, false, []))
+            .not.toBe(computeContentSignature(task, flipped, options, '', 'none', false, false, []));
+    });
+
     it('子の日付の表記の変更で sig が変わる', () => {
         const settings = makeSettings();
         const options = makeOptions();

@@ -265,7 +265,7 @@ export function computeContentSignature(
         settings.startHour,
         settings.childCollapseThreshold,
         settings.enableCardFileLink ? '1' : '0',
-        settings.statusDefinitions.map(d => `${d.char}:${d.label}`).join(','),
+        settings.statusDefinitions.map(d => `${d.char}:${d.label}:${d.isComplete ? 1 : 0}`).join(','),
         childSig,
     ]);
 }
