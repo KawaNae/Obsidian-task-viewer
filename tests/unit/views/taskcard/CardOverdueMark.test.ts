@@ -9,14 +9,13 @@ import { FakeEl, stubCardDocument } from '../../helpers/cardDom';
 import { t } from '../../../../src/i18n';
 
 /**
- * A card's overdue mark: a lucide icon of its level, `calendar-x` past the
- * due and `clock-alert` past the end. It goes before the start time when
- * the top right shows one, else before the name, right after the checkbox.
- * A card with the mark at its time has it before its name too, as a
- * fallback the stylesheet shows only where the time row is not (a low timed
- * card). A done parent kept open by a child not done has the same mark in
- * the same places, and the count of its children carries none. Nothing of
- * the mark is in the markdown Obsidian draws.
+ * A card's overdue mark: the glyph of its level, a filled circle with a cross
+ * past the due and a filled triangle with an exclamation mark past the end.
+ * It goes before the name, right after the checkbox, on every card, whatever
+ * its top right shows; the top right has none. A done parent kept open by a
+ * child not done has the same mark in the same place, and the count of its
+ * children carries none. Nothing of the mark is in the markdown Obsidian
+ * draws.
  */
 
 const drawn: string[] = [];
@@ -27,7 +26,6 @@ vi.mock('obsidian', async () => {
     return {
         ...actual,
         Component: dom.FakeComponent,
-        setIcon: (el: FakeEl, name: string) => { el.setAttribute('data-icon', name); },
         MarkdownRenderer: {
             render: async (_app: unknown, markdown: string, el: FakeEl) => {
                 drawn.push(markdown);
@@ -94,6 +92,16 @@ function draw(rows: Map<string, Task>, options: Partial<RenderOptions> = {}) {
     return { card, parentLine, atTime, atName };
 }
 
+/** A mark's glyph: the tag of its filled shape, and the paths cut out of it. */
+function glyph(mark: FakeEl) {
+    const svg = mark.children[0];
+    return {
+        svg: svg.tagName,
+        fill: svg.querySelectorAll('.task-card__overdue-fill').map(el => el.tagName),
+        cut: svg.querySelectorAll('.task-card__overdue-cut').map(el => el.getAttribute('d')),
+    };
+}
+
 function alone(dates: Partial<Task>, statusChar = ' '): Map<string, Task> {
     return new Map([[PARENT, makeTask({ id: PARENT, file: 'a.md', content: 'parent', statusChar, ...dates })]]);
 }
@@ -106,61 +114,46 @@ function keptOpen(dates: Partial<Task>): Map<string, Task> {
     ]);
 }
 
-describe('a card with a time in its top right', () => {
-    it('puts the mark of a task past its due right before the start time, in its unit', () => {
-        const { card, atTime } = draw(alone(PAST_DUE));
-        expect(atTime).toHaveLength(1);
-        expect(atTime[0].dataset.icon).toBe('calendar-x');
-        const unit = card.querySelector('.task-card__time-unit')!;
-        expect(unit.children.map(c => c.className)).toEqual(['task-card__overdue-icon', 'task-card__time-start']);
+describe("a card's mark", () => {
+    it('is a filled circle with a cross past the due', () => {
+        const [mark] = draw(alone(PAST_DUE)).atName;
+        expect(glyph(mark)).toEqual({ svg: 'svg', fill: ['circle'], cut: ['m15 9-6 6', 'm9 9 6 6'] });
     });
 
-    it('marks a task past its end with clock-alert', () => {
-        expect(draw(alone(PAST_END)).atTime[0].dataset.icon).toBe('clock-alert');
+    it('is a filled triangle with an exclamation mark past the end', () => {
+        const [mark] = draw(alone(PAST_END)).atName;
+        expect(glyph(mark)).toEqual({ svg: 'svg', fill: ['path'], cut: ['M12 9v4', 'M12 17h.01'] });
     });
 
-    it('names each mark for a screen reader and its tooltip, by its level, at the time and before the name', () => {
-        const due = draw(alone(PAST_DUE));
-        for (const mark of [...due.atTime, ...due.atName]) expect(mark.getAttribute('aria-label')).toBe(t('aria.pastDue'));
-        const end = draw(alone(PAST_END));
-        for (const mark of [...end.atTime, ...end.atName]) expect(mark.getAttribute('aria-label')).toBe(t('aria.pastEnd'));
+    it('is named for a screen reader and its tooltip, by its level', () => {
+        expect(draw(alone(PAST_DUE)).atName[0].getAttribute('aria-label')).toBe(t('aria.pastDue'));
+        expect(draw(alone(PAST_END)).atName[0].getAttribute('aria-label')).toBe(t('aria.pastEnd'));
         expect(t('aria.pastDue')).not.toBe(t('aria.pastEnd'));
     });
 
-    it('has the mark before its name too, as the fallback, right after the checkbox', () => {
-        const { parentLine, atName } = draw(alone(PAST_DUE));
-        expect(atName).toHaveLength(1);
-        expect(atName[0].classes.has('task-card__overdue-icon--fallback')).toBe(true);
-        expect(parentLine.children.map(c => c.tagName).slice(0, 2)).toEqual(['input', 'span']);
-        expect(parentLine.children[1]).toBe(atName[0]);
-    });
-
-    it('has no mark when the task is not overdue', () => {
+    it('is none when the task is not overdue', () => {
         const { card } = draw(alone(AHEAD));
         expect(card.querySelectorAll('.task-card__overdue-icon')).toHaveLength(0);
     });
 });
 
-describe('a card with no time in its top right', () => {
-    it('puts the mark before the name alone, not as a fallback, when there is no top right', () => {
-        const { atTime, atName } = draw(alone(PAST_DUE), { topRight: { mode: 'none' } });
+describe('the place of the mark', () => {
+    it.each([
+        ['a time', { topRight: { mode: 'fields', config: TIME_TOP_RIGHT } }],
+        ['no top right', { topRight: { mode: 'none' } }],
+        ['a field other than a time', { topRight: { mode: 'fields', config: { fields: ['status'], separator: '' } } }],
+    ] as [string, Partial<RenderOptions>][])('is before the name alone, right after the checkbox, on a card that shows %s at its top right', (_, options) => {
+        const { card, parentLine, atTime, atName } = draw(alone(PAST_DUE), options);
         expect(atTime).toHaveLength(0);
-        expect(atName).toHaveLength(1);
-        expect(atName[0].classes.has('task-card__overdue-icon--fallback')).toBe(false);
+        expect(card.querySelectorAll('.task-card__overdue-icon')).toHaveLength(1);
+        expect(parentLine.children.map(c => c.tagName).slice(0, 2)).toEqual(['input', 'span']);
+        expect(parentLine.children[1]).toBe(atName[0]);
     });
 
-    it('puts the mark before the name when the top right shows something other than a time', () => {
-        const { card, atTime, atName } = draw(alone(PAST_DUE), { topRight: { mode: 'fields', config: { fields: ['status'], separator: '' } } });
-        expect(card.querySelector('.task-card__time')).not.toBeNull();
-        expect(atTime).toHaveLength(0);
-        expect(atName).toHaveLength(1);
-        expect(atName[0].classes.has('task-card__overdue-icon--fallback')).toBe(false);
-    });
-
-    it('puts the mark before the name of a task with no time', () => {
+    it('is before the name of a task with no time', () => {
         const { card, atName } = draw(alone({ startDate: '2020-01-01', due: '2020-01-01' }));
         expect(card.querySelector('.task-card__time')).toBeNull();
-        expect(atName[0].dataset.icon).toBe('calendar-x');
+        expect(atName).toHaveLength(1);
     });
 });
 
@@ -175,8 +168,9 @@ describe('a done parent kept open by a child not done', () => {
             ? draw(rows, options)
             : drawCollapsed(rows);
         expect(card.dataset.overdueCause).toBe('child');
-        expect(atTime[0].dataset.icon).toBe('clock-alert');
+        expect(atTime).toHaveLength(0);
         expect(atName).toHaveLength(1);
+        expect(glyph(atName[0]).fill).toEqual(['path']);
     });
 
     it('counts its children with no mark', () => {

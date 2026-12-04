@@ -63,10 +63,6 @@ export function legibleCardPx({ timeUnitsPx, timeRowSidesPx, nameBoxSidesPx }: L
  * A font may give its digits widths of their own, so no one time stands for
  * all: each digit is drawn as `DD:DD` and `>DD:DD`, and the widest pair
  * taken, which holds for any time whose digits are no wider than the widest.
- *
- * The units are drawn with no overdue mark before the start. A card that
- * has one is wider by it, and at this width drops its end: taking the mark
- * in would widen the column for every card, overdue or not.
  */
 export function measureLegibleCardPx(col: HTMLElement, settings: TaskViewerSettings): number {
     const probe = col.createDiv('task-card');
