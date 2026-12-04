@@ -14,26 +14,22 @@ import { TIMELINE_OVERLAP_MODES } from '../../types';
 import { OVERLAP_MODE_LABEL } from '../../settings/TimelineOverlapModeLabel';
 
 /**
- * The "Display" part of Timeline's settings menu: the sun and moon, the
+ * The display items of Timeline's settings menu: the sun and moon, the
  * parts drawn, and the days drawn before the day looked at.
  */
-export const TIMELINE_DISPLAY: readonly (readonly DisplayItem[])[] = [
-    DisplayItems.astronomy(['sunTimes', 'moonPhase']),
-    [
-        DisplayItems.toggle('showAllDay', () => t('viewOptions.toggleAllDay')),
-        DisplayItems.toggle('showTimeline', () => t('viewOptions.toggleTimeline')),
-        DisplayItems.toggle('showWeekRow', () => t('viewOptions.weekRow')),
-        DisplayItems.choice(
-            'overlapMode',
-            () => t('viewOptions.overlapMode'),
-            () => TIMELINE_OVERLAP_MODES,
-            (mode) => OVERLAP_MODE_LABEL[mode](),
-        ),
-    ],
-    [
-        pastDaysItem(),
-        DisplayItems.toggle('startFromOldestOverdue', () => t('settings.views.startFromOldestOverdue')),
-    ],
+export const TIMELINE_DISPLAY: readonly DisplayItem[] = [
+    ...DisplayItems.astronomy(['sunTimes', 'moonPhase']),
+    DisplayItems.toggle('showAllDay', () => t('viewOptions.toggleAllDay')),
+    DisplayItems.toggle('showTimeline', () => t('viewOptions.toggleTimeline')),
+    DisplayItems.toggle('showWeekRow', () => t('viewOptions.weekRow')),
+    DisplayItems.choice(
+        'overlapMode',
+        () => t('viewOptions.overlapMode'),
+        () => TIMELINE_OVERLAP_MODES,
+        (mode) => OVERLAP_MODE_LABEL[mode](),
+    ),
+    pastDaysItem(),
+    DisplayItems.toggle('startFromOldestOverdue', () => t('settings.views.startFromOldestOverdue')),
 ];
 
 /** What Timeline does that is not a change of its state, or reads from more than it. */
