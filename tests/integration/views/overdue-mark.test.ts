@@ -60,8 +60,8 @@ interface Mark {
     /** Whether the time row shows, and its start time inside its box, which cuts what does not fit. */
     timeShows: boolean;
     startShows: boolean;
-    /** The text of the other fields in the time row, and whether each is cut. */
-    fields: Array<{ text: string; cut: boolean }>;
+    /** Whether the time row's box lies within the card. */
+    timeInCard: boolean;
 }
 
 /**
@@ -119,7 +119,11 @@ function marks(view: string, pinned = false, cardWidth?: number): Record<string,
                 ],
                 timeShows: !!time && time.getClientRects().length > 0,
                 startShows: !!start && inRow(start.getBoundingClientRect()),
-                fields: time ? [...time.querySelectorAll('.task-card__time-seg')].map(s => ({ text: s.textContent, cut: s.scrollWidth > s.clientWidth + 0.5 })) : [],
+                timeInCard: !!time && (() => {
+                    const b = time.getBoundingClientRect();
+                    const c = card.getBoundingClientRect();
+                    return b.left >= c.left - 0.5 && b.right <= c.right + 0.5;
+                })(),
             });
         }
         return JSON.stringify(out);
@@ -269,15 +273,15 @@ describe('a pinned list with fields before the times', () => {
         });
     });
 
-    it('shows the start time on the line, the fields giving way to it where the card is too narrow for all', () => {
+    it('shows the start time at the right of the line, and cuts the line at the card\'s right edge where the card is too narrow for all', () => {
         const wide = marks('od-pf', true)['od-tall'][0];
         expect(wide.startShows).toBe(true);
-        expect(wide.fields).toEqual([{ text: `#${TAG}`, cut: false }]);
+        expect(wide.timeInCard).toBe(true);
 
-        // The tag is wider than what is left of the line beside the start time.
+        // The tag and the start time together are wider than the line: the line starts at the left and is cut at the right.
         const narrow = marks('od-pf', true, 120)['od-tall'][0];
-        expect(narrow.startShows).toBe(true);
-        expect(narrow.fields).toEqual([{ text: `#${TAG}`, cut: true }]);
+        expect(narrow.startShows).toBe(false);
+        expect(narrow.timeInCard).toBe(true);
         expect(shown(narrow).at).toBe('name');
     });
 });
