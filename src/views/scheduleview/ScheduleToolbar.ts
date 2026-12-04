@@ -2,12 +2,18 @@ import { setIcon } from 'obsidian';
 import { t } from '../../i18n';
 import { DateNavigator, ViewSettingsMenu, MaskToggleButton, ViewToolbarBase, appendCompactFilterAndMask, editViewFilter } from '../sharedUI/ViewToolbar';
 import { DateLabel } from '../sharedUI/DateLabel';
-import { appendAstronomyMenuSection } from '../sharedUI/AstronomyMenuSection';
+import { appendDisplaySection, DisplayItems, type DisplayItem } from '../sharedUI/DisplayMenuSection';
 import { FilterMenuComponent } from '../customMenus/FilterMenuComponent';
 import type { TaskLinkInteractionManager } from '../taskcard/TaskLinkInteractionManager';
 import type { TaskViewHoverParent } from '../taskcard/TaskViewHoverParent';
 import type { ViewToolbarContext } from '../base/TaskViewerView';
 import type { ScheduleState } from './ScheduleSchema';
+
+/** The "Display" part of Schedule's settings menu: the sun and the moon, and the week-number row. */
+export const SCHEDULE_DISPLAY: readonly (readonly DisplayItem[])[] = [
+    DisplayItems.astronomy(['sunTimes', 'moonPhase']),
+    [DisplayItems.toggle('showWeekRow', () => t('viewOptions.weekRow'))],
+];
 
 /** What Schedule does that is not a change of its state, or reads from more than it. */
 export interface ScheduleCommands {
@@ -127,12 +133,7 @@ export class ScheduleToolbar extends ViewToolbarBase {
     private settingsOptions() {
         const { context } = this.deps;
         return context.settingsOptions((menu) => {
-            appendAstronomyMenuSection(menu, {
-                overlays: ['sunTimes', 'moonPhase'],
-                settings: context.plugin.settings.astronomy,
-                instance: this.store.get().astronomyDisplay,
-                onChange: (next) => this.store.update({ astronomyDisplay: next }),
-            });
+            appendDisplaySection(menu, { store: this.store, settings: context.plugin.settings }, SCHEDULE_DISPLAY);
         });
     }
 

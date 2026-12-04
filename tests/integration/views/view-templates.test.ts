@@ -34,7 +34,8 @@ const NOTE = `${FOLDER}/${NAME}.md`;
 /** The fields of Timeline's config (`TimelineSchema.config`): what a template holds. */
 const CONFIG_KEYS = [
     'customName', 'filterState', 'maskMode', 'astronomyDisplay', 'showSidebar', 'sidebar',
-    'daysToShow', 'zoomLevel', 'showAllDay', 'showTimeline',
+    'daysToShow', 'zoomLevel', 'showAllDay', 'showTimeline', 'overlapMode',
+    'showWeekRow', 'pastDaysToShow', 'startFromOldestOverdue',
 ] as const;
 
 const TAGGED = { logic: 'and', filters: [{ property: 'tag', operator: 'includes', value: ['tvvt'] }] };
