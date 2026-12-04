@@ -1,6 +1,6 @@
 import { t } from '../../../i18n';
 import type { CascadeSourceKind } from '../CascadeSource';
-import type { FieldMenuHead, FieldMenuItem } from '../../form/FieldMenuButton';
+import { copyItems, type FieldMenuHead, type FieldMenuItem } from '../../form/FieldMenuButton';
 import type { DropName, FieldAction, FieldMenuHeadModel } from './FieldState';
 
 /**
@@ -33,6 +33,23 @@ export const FieldMenus = {
         const disabled = action.action === 'openSource' && action.disabled;
         return { title: t(title), icon, run: disabled ? null : run, keepsTyped: action.action === 'openSource' };
     },
+
+    /**
+     * The items that copy the note at `path` (a path in the vault, as
+     * `KnowledgeNotes/ゲーム.md`): its name, the file's name without `.md`,
+     * then its path. None where no note is named.
+     */
+    noteCopies(path: string | null): FieldMenuItem[] {
+        if (path === null) return [];
+        const name = (path.split('/').pop() ?? path).replace(/\.md$/i, '');
+        return [...copyItems(name, t('modal.hub.copyNoteName')), ...copyItems(path, t('modal.hub.copyNotePath'))];
+    },
+
+    /** Clear value for a field that writes nothing of its own (the place's): `run` empties it. */
+    clear(run: () => void): FieldMenuItem {
+        const [title, icon] = DROP_LINES.clearValue;
+        return { title: t(title), icon, run };
+    },
 };
 
 /** How many characters of an inherited value the menu's line shows: past it, the value is cut and ends in "…". */
@@ -51,7 +68,7 @@ const SOURCE_LINES: Record<CascadeSourceKind, readonly [title: string, icon: str
 const ACTION_LINES: Record<Exclude<FieldAction['action'], 'dropOwn'>, readonly [title: string, icon: string]> = {
     openSource: ['modal.hub.openInheritedLine', 'external-link'],
     noValue: ['modal.hub.setNoValue', 'ban'],
-    writeInherited: ['modal.hub.writeInherited', 'copy'],
+    writeInherited: ['modal.hub.writeInherited', 'arrow-down-to-line'],
 };
 
 const DROP_LINES: Record<DropName, readonly [title: string, icon: string]> = {

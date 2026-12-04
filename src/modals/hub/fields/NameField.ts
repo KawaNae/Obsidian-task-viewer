@@ -5,6 +5,7 @@ import { bindField, type BoundField, type Written } from '../../form/bindField';
 import { readIssue, type IssueSlot } from '../../form/FormIssue';
 import { TaskUpdateBuilder } from '../../form/TaskUpdateBuilder';
 import { TaskContentInput } from '../../../services/parsing/tv-inline/TaskContentInput';
+import { FieldMenuButton, copyItems } from '../../form/FieldMenuButton';
 import type { ClosingPart, FieldGroupContext, UnsavedField } from './FieldGroupContext';
 
 /**
@@ -19,16 +20,29 @@ export class NameField implements ClosingPart {
     private readonly input: HTMLInputElement;
     private readonly says: HTMLElement;
     private readonly bound: BoundField<string>;
+    /** The … at the field's end, shown while the field holds a name. */
+    private readonly menu: FieldMenuButton;
 
     constructor(container: HTMLElement, private ctx: FieldGroupContext) {
         const section = container.createDiv({ cls: 'tv-form__name-section' });
         section.createEl('label', { text: t('modal.taskName') });
-        this.input = section.createEl('input', {
+        // The name's box, which its … stands over the end of.
+        const box = section.createDiv();
+        this.input = box.createEl('input', {
             type: 'text',
             placeholder: t('modal.taskName'),
             cls: 'tv-ctrl__text-input tv-ctrl__text-input--md tv-ctrl__text-input--glow',
         });
         this.input.value = ctx.task().content ?? '';
+        // Its only item copies the name as the field holds it, typed or not.
+        this.menu = new FieldMenuButton(box, {
+            label: t('modal.hub.fieldMenu', { field: t('modal.taskName') }),
+            key: 'name:menu',
+            fields: () => [this.input],
+            menu: () => ({ heads: [], items: copyItems(this.input.value.trim()) }),
+            presenter: ctx.plugin.menuPresenter,
+            disabled: () => this.ctx.isShut(),
+        });
         this.says = section.createDiv({ cls: 'tv-form__says' });
         // A link typed in the name is written in the row's note.
         const suggest = new TaskNameSuggest(ctx.app, this.input, () => this.ctx.task().file);
@@ -67,10 +81,12 @@ export class NameField implements ClosingPart {
     /** The row's name from outside, unless something is typed over it or an IME converts in it (`BoundField.set`). */
     refresh(): void {
         this.bound.set(this.ctx.task().content ?? '');
+        this.menu.sync();
     }
 
     setEnabled(enabled: boolean): void {
         this.input.disabled = !enabled;
+        this.menu.sync();
     }
 
     /** Where the name says its issues: its input and the line under it. */
