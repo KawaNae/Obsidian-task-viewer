@@ -29,6 +29,7 @@ import { categorizeTasksForDate, type CategorizedTasks as BaseCategorizedTasks }
 import { getOverdueLevel } from '../../services/display/TaskStatusQuery';
 import { ScheduleCodec, type ScheduleConfig, type ScheduleTransient } from './ScheduleSchema';
 import { TaskViewerView } from '../base/TaskViewerView';
+import { effectiveSetting } from '../base/ViewSettings';
 import { followToday, followsToday, shiftedDay, viewedDay } from '../base/ViewedDay';
 
 
@@ -260,10 +261,12 @@ export class ScheduleView extends TaskViewerView<ScheduleConfig, ScheduleTransie
     ): void {
         const categorized = this.taskCategorizer.toScheduleFormat(baseCategorized);
 
-        this.periodicHeaderRenderer.render(fixedContainer, {
-            dates: [date],
-            gridTemplateColumns: this.getScheduleRowColumns(),
-        });
+        if (effectiveSetting(this.state, this.plugin.settings, 'showWeekRow')) {
+            this.periodicHeaderRenderer.render(fixedContainer, {
+                dates: [date],
+                gridTemplateColumns: this.getScheduleRowColumns(),
+            });
+        }
 
         this.renderDateHeader(fixedContainer, date);
 

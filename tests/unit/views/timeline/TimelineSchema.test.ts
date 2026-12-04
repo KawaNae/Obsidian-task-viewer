@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { TimelineCodec, effectiveOverlapMode, type TimelineConfig } from '../../../../src/views/timelineview/TimelineSchema';
+import { TimelineCodec, type TimelineConfig } from '../../../../src/views/timelineview/TimelineSchema';
 import { ViewUriBuilder } from '../../../../src/views/sharedLogic/ViewUriBuilder';
 
 describe('TimelineSchema overlapMode', () => {
@@ -32,11 +32,5 @@ describe('TimelineSchema overlapMode', () => {
         const state = { ...before, ...codec.withDefaults(codec.parseConfig({ daysToShow: 7 })) };
         expect(state).toHaveProperty('overlapMode', undefined);
         expect(codec.withDefaults({})).toHaveProperty('overlapMode', undefined);
-    });
-
-    it('takes the view\'s own way of laying out over the global setting, and the global one where it has none', () => {
-        expect(effectiveOverlapMode({ overlapMode: 'cascade' }, { overlapMode: 'sideBySide' })).toBe('cascade');
-        expect(effectiveOverlapMode({}, { overlapMode: 'sideBySide' })).toBe('sideBySide');
-        expect(effectiveOverlapMode({ overlapMode: undefined }, { overlapMode: 'auto' })).toBe('auto');
     });
 });

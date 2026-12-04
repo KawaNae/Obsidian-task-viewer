@@ -16,6 +16,8 @@ export interface MiniCalendarConfig {
     customName?: string;
     filterState?: FilterState;
     astronomyDisplay?: Partial<AstronomyDisplay>;
+    /** Per-view override of the week-number column. undefined = follow global. */
+    calendarShowWeekNumbers?: boolean;
 }
 
 export interface MiniCalendarTransient {
@@ -39,6 +41,8 @@ export const MiniCalendarSchema: ViewSchema<MiniCalendarConfig, MiniCalendarTran
         customName:       F.optionalString('customName'),
         filterState:      F.filter('filterState', { legacyKeys: ['filter'] }),
         astronomyDisplay: F.astronomyDisplay('astronomyDisplay'),
+        // No default: a view that sets none follows the global setting.
+        calendarShowWeekNumbers: F.boolean('calendarShowWeekNumbers'),
     },
     anchorKey: 'date',
     anchorOffsetKeys: ['weekOffset'],

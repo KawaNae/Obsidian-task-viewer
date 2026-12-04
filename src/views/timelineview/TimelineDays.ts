@@ -3,15 +3,17 @@
  *
  * The view holds the day it looks at as the transient `date`: absent, it
  * follows today; present, it stays on that day. The window it draws is not
- * held: it is read from the day, the settings and the tasks each time
- * (`timelineWindow`), so a change of "past days to show" shows at once.
+ * held: it is read from the day, "past days to show" (the view's own, or
+ * the setting) and the tasks each time (`timelineWindow`), so a change of
+ * it shows at once.
  *
  * "Start from the oldest overdue task" pulls the window's start back to
  * the oldest overdue day — only while the view follows today, and read only
  * at the moments it enters following (`settle`): when it opens with its
- * tasks, on Now, when the day rolls and when the settings are saved. Between
- * them the pull is kept as it was, so completing the oldest overdue task does
- * not move the window under the cursor. The pull is not saved. Pulled far
+ * tasks, on Now, when the day rolls, when the settings are saved and when
+ * the view's own value of it changes. Between them the pull is kept as it
+ * was, so completing the oldest overdue task does not move the window under
+ * the cursor. The pull is not saved. Pulled far
  * enough, today can fall out of the window; the setting says so.
  */
 
@@ -54,8 +56,9 @@ export function windowEnd(window: DayWindow): string {
 export interface TimelineDaysDeps {
     /** Today: the visual day. */
     today(): string;
+    /** The past days drawn before the day looked at: the view's own, or the setting. */
     pastDaysToShow(): number;
-    /** Whether the view starts from the oldest overdue task (the setting). */
+    /** Whether the view starts from the oldest overdue task: the view's own, or the setting. */
     pullsToOverdue(): boolean;
     /** The oldest day with an overdue task the view shows, or null. */
     oldestOverdue(): string | null;

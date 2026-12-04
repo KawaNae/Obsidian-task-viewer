@@ -39,6 +39,12 @@ export interface TimelineConfig {
     showTimeline?: boolean;
     /** Per-view override of how overlapping cards (`TimelineOverlapMode`) are laid out. undefined = follow global. */
     overlapMode?: TimelineOverlapMode;
+    /** Per-view override of the week-number row above the date header. undefined = follow global. */
+    showWeekRow?: boolean;
+    /** Per-view override of the past days drawn before the day looked at. undefined = follow global. */
+    pastDaysToShow?: number;
+    /** Per-view override of the pull to the oldest overdue task's day (`TimelineDays`). undefined = follow global. */
+    startFromOldestOverdue?: boolean;
 }
 
 export interface TimelineTransient {
@@ -76,8 +82,11 @@ export const TimelineSchema: ViewSchema<TimelineConfig, TimelineTransient> = {
         zoomLevel:        F.float('zoomLevel', { min: 0.25, max: 10, legacyKeys: ['zoom'] }),
         showAllDay:       F.boolean('showAllDay'),
         showTimeline:     F.boolean('showTimeline'),
-        // No default: a view that sets none follows the global setting.
+        // No defaults: a view that sets none follows the global setting.
         overlapMode:      F.stringEnum('overlapMode', TIMELINE_OVERLAP_MODES),
+        showWeekRow:      F.boolean('showWeekRow'),
+        pastDaysToShow:   F.int('pastDaysToShow', { min: 0 }),
+        startFromOldestOverdue: F.boolean('startFromOldestOverdue'),
     },
     anchorKey: 'date',
     listsOf: (config) => listFramesOf(config.sidebar ?? []),
@@ -93,14 +102,6 @@ export const TimelineCodec = new ViewConfigCodec(TimelineSchema);
 /** The zoom drawn: the view's own, or the global setting. */
 export function effectiveZoom(state: Readonly<TimelineState>, settings: { zoomLevel: number }): number {
     return state.zoomLevel ?? settings.zoomLevel;
-}
-
-/** How the view lays out overlapping cards (`TimelineOverlapMode`): its own, or the global setting. */
-export function effectiveOverlapMode(
-    state: Readonly<TimelineState>,
-    settings: { overlapMode: TimelineOverlapMode },
-): TimelineOverlapMode {
-    return state.overlapMode ?? settings.overlapMode;
 }
 
 /** The days per screen drawn. */
