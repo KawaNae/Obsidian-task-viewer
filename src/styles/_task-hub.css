@@ -740,6 +740,13 @@ input[type="radio"].task-hub__move-radio {
     background-color: var(--tv-bg-hover);
 }
 
+/* tv-icon-btn takes off Obsidian's ring of a focused button (its
+   box-shadow); the ring is drawn here, as the picker's button draws it */
+.task-hub__shown-body > button.tv-icon-btn.task-hub__move:focus-visible {
+    outline: 2px solid var(--tv-accent);
+    outline-offset: 1px;
+}
+
 /* Shut, with the form or where the place cannot be changed: the icon
    faint, no ground, the line as it is */
 .task-hub__shown-body > button.tv-icon-btn.task-hub__move:disabled {
